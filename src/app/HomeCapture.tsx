@@ -2,6 +2,7 @@
 
 import { useEffect, useRef, useState, useTransition, type ChangeEvent, type ClipboardEvent, type DragEvent, type FormEvent } from "react";
 import { useRouter } from "next/navigation";
+import Link from "next/link";
 import { saveHomePhotoInput, submitHomeText } from "./home/actions";
 import type { HomeCaptureChoices, HomeCapturePlan } from "@/lib/home-direct-capture";
 import type { HomePersonChoice } from "@/lib/home-identity";
@@ -409,11 +410,13 @@ export default function HomeCapture({
         <p className="whitespace-pre-line leading-relaxed text-stone-900">{reply.result.message}</p>
         {reply.result.note && <p className="whitespace-pre-line text-xs leading-relaxed text-stone-600">{reply.result.note}</p>}
         {reply.result.evidence.length > 0 && (
-          <details className="text-xs text-stone-500">
-            <summary className="cursor-pointer font-medium hover:text-stone-800">Supporting memories ({reply.result.evidence.length})</summary>
+          <details className="text-xs text-stone-500" open={reply.result.evidence.some(item=>item.relationshipId)||undefined}>
+            <summary className="cursor-pointer font-medium hover:text-stone-800">{reply.result.evidence.some(item=>item.relationshipId)?"Matching relationships":"Supporting memories"} ({reply.result.evidence.length})</summary>
             <ul className="mt-2 space-y-2">{reply.result.evidence.map(item => (
               <li key={item.id} className="rounded-lg bg-stone-50 p-3">
-                <p className="text-sm font-medium text-stone-800">{item.label}: <span className="font-normal">{item.value}</span></p>
+                <p className="text-sm font-medium text-stone-800">{item.relationshipId
+                  ? <Link className="underline underline-offset-4" href={"/relationships/"+encodeURIComponent(item.relationshipId)}>{item.label}</Link>
+                  : item.label}: <span className="font-normal">{item.value}</span></p>
                 <p className="mt-1">Recorded {item.observedAt}{item.status ? " · " + item.status : ""}</p>
                 <ul className="mt-1 space-y-1">{item.sources.map((source,i)=><li key={i}>{source.label} · {source.observedAt}</li>)}</ul>
               </li>

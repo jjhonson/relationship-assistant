@@ -6,7 +6,7 @@ import { homeInteractionDate } from "./home-view";
 import { captureInterpretationJsonSchema, CONVERSATIONAL_CAPTURE_PROMPT, introducedEmailInterpretation, looksLikePastedConversation, protectTranscriptInterpretation, validateCaptureInterpretation, type CaptureInterpretation } from "./conversational-capture";
 
 export type AnswerEvidence = {
-  id: string; label: string; value: string; observedAt: string; status?: string;
+  id: string; label: string; value: string; observedAt: string; status?: string; relationshipId?: string;
   sources: Array<Pick<RelationshipSource, "label" | "observedAt" | "source">>;
 };
 export type PersonEntryAnswer = {

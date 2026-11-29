@@ -26,3 +26,15 @@ describe("conservative role and field normalization",()=>{
     expect(isRoutineCourtesy("Send the article.")).toBe(false);
   });
 });
+
+
+describe("structured professional role projection",()=>{
+  it("retains meaningful compound roles and keeps ambiguous acronyms unresolved",async()=>{
+    const {professionalRoles}=await import("./contact-normalization");
+    expect(professionalRoles("CFO & COO").map(item=>item.code)).toEqual(["CFO","COO"]);
+    expect(professionalRoles("CFO & CRO")).toEqual([]);
+    expect(professionalRoles("Former CFO & COO")).toEqual([]);
+    expect(normalizedContactValue("Title","CFO & COO").key)
+      .toBe(normalizedContactValue("Title","Chief Operating Officer and Chief Financial Officer").key);
+  });
+});

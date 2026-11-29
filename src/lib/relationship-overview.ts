@@ -4,13 +4,13 @@ import { connectionEventLabel, validPastDate, type ConnectionJourney } from "./c
 import type { DurableRelationshipFact, RelationshipRecord, RelationshipSource } from "./relationship-record";
 import { homeInteractionDate } from "./home-view";
 import { locationMeaning, locationDisplayLabel } from "./location-meaning";
-import { normalizedContactValue, professionalRole } from "./contact-normalization";
+import { normalizedContactValue, professionalRole, WORK_TITLE_ALIASES, WORK_COMPANY_ALIASES } from "./contact-normalization";
 import { latestContactAssertions, isContactAssertionSource } from "./contact-assertions";
 
 /** Projection only: old and new facts stay in the original source-backed memory. */
 const fields = [
-  { label: "Company", categories: ["Work"], aliases: ["company", "employer", "current company", "current employer", "workplace", "employer name"] },
-  { label: "Title", categories: ["Work"], aliases: ["role", "title", "job title", "job role", "current role", "current title", "position", "current position", "job position"] },
+  { label: "Company", categories: ["Work"], aliases: WORK_COMPANY_ALIASES },
+  { label: "Title", categories: ["Work"], aliases: WORK_TITLE_ALIASES },
   // Internal field key retained for callers; this slot means residence only.
   { label: "Location", categories: ["Location"], aliases: [] },
   { label: "Email", categories: ["Personal", "Work", "Other"], aliases: ["email", "email address", "work email", "personal email"] },

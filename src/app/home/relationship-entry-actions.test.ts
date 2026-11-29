@@ -246,4 +246,15 @@ describe("read-only person entry routing",()=>{
     expect(mocks.saveContactAssertion).not.toHaveBeenCalled();
   });
 
+  it("answers a supported Home network-role question from saved records without any model or write",async()=>{
+    const {p,other}=fixtures();
+    p.durableFacts.push({id:"title",category:"Work",label:"Title",value:"Chief Financial Officer (CFO)",
+      sourceIds:["pasted:pet"],firstObservedAt:"2024-04-12",lastObservedAt:"2024-04-12"});
+    mocks.listRelationships.mockResolvedValue([p,other]);
+    const fetchMock=vi.fn();vi.stubGlobal("fetch",fetchMock);
+    const result=await submitHomeText({text:"Which CFO's do I know?",submissionId});
+    expect(result).toMatchObject({state:"answer",evidence:[{relationshipId:"rowan",label:"Rowan Taylor",value:"Chief Financial Officer"}]});
+    expect(fetchMock).not.toHaveBeenCalled();noWrites();
+  });
+
 });

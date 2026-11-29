@@ -1,5 +1,6 @@
 import type { ContactField, ContactObservation, ContactValue } from "@/lib/relationship-overview";
 import { homeInteractionDate } from "@/lib/home-view";
+import { normalizePlace } from "@/lib/location-normalization";
 import InterfaceIcon, { type InterfaceIconName } from "@/app/InterfaceIcon";
 
 function sourceType(source: ContactObservation) {
@@ -47,6 +48,9 @@ function ContactSlot({ field }: { field: ContactField }) {
   const multiple = values.length > 1;
   const conflict = !primary && multiple;
   const confirmed=!!field.userConfirmedOn;
+  const place=field.label==="Location"&&primary?normalizePlace(primary.value):null;
+  const incompletePlace=!!place&&(place.resolution==="unresolved"||
+    (place.resolution==="country-only"&&["United States","Canada"].includes(place.country??"")));
   return (
     <div className="min-w-0">
       <dt className="flex items-center gap-1.5 text-xs font-medium text-stone-500">
@@ -70,12 +74,14 @@ function ContactSlot({ field }: { field: ContactField }) {
                 {field.newerContradiction?" Newer evidence differs; confirm again if the situation has changed.":""}
               </p>}
               {multiple && primary && !confirmed && <p className="mb-3 text-xs text-stone-600">Latest recorded value shown. Earlier values may still be valid.</p>}
+              {incompletePlace && <p className="mb-3 text-xs text-stone-600">State, region or country needs clarification. You can confirm it in the relationship input, for example: Home location: City, Region, Country.</p>}
               <ul>{values.map((value) => <ValueEvidence key={value.value} value={value} primary={primary?.value === value.value} confirmed={confirmed&&primary?.value===value.value} />)}</ul>
               {field.label === "LinkedIn" && primary && <a href={primary.value} target="_blank" rel="noreferrer"
                 className="mt-3 inline-flex items-center gap-1 text-xs font-medium underline underline-offset-2">Open profile <InterfaceIcon name="arrow" className="size-3" /></a>}
             </div>
           </details>
         ) : <p className="text-sm text-stone-400">{field.label === "Location" ? "Home not recorded" : "Not recorded"}</p>}
+        {incompletePlace && <p className="mt-1 text-xs text-stone-500">Region or country needs clarification</p>}
       </dd>
     </div>
   );

@@ -7,6 +7,7 @@ import { interpretConversationalCapture, introducedEmail, looksLikePastedConvers
 import { suggestHomePerson, transcriptParticipantHint } from "@/lib/home-identity";
 import { priorPastedReceipt } from "@/lib/pasted-submission";
 import { parseContactAssertion, priorContactAssertionReceipt, contactAssertionDestination } from "@/lib/contact-assertions";
+import { answerNetworkRoleQuestion } from "@/lib/network-role-lookup";
 import { CapturePipelineError, captureFailureMessage, type CaptureFailureStage } from "@/lib/capture-failure";
 import { planHomeCapture, type HomeCaptureChoices } from "@/lib/home-direct-capture";
 import { getCapture, getRelationship, listRelationships, listCapturesForRelationship, savePersonalMoment, saveContactAssertion } from "@/lib/relationship-store";
@@ -170,6 +171,10 @@ export async function submitHomeText(input: {
   if(receipt.kind==="saved")return {state:"saved" as const,destination:"/relationships/"+encodeURIComponent(receipt.relationshipId)+"?updated=1"};
   if(receipt.kind==="conflict")return {state:"failed" as const,stage:"validate" as const,
     message:"This save attempt is already associated with different saved material. Check the relationship before starting a new entry."};
+  if(!input.contextRelationshipId&&!input.importedTextFile&&!input.choices?.kind&&!looksLikePastedConversation(input.text)){
+    const networkAnswer=answerNetworkRoleQuestion(input.text,known,today);
+    if(networkAnswer)return networkAnswer;
+  }
   stage="validate";
   const pageContext = input.contextRelationshipId
     ? known.find((person) => person.id === input.contextRelationshipId) : undefined;

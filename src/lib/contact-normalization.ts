@@ -1,6 +1,18 @@
 /** Small, deliberately conservative projection vocabulary. Never rewrite the
  * stored observation. Broader role classification, employment associations,
  * and geographic resolution require separately attributed evidence. */
+import { normalizePlace } from "./location-normalization";
+
+export const WORK_TITLE_ALIASES=["role","title","job title","job role","current role","current title","position","current position","job position"] as const;
+export const WORK_COMPANY_ALIASES=["company","employer","current company","current employer","workplace","employer name"] as const;
+export function workContactField(fact:{category:string;label:string}):"Title"|"Company"|null{
+  if(fact.category!=="Work")return null;
+  const label=fact.label.trim().toLowerCase().replace(/\s+/g," ");
+  if((WORK_TITLE_ALIASES as readonly string[]).includes(label))return "Title";
+  if((WORK_COMPANY_ALIASES as readonly string[]).includes(label))return "Company";
+  return null;
+}
+
 const roles = [
   {code:"CFO",title:"Chief Financial Officer",function:"Finance"},
   {code:"CEO",title:"Chief Executive Officer",function:"Executive leadership"},
@@ -61,18 +73,33 @@ export function professionalRole(value:string):ProfessionalRole|null {
   return null;
 }
 
+/** Recognize a compound only if every unqualified constituent is known.
+ * Do not silently assign an ambiguous acronym or a historical qualifier. */
+export function professionalRoles(value:string):ProfessionalRole[]{
+  const single=professionalRole(value);
+  if(single)return [single];
+  const parts=value.trim().replace(/\.$/,"").split(/\s+(?:and|&|\/)\s+/i);
+  if(parts.length<2||parts.length>3)return [];
+  const items=parts.map(professionalRole);
+  if(items.some(item=>!item||item.status!=="unspecified"))return [];
+  const distinct=new Map(items.flatMap(item=>item?[[item.code,item] as const]:[]));
+  return [...distinct.values()];
+}
+
 export function normalizedContactValue(field:string,raw:string):{key:string;value:string} {
   const value=raw.trim();
   if(field==="Email")return {key:value.toLowerCase(),value};
   if(field==="Title"){
     const role=professionalRole(value);
     if(role&&role.status!=="former")return {key:"role:"+role.code,value:role.title};
+    const compound=professionalRoles(value);
+    if(compound.length>1)return {key:"roles:"+compound.map(item=>item.code).sort().join("+"),value:compound.map(item=>item.title).join(" & ")};
     const display=compactFieldText(value);
     return {key:lower(display),value:display};
   }
   if(field==="Location"){
-    const display=compactFieldText(value);
-    return {key:lower(display),value:display};
+    const place=normalizePlace(compactFieldText(value));
+    return {key:place.key,value:place.display};
   }
   return {key:value,value};
 }
