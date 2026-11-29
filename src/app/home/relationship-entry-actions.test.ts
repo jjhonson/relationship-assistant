@@ -257,4 +257,38 @@ describe("read-only person entry routing",()=>{
     expect(fetchMock).not.toHaveBeenCalled();noWrites();
   });
 
+  it("captures a structured meeting export with Me/Them or no speakers in the selected record",async()=>{
+    vi.stubEnv("OPENAI_API_KEY","fixture");
+    vi.useFakeTimers({toFake:["Date"]});
+    vi.setSystemTime(new Date("2026-11-29T18:00:00Z"));
+    try{
+      const header="Meeting Title: Fictional project discussion\nDate: Nov 11\nMeeting participants: Fictional recorder\nTranscript:\n";
+      const fetchMock=vi.fn(async()=>response("question"));vi.stubGlobal("fetch",fetchMock);
+      for(const body of [
+        "Me: Hello.\nThem: Avery Morgan has a project.\nMe: What is the next step?\nThem: We discussed the timeline.",
+        "Me: Hello. Them: Avery Morgan has a project. Me: What is the next step? Them: We discussed the timeline.",
+        "We discussed product ideas. Avery Morgan was mentioned. What comes next? There were several options."
+      ]){
+        const text=header+body;
+        const initial=await submitHomeText({text,submissionId,contextRelationshipId:"rowan"});
+        expect(initial).toMatchObject({state:"clarify",field:"date",choices:{interactionDate:"2026-11-11"}});
+        if(initial.state!=="clarify")throw Error("Expected date clarification");
+        expect(await submitHomeText({text,submissionId,contextRelationshipId:"rowan",choices:initial.choices})).toMatchObject({state:"saved"});
+        expect(mocks.saveReviewedPersonCapture).toHaveBeenLastCalledWith("rowan",expect.objectContaining({text,kind:"conversation",source:"meeting",interactionDate:"2026-11-11"}));
+      }
+      expect(fetchMock).not.toHaveBeenCalled();
+    }finally{vi.useRealTimers();}
+  });
+  it("keeps explicit conflicting speakers and participant rosters from being filed under the open contact",async()=>{
+    vi.stubEnv("OPENAI_API_KEY","fixture");
+    for(const text of [
+      "Meeting Title: Fictional meeting\nDate: Nov 11, 2025\nMeeting participants: Fictional recorder\nTranscript:\nMe: Hello.\nAvery Morgan: Hello.",
+      "Meeting Title: Fictional meeting\nDate: Nov 11, 2025\nMeeting participants: Fictional recorder, Avery Morgan\nTranscript:\nMe: Hello.\nThem: Hi.",
+      "Meeting Title: Fictional group\nDate: Nov 11, 2025\nMeeting participants: Fictional recorder\nTranscript:\nMe: Hello.\nRowan Taylor: Hi.\nAvery Morgan: Hi."
+    ]){
+      expect(await submitHomeText({text,submissionId,contextRelationshipId:"rowan"})).toMatchObject({state:"answer",retainInput:true});
+    }
+    noWrites();
+  });
+
 });

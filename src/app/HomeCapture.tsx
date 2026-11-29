@@ -238,7 +238,9 @@ export default function HomeCapture({
           return;
         }
         if (result.state === "answer") {
-          setReply({question:text, result});
+          // Retained input is already visible above. Do not repeat the full
+          // rejected transcript before showing the explanation.
+          setReply({question:result.retainInput?"":text.length>180?text.slice(0,177)+"…":text, result});
           setClarification(null); setChoices({});
           if (!result.retainInput) {
             setText(""); setImportNotice(""); setImportedTextFile(false); submissionRef.current=null;
@@ -406,7 +408,7 @@ export default function HomeCapture({
 
       {!canSubmit && <p id="capture-unavailable" className="sr-only">This request is unavailable in the current environment.</p>}
       {reply && <div aria-live="polite" className="mt-3 space-y-2 border-t border-stone-100 px-3 pt-3 text-sm">
-        <div className="flex items-start justify-between gap-2"><p className="font-medium text-stone-800">{reply.question}</p><button type="button" onClick={() => setReply(null)} aria-label="Close answer" className="text-stone-500 hover:text-stone-900">×</button></div>
+        <div className="flex items-start justify-between gap-2"><p className="font-medium text-stone-800">{reply.question || "Capture needs attention"}</p><button type="button" onClick={() => setReply(null)} aria-label="Close answer" className="text-stone-500 hover:text-stone-900">×</button></div>
         <p className="whitespace-pre-line leading-relaxed text-stone-900">{reply.result.message}</p>
         {reply.result.note && <p className="whitespace-pre-line text-xs leading-relaxed text-stone-600">{reply.result.note}</p>}
         {reply.result.evidence.length > 0 && (

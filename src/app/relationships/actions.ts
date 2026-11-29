@@ -4,6 +4,7 @@ import { requirePrivateAlphaRuntime } from "@/lib/private-alpha-runtime";
 
 import { randomUUID } from "node:crypto";
 import { pastedSubmissionDigest } from "@/lib/pasted-submission";
+import { hasUncertainMeetingSpeakers } from "@/lib/meeting-export";
 import { confirmedContactMemory } from "@/lib/contact-assertions";
 import { captureLocalDay } from "@/lib/capture-calendar";
 import { CapturePipelineError } from "@/lib/capture-failure";
@@ -284,6 +285,7 @@ async function learnConversation(record: RelationshipRecord, formData: FormData,
     source: "manual",
     observedAt: interactionDate,
     label: sourceLabel,
+    ...(hasUncertainMeetingSpeakers(transcript)?{speakerAttribution:"uncertain" as const}:{}),
     ...(requestId ? { submissionDigest: pastedSubmissionDigest({ interactionDate, sourceLabel, transcript,
         ...(createNew ? { newPersonLabel: record.personLabel } : {}) }) } : {}),
   };

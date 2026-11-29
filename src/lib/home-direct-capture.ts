@@ -1,5 +1,6 @@
 import type { CaptureInterpretation, CaptureKind, CaptureSource } from "./conversational-capture";
 import { looksLikePastedConversation, introducedEmail } from "./conversational-capture";
+import { parseMeetingExport, meetingExportDay } from "./meeting-export";
 import type { HomePersonChoice } from "./home-identity";
 import { suggestHomePerson, transcriptParticipantHint } from "./home-identity";
 
@@ -150,23 +151,25 @@ export function planHomeCapture(input: {
   }
 
   // A first-person statement inside an email is not the owner reporting an encounter.
-  const textDay = introducedEmail(text) ? "" : reportedConversationDay(text, today);
+  const meeting=kind==="conversation"?parseMeetingExport(text):null;
+  const headerDay=meeting?meetingExportDay(meeting.dateText,today):null;
+  const textDay = introducedEmail(text) || meeting ? "" : reportedConversationDay(text, today);
   const date = choices.interactionDate || (
-    kind === "conversation" ? interpretation.interactionDate || textDay : textDay
+    kind === "conversation" ? (meeting ? headerDay&&!headerDay.assumedYear?headerDay.day:"" : interpretation.interactionDate || textDay) : textDay
   );
   if (date && !validDay(date, today)) throw new Error("Enter a valid past conversation date.");
   if (kind === "conversation" && !date) {
-    const assumed = suggestedSameYearMeetingDay(text, interpretation.question, today);
+    const assumed = meeting ? (headerDay?.assumedYear?headerDay.day:"") : suggestedSameYearMeetingDay(text, interpretation.question, today);
     return {
       state: "clarify", field: "date", kind,
       question: assumed ? "Meeting date (assumed this year). Confirm or adjust." :
-        interpretation.question || "When did this conversation happen?",
+        (meeting ? "When did this meeting happen?" : interpretation.question || "When did this conversation happen?"),
       choices: assumed ? { ...choices, interactionDate: assumed } : choices,
     };
   }
   return {
     state: "ready", kind,
-    source: kind === "conversation" ? interpretation.source : "unspecified",
+    source: kind === "conversation" ? meeting ? "meeting" : interpretation.source : "unspecified",
     relationshipId: selected === "__new__" ? "" : selected,
     interactionDate: date,
     choices,
