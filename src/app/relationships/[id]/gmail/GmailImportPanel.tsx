@@ -100,7 +100,7 @@ export default function GmailImportPanel({ personId, personLabel, initialAddress
         <p className="text-xs leading-relaxed text-stone-600">Import authorizes both email access and AI processing, including up to {countLabel(review.messages.length,"paid API request")}. Data sharing for model training must remain off. OpenAI response storage is disabled; standard abuse-monitoring retention may last up to 30 days, subject to account controls and provider exceptions.</p>
         <details className="text-xs leading-relaxed text-stone-500">
           <summary className="cursor-pointer">Import limits and privacy</summary>
-          <p className="mt-2">Only these individual plain-text messages, up to 12,000 characters each and 45,000 total; no group threads or attachment endpoints. At most 5,000 output tokens per model request. The exact review expires after ten minutes; search again if it expires. Manage saved sources on this person's Gmail page. No data is used for training unless you separately opt into sharing, which must be disabled for this feature.</p>
+          <p className="mt-2">Only these individual plain-text messages, up to 12,000 characters each and 45,000 total; no group threads or attachment endpoints. At most 5,000 output tokens per model request. The exact review expires after ten minutes; search again if it expires. Manage saved sources on this person&apos;s Gmail page. No data is used for training unless you separately opt into sharing, which must be disabled for this feature.</p>
         </details>
         {!modelReady&&<p className="text-sm text-amber-900">Live AI processing has not been enabled.</p>}
         <div className="flex flex-wrap gap-2">
