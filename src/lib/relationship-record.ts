@@ -20,6 +20,8 @@ export type RelationshipSource = {
   label: string;
   // Hash of unsaved pasted transcript + dated/source metadata, solely for retry identity.
   submissionDigest?: string;
+  /** A transcript without reliable turn attribution cannot change commitments. */
+  speakerAttribution?: "uncertain";
   /** Independent owner-authored field confirmation, not an interaction. */
   contactAssertion?: ContactFieldAssertion;
   /** Only consented, body-backed, person-scoped imports use this provenance.
@@ -590,11 +592,11 @@ export function mergeInteractionIntoRelationship(
     ),
     tags: unique([...record.tags, ...extraction.tags]),
     currentState: "Active",
-    openLoops: mergeActiveOpenLoops(record, extraction.openLoops, source),
+    openLoops: source.speakerAttribution==="uncertain"?record.openLoops:mergeActiveOpenLoops(record, extraction.openLoops, source),
     unknowns: unique([...record.unknowns, ...extraction.unknowns]),
     durableFacts: mergeFacts(record.durableFacts, extraction.durableFacts, source, record.sources),
     activeThreads: mergeThreads(record.activeThreads, extraction.activeThreads, source),
-    stewardshipOpportunities: [
+    stewardshipOpportunities: source.speakerAttribution==="uncertain"?record.stewardshipOpportunities:[
       ...record.stewardshipOpportunities.filter((item) => item.userConfirmed === true),
       ...extraction.stewardshipOpportunities
         .filter((item) => !wasActionableMemoryRetired(

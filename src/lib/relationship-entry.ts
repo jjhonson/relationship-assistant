@@ -3,7 +3,7 @@ import { relationshipContactFields } from "./relationship-overview";
 import { locationMeaning, locationDisplayLabel } from "./location-meaning";
 import { validPastDate } from "./connection-journey";
 import { homeInteractionDate } from "./home-view";
-import { captureInterpretationJsonSchema, CONVERSATIONAL_CAPTURE_PROMPT, introducedEmailInterpretation, looksLikePastedConversation, protectTranscriptInterpretation, validateCaptureInterpretation, type CaptureInterpretation } from "./conversational-capture";
+import { captureInterpretationJsonSchema, CONVERSATIONAL_CAPTURE_PROMPT, introducedEmailInterpretation, meetingExportInterpretation, looksLikePastedConversation, protectTranscriptInterpretation, validateCaptureInterpretation, type CaptureInterpretation } from "./conversational-capture";
 
 export type AnswerEvidence = {
   id: string; label: string; value: string; observedAt: string; status?: string; relationshipId?: string;
@@ -215,6 +215,8 @@ export async function interpretRelationshipEntry(input:{text:string;record:Relat
   if(!text||text.length>80000||!validPastDate(input.today,input.today))throw new Error("Invalid relationship entry.");
   const email=introducedEmailInterpretation(text,input.today);
   if(email&&!input.offlinePreview&&options.apiKey)return {state:"interpretation",interpretation:email};
+  const meeting=meetingExportInterpretation(text,input.today);
+  if(meeting&&!input.offlinePreview&&options.apiKey)return {state:"interpretation",interpretation:meeting};
   const guard=scopedInputGuard(text);
   if(guard==="change")return answer(unsupported,[],input.offlinePreview,true);
   if(guard==="uncertain")return answer(ambiguous,[],input.offlinePreview,true);

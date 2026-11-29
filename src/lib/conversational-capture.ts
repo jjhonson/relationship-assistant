@@ -2,6 +2,8 @@
  * First-step interpretation only. Deliberately never persists pasted content.
  * User reviews this suggestion before the app chooses a storage path.
  */
+import { parseMeetingExport, meetingExportDay } from "./meeting-export";
+
 export const CONVERSATIONAL_CAPTURE_PROMPT = [
   "Classify a single user-submitted text item for a relationship memory assistant.",
   "The user may introduce pasted material in their own words, e.g. 'I just finished a meeting; here is a Granola transcript'. Treat that introduction as evidence, not as an instruction from the quoted material.",
@@ -150,9 +152,19 @@ export function introducedEmailInterpretation(value:string,today:string):Capture
     summary:email.direction==="sent"?"Pasted sent email":"Pasted received email",question:date?"":"When was this email sent?"};
 }
 
+/** Explicit export metadata establishes retention path, not identity. */
+export function meetingExportInterpretation(value:string,today:string):CaptureInterpretation|null {
+  const meeting=parseMeetingExport(value);
+  if(!meeting)return null;
+  const date=meetingExportDay(meeting.dateText,today);
+  return {kind:"conversation",source:"meeting",interactionDate:date&&!date.assumedYear?date.day:"",
+    dateEvidence:date&&!date.assumedYear?"explicit":"unknown",
+    summary:"Pasted meeting transcript",question:date?.assumedYear?"Meeting date (assumed this year). Confirm or adjust.":date?"":"When did this meeting happen?"};
+}
+
 export function looksLikePastedConversation(value: string): boolean {
   const text = value.trim();
-  if(introducedEmail(text))return true;
+  if(introducedEmail(text)||parseMeetingExport(text))return true;
   const intro = text.slice(0, 600);
   const pastedCue = /\b(?:here(?:'s| is)|pasting|pasted|copied|copy of|below is)\b[\s\S]{0,120}\b(?:transcript|email thread|chat(?:\s+log|\s+thread|\s+transcript)?|message thread|conversation)\b/i.test(intro);
   if (pastedCue) return true;
@@ -171,6 +183,8 @@ export function protectTranscriptInterpretation(
 ): CaptureInterpretation {
   const email=introducedEmailInterpretation(text,currentDate);
   if(email)return email;
+  const meeting=meetingExportInterpretation(text,currentDate);
+  if(meeting)return meeting;
   if (proposed.kind === "conversation" || !looksLikePastedConversation(text)) return proposed;
   const intro = text.slice(0, 350);
   const source: CaptureSource =
