@@ -73,17 +73,25 @@ describe("first long pasted transcript through actual personal runtime Home acti
     expect(people[0].durableFacts[0].value).toBe("Started a garden.");
     expect(JSON.stringify(document)).not.toContain("A long invented conversation");
     expect(document.raDatasetPurpose).toBe("personal");
+    const callsBeforeRetry = extractCalls;
     expect(await submitHomeText({ text, submissionId: requestId, choices })).toMatchObject({state: "saved"});
+    expect(extractCalls).toBe(callsBeforeRetry);
     expect(await listRelationships()).toHaveLength(1);
     expect((await listRelationships())[0].sources.filter(s => s.id === "pasted:" + requestId)).toHaveLength(1);
-    await expect(submitHomeText({ text, submissionId: "dddddddd-dddd-4ddd-8ddd-dddddddddddd", choices }))
-      .rejects.toThrow("already exists");
+    const priorRevision = revision;
+    expect(await submitHomeText({ text, submissionId: "dddddddd-dddd-4ddd-8ddd-dddddddddddd", choices }))
+      .toMatchObject({state:"failed",stage:"save"});
+    expect(revision).toBe(priorRevision);
     expect(await listRelationships()).toHaveLength(1);
     expect(extractCalls).toBeGreaterThan(0);
   });
   it("does not create an empty person when extraction fails", async () => {
     failExtraction = true;
-    await expect(submitHomeText({ text, submissionId: requestId, choices })).rejects.toThrow("status 503");
+    const failure = await submitHomeText({ text, submissionId: requestId, choices });
+    expect(failure).toMatchObject({state:"failed",stage:"extract"});
+    expect(JSON.stringify(failure)).not.toContain("fictional_key");
+    expect(JSON.stringify(failure)).not.toContain("A long invented conversation");
+    expect(JSON.stringify(failure)).not.toContain("503");
     expect(await listRelationships()).toHaveLength(0);
     expect(revision).toBe(0);
   });

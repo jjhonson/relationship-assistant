@@ -166,3 +166,37 @@ describe("relationship overview", () => {
   });
 
 });
+
+
+describe("non-destructive contact normalization", () => {
+  it("projects equivalent executive titles as one value without modifying existing evidence", () => {
+    const p = person();
+    p.sources.push({ id: "capture:second", source: "capture", observedAt: "2026-11-23", label: "Profile screenshot" });
+    p.durableFacts.push(
+      fact("a", "Work", "Title", "Chief Financial Officer."),
+      fact("b", "Work", "Title", "Chief Financial Officer (CFO)", "2026-11-23", "capture:second"),
+      fact("c", "Work", "Title", "Chief Financial Officer at Example Labs, full-time, Feb 2025–Present as listed in the profile."),
+    );
+    const original = JSON.stringify(p);
+    const field = relationshipContactFields(p, today).find(f => f.label === "Title")!;
+    expect(field.primary?.value).toBe("Chief Financial Officer");
+    expect(field.values).toHaveLength(1);
+    expect(field.primary?.factIds).toEqual(["a", "b", "c"]);
+    expect(field.primary?.sourceIds).toHaveLength(2);
+    expect(JSON.stringify(p)).toBe(original);
+  });
+
+  it("preserves genuinely different roles and removes simple field punctuation only", () => {
+    const p = person();
+    p.durableFacts.push(
+      fact("a", "Work", "Title", "CFO"), fact("b", "Work", "Title", "VP Finance"),
+      fact("c", "Location", "Home city", "Exampletown."),
+      fact("d", "Work", "Company", "Example Inc."),
+    );
+    const fields = relationshipContactFields(p, today);
+    expect(fields.find(f => f.label === "Title")?.primary).toBeNull();
+    expect(fields.find(f => f.label === "Title")?.values).toHaveLength(2);
+    expect(fields.find(f => f.label === "Location")?.primary?.value).toBe("Exampletown");
+    expect(fields.find(f => f.label === "Company")?.primary?.value).toBe("Example Inc.");
+  });
+});

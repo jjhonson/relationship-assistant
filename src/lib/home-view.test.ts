@@ -23,19 +23,19 @@ function sourcedThread(name: string, day: string) {
 }
 
 describe("quiet Home relationship list", () => {
-  it("orders oldest known interactions before newer dates and leaves unknown last", () => {
+  it("orders alphabetically regardless of dates or insertion order", () => {
     const never = person("Unknown");
     never.updatedAt = "2029-12-01T10:00:00Z";
     const newer = person("Newer", "2026-11-24");
     const older = person("Older", "2026-09-18");
     expect(orderHomeRelationships([never, newer, older]).map((x) => x.personLabel))
-      .toEqual(["Older", "Newer", "Unknown"]);
+      .toEqual(["Newer", "Older", "Unknown"]);
     expect(homeInteractionDate(null)).toBe("Not recorded");
     expect(homeInteractionDate("2026-11-24")).toBe("Nov 24, 2026");
     expect(homeInteractionDate("2026-02-30")).toBe("Not recorded");
     const invalid = person("Invalid", "2026-02-30");
     expect(orderHomeRelationships([invalid, older]).map((x) => x.personLabel))
-      .toEqual(["Older", "Invalid"]);
+      .toEqual(["Invalid", "Older"]);
   });
 
   it("does not invent relationship details for unsourced profiles", () => {
@@ -117,5 +117,15 @@ describe("Home reasons to connect: why now, not just a remembered subject", () =
     expect(select([p])).toEqual([]);
     p.lastInteractionAt = "2026-05-10";
     expect(select([p])[0].basisId).toBe("cadence:2026-05-10:180");
+  });
+});
+
+describe("reminder relevance",()=>{
+  it("does not prioritize an inferred greeting, but honors a confirmed reminder",()=>{
+    const p=sourcedThread("Fictional Avery","2026-11-23");
+    p.openLoops.push({owner:"User",commitment:"Pass Alex's hello along to Morgan.",status:"Open",sourceIds:["source:Fictional Avery"]});
+    expect(selectHomeOpportunities([p],"User",3,"2026-11-27")).toEqual([]);
+    p.openLoops[0].userConfirmed=true;
+    expect(selectHomeOpportunities([p],"User",3,"2026-11-27")[0]?.kind).toBe("commitment");
   });
 });

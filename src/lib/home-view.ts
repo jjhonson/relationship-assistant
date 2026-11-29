@@ -23,19 +23,11 @@ function knownInteractionDate(value: string | null): string {
   return !Number.isNaN(date.valueOf()) && date.toISOString().slice(0, 10) === value ? value : "";
 }
 
-/**
- * Oldest *known* meaningful interaction first. Unknown is never interpreted
- * as old, recent or proof that an interaction occurred.
- */
+/** Keep the directory predictable; timely reasons to connect rank separately. */
 export function orderHomeRelationships(people: RelationshipRecord[]) {
-  return [...people].sort((a, b) => {
-    const ad = knownInteractionDate(a.lastInteractionAt);
-    const bd = knownInteractionDate(b.lastInteractionAt);
-    if (!ad && bd) return 1;
-    if (ad && !bd) return -1;
-    if (ad !== bd) return ad.localeCompare(bd);
-    return a.personLabel.localeCompare(b.personLabel);
-  });
+  return [...people].sort((a, b) =>
+    a.personLabel.localeCompare(b.personLabel, undefined, { sensitivity: "base" }) ||
+    a.personLabel.localeCompare(b.personLabel) || a.id.localeCompare(b.id));
 }
 
 /** Only dated, attributed context. No generic 'reach out' from a stale contact. */

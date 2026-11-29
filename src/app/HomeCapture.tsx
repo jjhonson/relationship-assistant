@@ -2,6 +2,7 @@
 
 import { useEffect, useRef, useState, useTransition, type ChangeEvent, type ClipboardEvent, type DragEvent, type FormEvent } from "react";
 import { useRouter } from "next/navigation";
+import Link from "next/link";
 import { saveHomePhotoInput, submitHomeText } from "./home/actions";
 import type { HomeCaptureChoices, HomeCapturePlan } from "@/lib/home-direct-capture";
 import type { HomePersonChoice } from "@/lib/home-identity";
@@ -59,6 +60,7 @@ export default function HomeCapture({
   const dragDepth = useRef(0);
   const [clarification, setClarification] = useState<Clarify | null>(null);
   const [choices, setChoices] = useState<HomeCaptureChoices>({});
+  const [personSearch, setPersonSearch] = useState("");
   const [saving, startSave] = useTransition();
   const [error, setError] = useState<string | null>(null);
   const [reply, setReply] = useState<{question:string; result:PersonEntryAnswer} | null>(null);
@@ -77,6 +79,7 @@ export default function HomeCapture({
     if (!next.trim()) setImportedTextFile(false);
     setClarification(null);
     setChoices({});
+    setPersonSearch("");
     setImportNotice("");
     setError(null);
     submissionRef.current = null;
@@ -230,6 +233,10 @@ export default function HomeCapture({
           text, submissionId: submissionRef.current, choices, importedTextFile,
           contextRelationshipId,
         });
+        if (result.state === "failed") {
+          setError(result.message);
+          return;
+        }
         if (result.state === "answer") {
           setReply({question:text, result});
           setClarification(null); setChoices({});
@@ -321,6 +328,11 @@ export default function HomeCapture({
             )}
             {clarification.field === "person" && (
               <>
+                <label className="block text-sm text-stone-700">
+                  Search saved people
+                  <input type="search" value={personSearch} disabled={saving} onChange={event => setPersonSearch(event.target.value)}
+                    placeholder="Search by name" className="mt-1 w-full rounded-lg border border-stone-300 bg-white px-3 py-2 text-sm" />
+                </label>
                 <label className="block">
                   <span className="sr-only">Person</span>
                   <select value={choices.relationshipId ?? ""} disabled={saving}
@@ -329,7 +341,8 @@ export default function HomeCapture({
                     }))}
                     className="w-full rounded-lg border border-stone-300 bg-white px-3 py-2 text-sm">
                     <option value="">Choose a person</option>
-                    {people.map((person) =>
+                    {people.filter(person => person.id === choices.relationshipId || person.label.toLowerCase().includes(personSearch.trim().toLowerCase()))
+                      .sort((a,b)=>a.label.localeCompare(b.label)).slice(0,20).map((person) =>
                       <option key={person.id} value={person.id}>{person.label}</option>)}
                     <option value="__new__">{clarification.kind === "conversation"
                       ? "Someone new" : "Someone new (review the new record afterward)"}</option>
@@ -397,11 +410,13 @@ export default function HomeCapture({
         <p className="whitespace-pre-line leading-relaxed text-stone-900">{reply.result.message}</p>
         {reply.result.note && <p className="whitespace-pre-line text-xs leading-relaxed text-stone-600">{reply.result.note}</p>}
         {reply.result.evidence.length > 0 && (
-          <details className="text-xs text-stone-500">
-            <summary className="cursor-pointer font-medium hover:text-stone-800">Supporting memories ({reply.result.evidence.length})</summary>
+          <details className="text-xs text-stone-500" open={reply.result.evidence.some(item=>item.relationshipId)||undefined}>
+            <summary className="cursor-pointer font-medium hover:text-stone-800">{reply.result.evidence.some(item=>item.relationshipId)?"Matching relationships":"Supporting memories"} ({reply.result.evidence.length})</summary>
             <ul className="mt-2 space-y-2">{reply.result.evidence.map(item => (
               <li key={item.id} className="rounded-lg bg-stone-50 p-3">
-                <p className="text-sm font-medium text-stone-800">{item.label}: <span className="font-normal">{item.value}</span></p>
+                <p className="text-sm font-medium text-stone-800">{item.relationshipId
+                  ? <Link className="underline underline-offset-4" href={"/relationships/"+encodeURIComponent(item.relationshipId)}>{item.label}</Link>
+                  : item.label}: <span className="font-normal">{item.value}</span></p>
                 <p className="mt-1">Recorded {item.observedAt}{item.status ? " · " + item.status : ""}</p>
                 <ul className="mt-1 space-y-1">{item.sources.map((source,i)=><li key={i}>{source.label} · {source.observedAt}</li>)}</ul>
               </li>

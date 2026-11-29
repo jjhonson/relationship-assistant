@@ -1,10 +1,17 @@
 import { randomUUID } from "node:crypto";
 import { locationMeaning } from "./location-meaning";
+import { workContactField } from "./contact-normalization";
 import type {
   RelationshipContextValue,
   RelationshipInference,
   RelationshipRoleValue,
 } from "./inference-benchmark";
+
+export type ContactFieldAssertion = {
+  field: "Title" | "Company" | "Location";
+  value: string;
+  confirmedAt: string;
+};
 
 export type RelationshipSource = {
   id: string;
@@ -13,6 +20,8 @@ export type RelationshipSource = {
   label: string;
   // Hash of unsaved pasted transcript + dated/source metadata, solely for retry identity.
   submissionDigest?: string;
+  /** Independent owner-authored field confirmation, not an interaction. */
+  contactAssertion?: ContactFieldAssertion;
   /** Only consented, body-backed, person-scoped imports use this provenance.
    * observedAt above is the user's local calendar day, not the import date. */
   gmailImport?: {
@@ -680,10 +689,13 @@ function mergeFacts(
   const known = new Map([...priorSources, source].map(item => [item.id, item]));
   for (const fact of incoming) {
     const meaning = locationMeaning({...fact,sourceIds:[source.id],lastObservedAt:source.observedAt},known);
-    // A proposed existingFactId is not authority to overwrite a different
-    // location attribute. Retain distinct dated location values for review.
+    const workField=workContactField(fact);
+    // Model-issued IDs are not authority to overwrite a different contact
+    // value. Retain distinct dated title, employer and location observations.
     const compatible = (item: DurableRelationshipFact) => {
       const prior = locationMeaning(item,known);
+      const priorWork=workContactField(item);
+      if(workField||priorWork)return workField===priorWork&&meaning===null&&prior===null&&item.value.trim()===fact.value.trim();
       return (meaning === null && prior === null) ||
         (meaning !== null && prior === meaning && normalize(item.value) === normalize(fact.value));
     };
@@ -706,7 +718,8 @@ function mergeFacts(
         ...current,
         ...factValue,
         sourceIds: unique([...current.sourceIds, source.id]),
-        lastObservedAt: source.observedAt,
+        firstObservedAt: workField||meaning ? (source.observedAt<current.firstObservedAt?source.observedAt:current.firstObservedAt) : current.firstObservedAt,
+        lastObservedAt: workField||meaning ? (source.observedAt>current.lastObservedAt?source.observedAt:current.lastObservedAt) : source.observedAt,
       };
     } else {
       result.push({

@@ -20,13 +20,14 @@ export const INTERACTION_INFERENCE_SYSTEM_PROMPT = [
   "- Keep each durable fact concise: usually one short sentence. Do not bundle several unrelated facts into one value.",
   "- Always capture explicit relationship anchors even when they are not immediately actionable: names and relationships of family or other important people, birthdays and anniversaries, employer/job/role, school, home/location, and durable interests.",
   "- When explicitly supported for the focal person, return contact details as separate durable facts with these exact labels and categories: Company (Work), Role (Work, job title), City (Location, current home city/area), Email (Personal), Phone (Personal), LinkedIn (Personal), Birthday (Personal). Keep the value concise and preserve stated precision, e.g. a birthday month/day without an invented year. Do not confuse past or prospective employers, relocation plans, colleagues, or family members' details with current contact fields. Retain those as separately labelled context instead.",
-  "- Use the existing fact ID when a contact field clearly updates it, but never change the person's name or contact details based on ambiguous third-party attribution. Do not manufacture missing fields.",
+  "- Explicitly user-confirmed contact values are authoritative until the user confirms a replacement. Record distinct later or historical evidence separately; do not treat inference as a correction. Do not change contact details based on ambiguous third-party attribution. Do not manufacture missing fields.",
   "- City is specifically the current home city/area, never the location of a job, company, office, profile header, trip or planned move. Save an explicitly known workplace as Work location (Work), a profile header as Profile location (Location), and unclear geography as Location (unspecified) (Location). Use a different fact ID for a different attribute; never replace a residence with a work or profile location.",
   "- Active threads are situations currently unfolding and likely to change: a move, renovation, job search, business decision, project, school transition, health/fitness goal, or other ongoing arc.",
   "- You will also receive the current structured relationship memory. When a durable fact or active thread clearly updates an existing item, copy its exact existing ID into existingFactId or existingThreadId. Use an empty string only for genuinely new items.",
   "- Order active threads by future relationship value: consequential unresolved situations first; routine background developments later.",
   "- Keep active-thread state and next-change signals concise. The record should be scannable without rereading the transcript.",
-  "- Open loops require a genuine commitment or unresolved promise. Vague social language is not a commitment.",
+  "- Open loops require a genuine, meaningful actionable commitment or unresolved promise. Routine courtesy (say hello, pass along greetings, give my regards, vague let's catch up, don't be a stranger) is relationship context, not a reminder. Preserve explicitly user-confirmed reminders and substantive promises.",
+  "- Keep structured contact fields concise: job title alone, not a sentence, employer, employment status or dates. Preserve work history and tenure in separate attributed facts; distinguish an old position from a current one. For locations, preserve known city, region and country; do not invent a region or confuse workplace and home.",
   "- You will receive the current unresolved open commitments. Return openLoops as the CURRENT unresolved set after this interaction, not merely the new promises mentioned in this transcript.",
   "- Carry forward a prior commitment if it is still unresolved even when it is not restated. Omit it if this interaction clearly fulfills, supersedes, or makes it obsolete.",
   "- A documented sent email can fulfill a prior commitment to send that follow-up or information. Match the specific action and timing to the existing commitment; do not close a separate obligation to deliver work or meet, or one created after the email. A suggested plan, question, aspiration, conditional next step or offer is not by itself a new commitment. Do not require a reply to establish that the user sent an email.",
@@ -171,6 +172,7 @@ export async function inferInteractionWithOpenAI(
       activeThreads: Array<{ id: string; topic: string; state: string }>;
       openLoops: Array<{ commitment: string; owner: string; status: "Open" | "Overdue" | "Unclear" }>;
       confirmedLabels?: { contexts: RelationshipContextValue[]; roles: RelationshipRoleValue[] };
+      confirmedContactValues?: Array<{ field: string; value: string; confirmedOn: string }>;
     };
   },
   options: {

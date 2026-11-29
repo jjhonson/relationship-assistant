@@ -425,3 +425,23 @@ describe("relationship record interaction merge", () => {
   });
 
 });
+
+
+describe("contact observation chronology",()=>{
+  it("does not let a model-issued fact ID rewrite an older title or reverse observation dates",()=>{
+    const original=createManualRelationshipRecord("Fictional title history");
+    const learned=mergeInteractionIntoRelationship(original,{...extraction,durableFacts:[
+      {existingFactId:"",category:"Work",label:"Title",value:"Chief Financial Officer"}
+    ]},{id:"pasted:title-new",source:"manual",label:"Newer meeting",observedAt:"2026-11-20"});
+    const title=learned.durableFacts.find(f=>f.label==="Title")!;
+    const withOlder=mergeInteractionIntoRelationship(learned,{...extraction,durableFacts:[
+      {existingFactId:title.id,category:"Work",label:"Role",value:"VP Finance"}
+    ]},{id:"pasted:title-old",source:"manual",label:"Older meeting",observedAt:"2025-11-20"});
+    expect(withOlder.durableFacts.find(f=>f.id===title.id)).toEqual(title);
+    expect(withOlder.durableFacts.find(f=>f.value==="VP Finance")?.lastObservedAt).toBe("2025-11-20");
+    const repeated=mergeInteractionIntoRelationship(withOlder,{...extraction,durableFacts:[
+      {existingFactId:title.id,category:"Work",label:"Title",value:"Chief Financial Officer"}
+    ]},{id:"pasted:title-repeat",source:"manual",label:"Earlier confirmation",observedAt:"2026-01-01"});
+    expect(repeated.durableFacts.find(f=>f.id===title.id)).toMatchObject({firstObservedAt:"2026-01-01",lastObservedAt:"2026-11-20"});
+  });
+});

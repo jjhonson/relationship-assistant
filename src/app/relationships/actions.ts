@@ -2,7 +2,11 @@
 
 import { requirePrivateAlphaRuntime } from "@/lib/private-alpha-runtime";
 
-import { createHash, randomUUID } from "node:crypto";
+import { randomUUID } from "node:crypto";
+import { pastedSubmissionDigest } from "@/lib/pasted-submission";
+import { confirmedContactMemory } from "@/lib/contact-assertions";
+import { captureLocalDay } from "@/lib/capture-calendar";
+import { CapturePipelineError } from "@/lib/capture-failure";
 import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 import type { PilotAnalysisResult } from "@/app/real-pilot/actions";
@@ -270,8 +274,30 @@ async function learnConversation(record: RelationshipRecord, formData: FormData,
     source: formData.get("source"),
   });
 
+  const rawRequestId = formData.get("submissionId");
+  const requestId = typeof rawRequestId === "string" && rawRequestId ? rawRequestId : undefined;
+  if (requestId && !/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(requestId)) {
+    throw new Error("Invalid private save request identifier.");
+  }
+  const source: RelationshipSource = {
+    id: "pasted:" + (requestId ?? randomUUID()),
+    source: "manual",
+    observedAt: interactionDate,
+    label: sourceLabel,
+    ...(requestId ? { submissionDigest: pastedSubmissionDigest({ interactionDate, sourceLabel, transcript,
+        ...(createNew ? { newPersonLabel: record.personLabel } : {}) }) } : {}),
+  };
+
+  const existing = createNew && requestId ? await getRelationship(id) : record;
+  const prior = existing?.sources.find(item=>item.id===source.id);
+  if(prior){
+    if(!requestId||!source.submissionDigest||prior.submissionDigest!==source.submissionDigest)
+      throw new CapturePipelineError("validate");
+    return {relationshipId:id};
+  }
+  if(createNew&&existing)throw new CapturePipelineError("validate");
   const apiKey = process.env.OPENAI_API_KEY ?? "";
-  if (!apiKey) throw new Error("OpenAI is not configured for this local prototype.");
+  if (!apiKey) throw new CapturePipelineError("extract");
 
   const result = await inferInteractionWithOpenAI({
     personLabel: record.personLabel,
@@ -279,6 +305,7 @@ async function learnConversation(record: RelationshipRecord, formData: FormData,
     transcript,
     sourceLabel,
     currentMemory: {
+      confirmedContactValues: confirmedContactMemory(record,captureLocalDay(new Date().toISOString())),
       durableFacts: record.durableFacts.map(({ id, category, label, value }) => ({
         id,
         category,
@@ -304,30 +331,17 @@ async function learnConversation(record: RelationshipRecord, formData: FormData,
   }, {
     apiKey,
     model: process.env.OPENAI_RELATIONSHIP_MODEL,
-  });
-
-  const rawRequestId = formData.get("submissionId");
-  const requestId = typeof rawRequestId === "string" && rawRequestId ? rawRequestId : undefined;
-  if (requestId && !/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(requestId)) {
-    throw new Error("Invalid private save request identifier.");
-  }
-  const source: RelationshipSource = {
-    id: "pasted:" + (requestId ?? randomUUID()),
-    source: "manual",
-    observedAt: interactionDate,
-    label: sourceLabel,
-    ...(requestId ? { submissionDigest: createHash("sha256")
-      .update(JSON.stringify({ interactionDate, sourceLabel, transcript,
-        ...(createNew ? { newPersonLabel: record.personLabel } : {}) }))
-      .digest("hex") } : {}),
-  };
+  }).catch(()=>{throw new CapturePipelineError("extract");});
 
   // A replay with this same request ID never recreates sourced memory, and
   // the merge uses the freshest committed relationship record.
-  await saveInferredConversation(id, result.extraction, source, requestId, createNew ? record : undefined);
+  await saveInferredConversation(id, result.extraction, source, requestId, createNew ? record : undefined)
+    .catch(()=>{throw new CapturePipelineError("save");});
 
-  revalidatePath("/relationships");
-  revalidatePath("/relationships/" + id);
+  try{
+    revalidatePath("/relationships");
+    revalidatePath("/relationships/" + id);
+  }catch{throw new CapturePipelineError("confirm");}
   return { relationshipId: id };
 }
 
