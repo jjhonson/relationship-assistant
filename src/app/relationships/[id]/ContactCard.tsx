@@ -1,6 +1,7 @@
 import type { ContactField, ContactObservation, ContactValue } from "@/lib/relationship-overview";
 import { homeInteractionDate } from "@/lib/home-view";
 import { normalizePlace } from "@/lib/location-normalization";
+import { GEO_ATTRIBUTION, type GeoMatch } from "@/lib/geonames-lookup";
 import InterfaceIcon, { type InterfaceIconName } from "@/app/InterfaceIcon";
 
 function sourceType(source: ContactObservation) {
@@ -43,13 +44,15 @@ const fieldIcons: Record<ContactField["label"], InterfaceIconName> = {
   Company: "work", Title: "work", Location: "pin", Email: "mail", Phone: "phone", LinkedIn: "link", Birthday: "cake",
 };
 
-function ContactSlot({ field }: { field: ContactField }) {
+function ContactSlot({ field, geography }: { field: ContactField; geography?: GeoMatch }) {
   const { primary, values } = field;
   const multiple = values.length > 1;
   const conflict = !primary && multiple;
   const confirmed=!!field.userConfirmedOn;
   const place=field.label==="Location"&&primary?normalizePlace(primary.value):null;
-  const incompletePlace=!!place&&(place.resolution==="unresolved"||
+  const matched=geography?.kind==="qualified"?geography.candidates[0]:undefined;
+  const alternatives=geography?.kind==="suggested"||geography?.kind==="ambiguous"?geography.candidates:undefined;
+  const incompletePlace=!matched&&!!place&&(place.resolution==="unresolved"||
     (place.resolution==="country-only"&&["United States","Canada"].includes(place.country??"")));
   return (
     <div className="min-w-0">
@@ -61,7 +64,7 @@ function ContactSlot({ field }: { field: ContactField }) {
           <details className="group">
             <summary className="flex cursor-pointer list-none items-start gap-1.5 rounded text-sm font-medium leading-relaxed text-stone-900 outline-offset-4 hover:underline focus-visible:outline-2 [&::-webkit-details-marker]:hidden"
               title={conflict ? "Multiple values on the latest date" : multiple ? values.length + " recorded values" : "View supporting evidence"}>
-              <span className="min-w-0 break-words">{primary?.value ?? "Multiple values"}</span>
+              <span className="min-w-0 break-words">{matched?.display ?? primary?.value ?? "Multiple values"}</span>
               {multiple && <span className={"mt-0.5 flex shrink-0 items-center gap-0.5 " + (conflict ? "text-amber-700" : "text-stone-500")}>
                 <InterfaceIcon name={conflict ? "alert" : "layers"} className="size-3.5" />
                 <span className="sr-only">{conflict ? "Unresolved alternatives" : values.length + " recorded values"}</span>
@@ -74,23 +77,35 @@ function ContactSlot({ field }: { field: ContactField }) {
                 {field.newerContradiction?" Newer evidence differs; confirm again if the situation has changed.":""}
               </p>}
               {multiple && primary && !confirmed && <p className="mb-3 text-xs text-stone-600">Latest recorded value shown. Earlier values may still be valid.</p>}
-              {incompletePlace && <p className="mb-3 text-xs text-stone-600">State, region or country needs clarification. You can confirm it in the relationship input, for example: Home location: City, Region, Country.</p>}
+              {matched && <p className="mb-3 text-xs text-stone-600">City-level reference: {matched.city}{matched.district?", "+matched.district:""}, {matched.region?matched.region+", ":""}{matched.country}. This is not a verified residence or street address.</p>}
+              {alternatives && <div className="mb-3 space-y-2 text-xs text-stone-600">
+                <p>{geography?.kind==="suggested"?"One likely city match. Confirm if correct:":"More than one city matches. Confirm the intended place:"}</p>
+                <ul className="list-disc space-y-1 pl-4">{alternatives.map(city=><li key={city.id}>{city.display}{city.district?" ("+city.district+")":""}</li>)}</ul>
+                {geography?.kind==="ambiguous"&&geography.total>alternatives.length&&<p>Showing {alternatives.length} of {geography.total} matches.</p>}
+                <p>Use the relationship input to confirm, for example: Home location: City, Region, Country.</p>
+              </div>}
+              {incompletePlace && !alternatives && <p className="mb-3 text-xs text-stone-600">State, region or country needs clarification. You can confirm it in the relationship input, for example: Home location: City, Region, Country.</p>}
+              {geography?.kind==="no-match"&&<p className="mb-3 text-xs text-stone-600">No exact city match in the local reference. The place may still be valid.</p>}
+              {geography?.kind==="unavailable"&&<p className="mb-3 text-xs text-stone-500">Local geographic reference not available.</p>}
+              {(matched||alternatives||geography?.kind==="no-match")&&<p className="mb-3 text-xs text-stone-500">Geographic reference: <a className="underline" href={GEO_ATTRIBUTION.url} target="_blank" rel="noreferrer">GeoNames</a> · <a className="underline" href={GEO_ATTRIBUTION.licenseUrl} target="_blank" rel="noreferrer">{GEO_ATTRIBUTION.license}</a>. Transformed local city dataset.</p>}
               <ul>{values.map((value) => <ValueEvidence key={value.value} value={value} primary={primary?.value === value.value} confirmed={confirmed&&primary?.value===value.value} />)}</ul>
               {field.label === "LinkedIn" && primary && <a href={primary.value} target="_blank" rel="noreferrer"
                 className="mt-3 inline-flex items-center gap-1 text-xs font-medium underline underline-offset-2">Open profile <InterfaceIcon name="arrow" className="size-3" /></a>}
             </div>
           </details>
         ) : <p className="text-sm text-stone-400">{field.label === "Location" ? "Home not recorded" : "Not recorded"}</p>}
-        {incompletePlace && <p className="mt-1 text-xs text-stone-500">Region or country needs clarification</p>}
+        {geography?.kind==="suggested"&&<p className="mt-1 text-xs text-stone-500">Likely: {geography.candidates[0].display} · confirm</p>}
+        {geography?.kind==="ambiguous"&&<p className="mt-1 text-xs text-stone-500">Multiple places match · clarify</p>}
+        {incompletePlace&&!alternatives&&<p className="mt-1 text-xs text-stone-500">Region or country needs clarification</p>}
       </dd>
     </div>
   );
 }
 
-export default function ContactCard({ fields }: { fields: ContactField[] }) {
+export default function ContactCard({ fields, geography }: { fields: ContactField[]; geography?: GeoMatch }) {
   return (
     <dl aria-label="Contact information" className="mt-5 grid items-start gap-x-7 gap-y-4 border-t border-stone-100 pt-4 sm:grid-cols-2 lg:grid-cols-3">
-      {fields.map((field) => <ContactSlot key={field.label} field={field} />)}
+      {fields.map((field) => <ContactSlot key={field.label} field={field} geography={field.label==="Location"?geography:undefined} />)}
     </dl>
   );
 }

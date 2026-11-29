@@ -17,6 +17,7 @@ import MemoryCorrectionForm from "./MemoryCorrectionForm";
 import ConnectionJournal from "./ConnectionJournal";
 import { relationshipContactFields, relationshipContextLabel, lastContactDescription, relationshipPortrait, relationshipInteractionHistory } from "@/lib/relationship-overview";
 import ContactCard from "./ContactCard";
+import { localCityLookup } from "@/lib/geonames-local";
 import PersonalPortrait from "./PersonalPortrait";
 import { homeInteractionDate } from "@/lib/home-view";
 import { relationshipCadence } from "@/lib/relationship-cadence";
@@ -82,6 +83,8 @@ export default async function RelationshipDetailPage({
     year: "numeric", month: "2-digit", day: "2-digit",
   }).format(new Date());
   const contactFields = relationshipContactFields(relationship, today);
+  const homeLocation=contactFields.find(field=>field.label==="Location")?.primary;
+  const geography=homeLocation?localCityLookup(homeLocation.value):undefined;
   const confirmedDetail=relationship.sources.find(source=>source.id==="contact-assertion:"+contactUpdated&&source.contactAssertion)?.contactAssertion;
   const contextLabel = relationshipContextLabel(relationship, today);
   const lastContact = lastContactDescription(relationship, today);
@@ -141,7 +144,7 @@ export default async function RelationshipDetailPage({
             {relationship.personLabelAuthority === "inferred-unverified" && <p className="mt-1 text-xs text-stone-500">Name not yet confirmed.</p>}
           </div>
         </div>
-        <ContactCard fields={contactFields} />
+        <ContactCard fields={contactFields} geography={geography} />
         {getDatasetMode() === "personal" && (
           <div className="mt-4 border-t border-stone-100 pt-3">
             <Link href={"/relationships/" + encodeURIComponent(relationship.id) + "/gmail"} className="text-sm font-medium text-stone-700 underline underline-offset-4">
