@@ -59,6 +59,7 @@ export default function HomeCapture({
   const dragDepth = useRef(0);
   const [clarification, setClarification] = useState<Clarify | null>(null);
   const [choices, setChoices] = useState<HomeCaptureChoices>({});
+  const [personSearch, setPersonSearch] = useState("");
   const [saving, startSave] = useTransition();
   const [error, setError] = useState<string | null>(null);
   const [reply, setReply] = useState<{question:string; result:PersonEntryAnswer} | null>(null);
@@ -77,6 +78,7 @@ export default function HomeCapture({
     if (!next.trim()) setImportedTextFile(false);
     setClarification(null);
     setChoices({});
+    setPersonSearch("");
     setImportNotice("");
     setError(null);
     submissionRef.current = null;
@@ -321,6 +323,11 @@ export default function HomeCapture({
             )}
             {clarification.field === "person" && (
               <>
+                <label className="block text-sm text-stone-700">
+                  Search saved people
+                  <input type="search" value={personSearch} disabled={saving} onChange={event => setPersonSearch(event.target.value)}
+                    placeholder="Search by name" className="mt-1 w-full rounded-lg border border-stone-300 bg-white px-3 py-2 text-sm" />
+                </label>
                 <label className="block">
                   <span className="sr-only">Person</span>
                   <select value={choices.relationshipId ?? ""} disabled={saving}
@@ -329,7 +336,8 @@ export default function HomeCapture({
                     }))}
                     className="w-full rounded-lg border border-stone-300 bg-white px-3 py-2 text-sm">
                     <option value="">Choose a person</option>
-                    {people.map((person) =>
+                    {people.filter(person => person.id === choices.relationshipId || person.label.toLowerCase().includes(personSearch.trim().toLowerCase()))
+                      .sort((a,b)=>a.label.localeCompare(b.label)).slice(0,20).map((person) =>
                       <option key={person.id} value={person.id}>{person.label}</option>)}
                     <option value="__new__">{clarification.kind === "conversation"
                       ? "Someone new" : "Someone new (review the new record afterward)"}</option>

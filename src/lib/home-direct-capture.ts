@@ -1,7 +1,7 @@
 import type { CaptureInterpretation, CaptureKind, CaptureSource } from "./conversational-capture";
 import { looksLikePastedConversation, introducedEmail } from "./conversational-capture";
 import type { HomePersonChoice } from "./home-identity";
-import { suggestHomePerson } from "./home-identity";
+import { suggestHomePerson, transcriptParticipantHint } from "./home-identity";
 
 type KnownKind = Exclude<CaptureKind, "uncertain">;
 export type HomeCaptureChoices = {
@@ -107,25 +107,31 @@ export function planHomeCapture(input: {
     relationshipId: "", interactionDate: "", choices,
   };
 
-  const hint = suggestHomePerson(text, people);
+  const speaker = kind === "conversation" ? transcriptParticipantHint(text, people) : null;
+  const hint = speaker ?? suggestHomePerson(text, people);
   const contextId = input.contextRelationshipId ?? "";
   if (contextId && !people.some((person) => person.id === contextId)) {
     throw new Error("The open relationship is no longer available.");
   }
   // An explicit mention of another saved person or multiple possible
   // people overrides the implicit context and must be clarified.
-  const conflictingPerson = Boolean(contextId && hint.id && hint.id !== contextId);
+  const conflictingPerson = Boolean(contextId && (hint.id && hint.id !== contextId ||
+    speaker?.newPersonLabel));
   const needsChoice = (hint.ambiguous || conflictingPerson) && !choices.relationshipId;
   const selected = choices.relationshipId ?? hint.id ?? contextId;
   if (!selected || needsChoice) {
     return {
       state: "clarify", field: "person", kind,
-      question: needsChoice
-        ? "Which saved person is this about?"
+      question: !contextId && !needsChoice && speaker?.newPersonLabel
+        ? "Is this a conversation with " + speaker.newPersonLabel + "?"
+        : needsChoice
+        ? "Which person is this about?"
         : kind === "conversation"
           ? "Who was this conversation with?"
           : "Who is this note about?",
-      choices,
+      choices: !contextId && !needsChoice && speaker?.newPersonLabel && !choices.relationshipId
+        ? { ...choices, relationshipId: "__new__", newPersonLabel: speaker.newPersonLabel }
+        : choices,
     };
   }
   if (selected !== "__new__" && !people.some((person) => person.id === selected)) {
@@ -145,11 +151,15 @@ export function planHomeCapture(input: {
     kind === "conversation" ? interpretation.interactionDate || textDay : textDay
   );
   if (date && !validDay(date, today)) throw new Error("Enter a valid past conversation date.");
-  if (kind === "conversation" && !date) return {
-    state: "clarify", field: "date", kind,
-    question: interpretation.question || "When did this conversation happen?",
-    choices,
-  };
+  if (kind === "conversation" && !date) {
+    const assumed = suggestedSameYearMeetingDay(text, interpretation.question, today);
+    return {
+      state: "clarify", field: "date", kind,
+      question: assumed ? "Meeting date (assumed this year). Confirm or adjust." :
+        interpretation.question || "When did this conversation happen?",
+      choices: assumed ? { ...choices, interactionDate: assumed } : choices,
+    };
+  }
   return {
     state: "ready", kind,
     source: kind === "conversation" ? interpretation.source : "unspecified",
@@ -157,4 +167,27 @@ export function planHomeCapture(input: {
     interactionDate: date,
     choices,
   };
+}
+
+
+/** Prefill, never auto-save, a missing-year date when the model's question
+ * names a date actually present in the transcript header. Do not resolve a
+ * relative date in someone else's spoken text or a future/invalid date. */
+export function suggestedSameYearMeetingDay(text: string, question: string, today: string) {
+  if (!validDay(today, today)) return "";
+  const match = /^What year was (?:this|the) ([A-Za-z]+)\s+(\d{1,2})(?:st|nd|rd|th)? (?:meeting|call|conversation)\?$/i.exec(question.trim());
+  if (!match) return "";
+  const months = ["january","february","march","april","may","june","july","august","september","october","november","december"];
+  const monthName = match[1].toLowerCase();
+  const month = months.findIndex(name => name === monthName || name.slice(0,3) === monthName);
+  if (month < 0) return "";
+  const header = text.slice(0, 800).split(/^\s*[\p{L}][\p{L}\p{M} .'-]{0,80}:\s*(?!\d)\S/mu)[0];
+  // A dedicated Date: line is also valid; include it when it precedes dialogue.
+  const dateLine = text.slice(0, 800).split(/\r?\n/).find(line => /^\s*(?:date|meeting date|call date)\s*:/i.test(line)) ?? "";
+  const evidence = header + "\n" + dateLine;
+  const monthPattern = months[month].slice(0,3) + "(?:" + months[month].slice(3) + ")?";
+  const occurrence = new RegExp("\\b"+monthPattern+"\\.?\\s+0?"+Number(match[2])+"(?:st|nd|rd|th)?\\b","i");
+  if (!occurrence.test(evidence) || /\b(?:19|20)\d{2}\b|\b(?:last year|previous year|years ago)\b/i.test(evidence)) return "";
+  const day = today.slice(0,4)+"-"+String(month+1).padStart(2,"0")+"-"+String(Number(match[2])).padStart(2,"0");
+  return validDay(day,today) ? day : "";
 }

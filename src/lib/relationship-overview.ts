@@ -4,6 +4,7 @@ import { connectionEventLabel, validPastDate, type ConnectionJourney } from "./c
 import type { DurableRelationshipFact, RelationshipRecord, RelationshipSource } from "./relationship-record";
 import { homeInteractionDate } from "./home-view";
 import { locationMeaning, locationDisplayLabel } from "./location-meaning";
+import { normalizedContactValue, professionalRole } from "./contact-normalization";
 
 /** Projection only: old and new facts stay in the original source-backed memory. */
 const fields = [
@@ -30,6 +31,8 @@ type EvidenceValue = Omit<ContactDetail, "label">;
 export type ContactObservation = Pick<RelationshipSource, "id" | "source" | "label" | "observedAt"> & {
   // Older sources linked to a mutable fact may have described an earlier value.
   attribution: "value" | "earlier-context";
+  /** Unmodified wording of the linked fact, if the display projection normalized it. */
+  originalValue?: string;
 };
 export type ContactValue = ContactDetail & { observations: ContactObservation[] };
 export type ContactField = {
@@ -125,11 +128,14 @@ export function relationshipContactFields(record: RelationshipRecord, today: str
       if (!matchesContactField(fact, field, known) || !plausibleContactValue(field.label, fact.value)) continue;
       const value = factValue(fact, known, today);
       if (!value) continue;
+      const display = normalizedContactValue(field.label, value.value);
+      if (field.label === "Title" && professionalRole(value.value)?.status === "former") continue;
       const observations = evidenceFor(value.sourceIds, known, today).map((source): ContactObservation => ({
         id: source.id, source: source.source, label: source.label, observedAt: source.observedAt,
         attribution: source.observedAt === fact.lastObservedAt ? "value" : "earlier-context",
+        ...(display.value !== value.value ? { originalValue: value.value } : {}),
       }));
-      values.push({ label: field.label, ...value, observations });
+      values.push({ label: field.label, ...value, value: display.value, observations });
     }
     if (field.label === "Email") {
       for (const identity of record.identities ?? []) {
@@ -148,9 +154,9 @@ export function relationshipContactFields(record: RelationshipRecord, today: str
     // linked source only once, and prefer exact-value evidence over context.
     const distinct = new Map<string, ContactValue>();
     for (const item of values) {
-      // Only email matching is case-insensitive; retain differences in URL,
-      // company/title wording, phone formatting and other supplied values.
-      const key = field.label === "Email" ? normalized(item.value) : item.value.trim();
+      // Canonicalize only unambiguous role synonyms and compact formatting.
+      // Preserve genuine distinct values and every underlying dated source.
+      const key = normalizedContactValue(field.label, item.value).key;
       const prior = distinct.get(key);
       if (!prior) { distinct.set(key, item); continue; }
       const observations = new Map(prior.observations.map((source) => [source.id, source]));
