@@ -4,6 +4,8 @@ import { requirePrivateAlphaRuntime } from "@/lib/private-alpha-runtime";
 
 import { randomUUID } from "node:crypto";
 import { pastedSubmissionDigest } from "@/lib/pasted-submission";
+import { confirmedContactMemory } from "@/lib/contact-assertions";
+import { captureLocalDay } from "@/lib/capture-calendar";
 import { CapturePipelineError } from "@/lib/capture-failure";
 import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
@@ -303,6 +305,7 @@ async function learnConversation(record: RelationshipRecord, formData: FormData,
     transcript,
     sourceLabel,
     currentMemory: {
+      confirmedContactValues: confirmedContactMemory(record,captureLocalDay(new Date().toISOString())),
       durableFacts: record.durableFacts.map(({ id, category, label, value }) => ({
         id,
         category,

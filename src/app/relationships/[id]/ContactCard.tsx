@@ -6,14 +6,14 @@ function sourceType(source: ContactObservation) {
   return { gmail: "Email metadata", transcript: "Conversation", manual: "Saved context", capture: "Saved note or photo" }[source.source];
 }
 
-function ValueEvidence({ value, primary }: { value: ContactValue; primary: boolean }) {
+function ValueEvidence({ value, primary, confirmed }: { value: ContactValue; primary: boolean; confirmed?: boolean }) {
   const observed = value.observations.filter((source) => source.attribution === "value");
   const earlier = value.observations.filter((source) => source.attribution === "earlier-context");
   return (
     <li className="space-y-2 border-t border-stone-200 py-3 first:border-t-0 first:pt-0 last:pb-0">
       <p className="break-words text-sm font-medium text-stone-900">{value.value}</p>
       <p className="text-xs text-stone-600">
-        {primary ? "Most recently recorded" : "Also recorded"} · {homeInteractionDate(value.observedAt)}
+        {confirmed ? "Confirmed by you" : primary ? "Most recently recorded" : "Also recorded"} · {homeInteractionDate(value.observedAt)}
         {value.confirmed ? " · Identity confirmed" : ""}
       </p>
       <ul className="space-y-1.5 text-xs text-stone-600">
@@ -21,7 +21,7 @@ function ValueEvidence({ value, primary }: { value: ContactValue; primary: boole
           <li key={source.id} className="border-l-2 border-stone-200 pl-2">
             <span className="font-medium">{sourceType(source)} · {homeInteractionDate(source.observedAt)}</span>
             <span className="block">{source.label}</span>
-            {source.originalValue && <span className="block text-stone-500">Recorded as: {source.originalValue}</span>}
+            {(source.originalValues?.length||source.originalValue) && <span className="block text-stone-500">Recorded as: {source.originalValues?.join(" · ")||source.originalValue}</span>}
           </li>
         ))}
       </ul>
@@ -46,6 +46,7 @@ function ContactSlot({ field }: { field: ContactField }) {
   const { primary, values } = field;
   const multiple = values.length > 1;
   const conflict = !primary && multiple;
+  const confirmed=!!field.userConfirmedOn;
   return (
     <div className="min-w-0">
       <dt className="flex items-center gap-1.5 text-xs font-medium text-stone-500">
@@ -65,8 +66,11 @@ function ContactSlot({ field }: { field: ContactField }) {
             </summary>
             <div className="mt-2 rounded-lg border border-stone-200 bg-stone-50 p-3">
               {conflict && <p className="mb-3 text-xs text-stone-600">More than one value was recorded on the latest date. No single value is selected.</p>}
-              {multiple && primary && <p className="mb-3 text-xs text-stone-600">Latest recorded value shown. Earlier values may still be valid.</p>}
-              <ul>{values.map((value) => <ValueEvidence key={value.value} value={value} primary={primary?.value === value.value} />)}</ul>
+              {confirmed && <p className="mb-3 text-xs text-stone-600">Confirmed by you · {homeInteractionDate(field.userConfirmedOn!)}. Other observations are retained.
+                {field.newerContradiction?" Newer evidence differs; confirm again if the situation has changed.":""}
+              </p>}
+              {multiple && primary && !confirmed && <p className="mb-3 text-xs text-stone-600">Latest recorded value shown. Earlier values may still be valid.</p>}
+              <ul>{values.map((value) => <ValueEvidence key={value.value} value={value} primary={primary?.value === value.value} confirmed={confirmed&&primary?.value===value.value} />)}</ul>
               {field.label === "LinkedIn" && primary && <a href={primary.value} target="_blank" rel="noreferrer"
                 className="mt-3 inline-flex items-center gap-1 text-xs font-medium underline underline-offset-2">Open profile <InterfaceIcon name="arrow" className="size-3" /></a>}
             </div>

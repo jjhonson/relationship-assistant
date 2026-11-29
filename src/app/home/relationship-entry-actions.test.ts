@@ -1,13 +1,13 @@
 import { beforeEach, afterEach, describe, expect, it, vi } from "vitest";
 const mocks=vi.hoisted(()=>({
   listRelationships:vi.fn(),getRelationship:vi.fn(),getCapture:vi.fn(),listCapturesForRelationship:vi.fn(),savePersonalMoment:vi.fn(),
-  saveReviewedPersonCapture:vi.fn(),learnFromNewPastedConversation:vi.fn(),
+  saveReviewedPersonCapture:vi.fn(),learnFromNewPastedConversation:vi.fn(),saveContactAssertion:vi.fn(),
   saveQuickCaptureWithoutRedirect:vi.fn(),saveUniversalCaptureWithoutRedirect:vi.fn(),
   revalidatePath:vi.fn(),
 }));
 vi.mock("@/lib/relationship-store",()=>({
   listRelationships:mocks.listRelationships,getRelationship:mocks.getRelationship,getCapture:mocks.getCapture,listCapturesForRelationship:mocks.listCapturesForRelationship,
-  savePersonalMoment:mocks.savePersonalMoment,
+  savePersonalMoment:mocks.savePersonalMoment,saveContactAssertion:mocks.saveContactAssertion,
 }));
 vi.mock("@/app/relationships/conversational-actions",()=>({saveReviewedPersonCapture:mocks.saveReviewedPersonCapture}));
 vi.mock("@/app/relationships/actions",()=>({learnFromNewPastedConversation:mocks.learnFromNewPastedConversation}));
@@ -36,7 +36,7 @@ function fixtures(){
   return {p,other};
 }
 function noWrites(){
-  for(const spy of [mocks.savePersonalMoment,mocks.saveReviewedPersonCapture,mocks.learnFromNewPastedConversation,mocks.saveQuickCaptureWithoutRedirect,mocks.saveUniversalCaptureWithoutRedirect,mocks.revalidatePath])expect(spy).not.toHaveBeenCalled();
+  for(const spy of [mocks.savePersonalMoment,mocks.saveContactAssertion,mocks.saveReviewedPersonCapture,mocks.learnFromNewPastedConversation,mocks.saveQuickCaptureWithoutRedirect,mocks.saveUniversalCaptureWithoutRedirect,mocks.revalidatePath])expect(spy).not.toHaveBeenCalled();
 }
 const capture={kind:"note",source:"unspecified",interactionDate:"",dateEvidence:"unknown",summary:"New memory",question:""};
 function response(intent:string,evidenceIds:string[]=[],answerText="",answerNote=""){
@@ -221,6 +221,29 @@ describe("read-only person entry routing",()=>{
       choices:{kind:"conversation",reviewedConversationSource:"meeting",interactionDate:"2025-11-11"}});
     expect(result).toMatchObject({state:"failed",stage:"extract"});
     expect(JSON.stringify(result)).not.toContain(text);
+  });
+
+  it("saves a direct title clarification in the selected record without a model call",async()=>{
+    const fetchMock=vi.fn();vi.stubGlobal("fetch",fetchMock);
+    const text="Actually, his title is Chief Financial Officer.";
+    mocks.saveContactAssertion.mockResolvedValue({relationshipId:"rowan",duplicate:false});
+    expect(await submitHomeText({text,submissionId,contextRelationshipId:"rowan"}))
+      .toMatchObject({state:"saved",destination:"/relationships/rowan?contactUpdated="+submissionId});
+    expect(mocks.saveContactAssertion).toHaveBeenCalledWith("rowan",text,submissionId,"Rowan Taylor");
+    expect(fetchMock).not.toHaveBeenCalled();
+    expect(mocks.saveReviewedPersonCapture).not.toHaveBeenCalled();
+  });
+  it("never treats a question, imported file or uncertain field as correction authority",async()=>{
+    for(const input of [
+      {text:"Is his title CFO?"},
+      {text:"I think his title is CFO."},
+      {text:"Actually, his title is CFO or CEO."},
+      {text:"Title: CFO",importedTextFile:true},
+      {text:"Email from Avery Morgan:\nTitle: CFO"},
+    ]){
+      await submitHomeText({...input,submissionId,contextRelationshipId:"rowan"});
+    }
+    expect(mocks.saveContactAssertion).not.toHaveBeenCalled();
   });
 
 });

@@ -5,6 +5,7 @@ import type { DurableRelationshipFact, RelationshipRecord, RelationshipSource } 
 import { homeInteractionDate } from "./home-view";
 import { locationMeaning, locationDisplayLabel } from "./location-meaning";
 import { normalizedContactValue, professionalRole } from "./contact-normalization";
+import { latestContactAssertions, isContactAssertionSource } from "./contact-assertions";
 
 /** Projection only: old and new facts stay in the original source-backed memory. */
 const fields = [
@@ -33,12 +34,16 @@ export type ContactObservation = Pick<RelationshipSource, "id" | "source" | "lab
   attribution: "value" | "earlier-context";
   /** Unmodified wording of the linked fact, if the display projection normalized it. */
   originalValue?: string;
+  originalValues?: string[];
 };
 export type ContactValue = ContactDetail & { observations: ContactObservation[] };
 export type ContactField = {
   label: ContactDetail["label"];
   primary: ContactValue | null;
   values: ContactValue[];
+  /** The latest explicit owner confirmation outranks inferred alternatives. */
+  userConfirmedOn?: string;
+  newerContradiction?: boolean;
 };
 type MemoryLine = { id: string; value: string; date: string; label: string };
 export type PortraitGroup = { label: string; items: MemoryLine[] };
@@ -122,6 +127,7 @@ function factValue(fact: DurableRelationshipFact, known: Map<string, Relationshi
  * The source list is evidence, not a count of inbound emails or live usage. */
 export function relationshipContactFields(record: RelationshipRecord, today: string): ContactField[] {
   const known = new Map(record.sources.map((source) => [source.id, source]));
+  const assertions = latestContactAssertions(record,today);
   return fields.map((field) => {
     const values: ContactValue[] = [];
     for (const fact of record.durableFacts) {
@@ -136,6 +142,17 @@ export function relationshipContactFields(record: RelationshipRecord, today: str
         ...(display.value !== value.value ? { originalValue: value.value } : {}),
       }));
       values.push({ label: field.label, ...value, value: display.value, observations });
+    }
+    // Confirmations are independent immutable sources, so model-issued fact
+    // IDs, later imports and removal of provider evidence cannot rewrite them.
+    for(const source of record.sources){
+      const assertion=source.contactAssertion;
+      if(!assertion||assertion.field!==field.label||!isContactAssertionSource(source)||
+          !dateLabel(source.observedAt,today)||!plausibleContactValue(field.label,assertion.value))continue;
+      const display=normalizedContactValue(field.label,assertion.value);
+      values.push({label:field.label,value:display.value,observedAt:source.observedAt,
+        sourceIds:[source.id],factIds:[],observations:[{id:source.id,source:source.source,label:source.label,
+          observedAt:source.observedAt,attribution:"value",...(display.value!==assertion.value?{originalValue:assertion.value}:{})}]});
     }
     if (field.label === "Email") {
       for (const identity of record.identities ?? []) {
@@ -161,7 +178,12 @@ export function relationshipContactFields(record: RelationshipRecord, today: str
       if (!prior) { distinct.set(key, item); continue; }
       const observations = new Map(prior.observations.map((source) => [source.id, source]));
       for (const source of item.observations) {
-        if (!observations.has(source.id) || source.attribution === "value") observations.set(source.id, source);
+        const previous=observations.get(source.id);
+        if(!previous){observations.set(source.id,source);continue;}
+        const variants=[...new Set([...(previous.originalValues??[]),...(source.originalValues??[]),
+          previous.originalValue,source.originalValue].filter((value):value is string=>!!value))];
+        const preferred=source.attribution==="value"?source:previous;
+        observations.set(source.id,{...preferred,...(variants.length?{originalValues:variants}:{})});
       }
       distinct.set(key, {
         ...(item.observedAt > prior.observedAt ? item : prior),
@@ -175,6 +197,11 @@ export function relationshipContactFields(record: RelationshipRecord, today: str
       b.observedAt.localeCompare(a.observedAt) || a.value.localeCompare(b.value)).map((value) => ({
       ...value, observations: [...value.observations].sort((a, b) => b.observedAt.localeCompare(a.observedAt)),
     }));
+    const assertion=field.label==="Title"||field.label==="Company"||field.label==="Location"?assertions.get(field.label):undefined;
+    const confirmed=assertion?ordered.find(value=>value.sourceIds.includes(assertion.id)):undefined;
+    if(confirmed&&assertion)return {label:field.label,values:ordered,primary:confirmed,
+      userConfirmedOn:assertion.observedAt,
+      newerContradiction:ordered.some(value=>value!==confirmed&&value.observedAt>assertion.observedAt)};
     return { label: field.label, values: ordered, primary: newestUnambiguous(ordered) ?? null };
   });
 }

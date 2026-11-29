@@ -6,6 +6,12 @@ import type {
   RelationshipRoleValue,
 } from "./inference-benchmark";
 
+export type ContactFieldAssertion = {
+  field: "Title" | "Company" | "Location";
+  value: string;
+  confirmedAt: string;
+};
+
 export type RelationshipSource = {
   id: string;
   source: "gmail" | "transcript" | "manual" | "capture";
@@ -13,6 +19,8 @@ export type RelationshipSource = {
   label: string;
   // Hash of unsaved pasted transcript + dated/source metadata, solely for retry identity.
   submissionDigest?: string;
+  /** Independent owner-authored field confirmation, not an interaction. */
+  contactAssertion?: ContactFieldAssertion;
   /** Only consented, body-backed, person-scoped imports use this provenance.
    * observedAt above is the user's local calendar day, not the import date. */
   gmailImport?: {

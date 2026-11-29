@@ -53,10 +53,10 @@ export default async function RelationshipDetailPage({
   searchParams,
 }: {
   params: Promise<{ id: string }>;
-  searchParams: Promise<{ updated?: string; labels?: string; intention?: string; name?: string; memorySaved?: string }>;
+  searchParams: Promise<{ updated?: string; labels?: string; intention?: string; name?: string; memorySaved?: string; contactUpdated?: string }>;
 }) {
   const { id } = await params;
-  const { updated, labels, intention, name, memorySaved } = await searchParams;
+  const { updated, labels, intention, name, memorySaved, contactUpdated } = await searchParams;
   const storedRelationship = await getRelationship(id);
   if (!storedRelationship) notFound();
   const capturedNotes = await listCapturesForRelationship(id);
@@ -82,6 +82,7 @@ export default async function RelationshipDetailPage({
     year: "numeric", month: "2-digit", day: "2-digit",
   }).format(new Date());
   const contactFields = relationshipContactFields(relationship, today);
+  const confirmedDetail=relationship.sources.find(source=>source.id==="contact-assertion:"+contactUpdated&&source.contactAssertion)?.contactAssertion;
   const contextLabel = relationshipContextLabel(relationship, today);
   const lastContact = lastContactDescription(relationship, today);
   const cadence = relationshipCadence(relationship, today);
@@ -101,6 +102,11 @@ export default async function RelationshipDetailPage({
         <p role="status" className="flex flex-wrap items-center gap-x-3 gap-y-1 text-sm text-stone-700">
           <span>Memory saved.</span>
           <Link href={"/captures/" + encodeURIComponent(savedMemory.id)} className="text-stone-600 underline underline-offset-4 hover:text-stone-900">View saved memory</Link>
+        </p>
+      )}
+      {confirmedDetail && (
+        <p role="status" className="rounded-xl border border-stone-200 bg-stone-50 px-4 py-3 text-sm text-stone-700">
+          {confirmedDetail.field==="Location"?"Home location":confirmedDetail.field} confirmed. Earlier observations are retained.
         </p>
       )}
       {updated === "1" && (
