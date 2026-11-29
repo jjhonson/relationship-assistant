@@ -1,5 +1,5 @@
 import {describe,expect,it} from "vitest";
-import {parseMeetingExport,meetingExportDay,hasUncertainMeetingSpeakers} from "./meeting-export";
+import {parseMeetingExport,meetingExportDay,hasUncertainMeetingSpeakers,speakerLabels,withoutMeetingExportFooter} from "./meeting-export";
 import {transcriptParticipantHint} from "./home-identity";
 import {looksLikePastedConversation} from "./conversational-capture";
 import {createManualRelationshipRecord,mergeInteractionIntoRelationship,type InteractionExtraction} from "./relationship-record";
@@ -43,5 +43,36 @@ describe("mixed meeting transcript formats",()=>{
     expect(merged.openLoops).toEqual(record.openLoops);
     expect(merged.stewardshipOpportunities).toEqual(record.stewardshipOpportunities);
     expect(merged.lastInteractionAt).toBe("2026-11-11");
+  });
+});
+
+
+describe("complete copied meeting exports including the source footer",()=>{
+  const footer="\n\n---\n\nChat with meeting transcript: https://notes.granola.ai/t/fictional-fixture";
+  it("does not count the footer as a third participant or invent a speaker",()=>{
+    for(const body of [
+      "Me: Hello.\nThem: Fictional Avery mentioned a project.\nMe: Good to hear.",
+      "Me: Hello. Them: Fictional Avery mentioned a project. Me: Good to hear."
+    ]){
+      const text=header+body+footer;
+      expect(parseMeetingExport(text)?.body).toBe(body);
+      expect(speakerLabels(body+footer)).toEqual(["Me","Them"]);
+      expect(transcriptParticipantHint(text,people)).toEqual({id:null,ambiguous:false});
+      expect(hasUncertainMeetingSpeakers(text)).toBe(false);
+    }
+    const unlabelled=header+"The meeting covered a project and its timeline."+footer;
+    expect(hasUncertainMeetingSpeakers(unlabelled)).toBe(true);
+    expect(transcriptParticipantHint(unlabelled,people)).toEqual({id:null,ambiguous:false});
+  });
+  it("still detects conflicting speakers and does not mistake a link for transcript content",()=>{
+    const conflicting=header+"Me: Hello.\nFictional Avery: Good morning."+footer;
+    expect(transcriptParticipantHint(conflicting,people)).toEqual({id:"b",ambiguous:false});
+    const group=header+"Me: Hello.\nFictional Rowan: Hi.\nFictional Avery: Hi."+footer;
+    expect(transcriptParticipantHint(group,people)).toEqual({id:null,ambiguous:true});
+    expect(parseMeetingExport("Meeting Title: Fictional meeting\nDate: Nov 11"+footer)).toBeNull();
+    expect(parseMeetingExport(header+footer)).toBeNull();
+    expect(withoutMeetingExportFooter("Me: Hello. Them: Hello. --- Chat with meeting transcript: https://notes.granola.ai/t/fictional-flat")).toBe("Me: Hello. Them: Hello.");
+    expect(withoutMeetingExportFooter("Me: Hello.\nChat with meeting transcript: https://example.invalid/t/fixture")).toContain("example.invalid");
+    expect(withoutMeetingExportFooter("Me: Hello."+footer+"\nThem: Another turn.")).toContain("Another turn.");
   });
 });

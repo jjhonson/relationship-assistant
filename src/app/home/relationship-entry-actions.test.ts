@@ -269,7 +269,8 @@ describe("read-only person entry routing",()=>{
         "Me: Hello. Them: Avery Morgan has a project. Me: What is the next step? Them: We discussed the timeline.",
         "We discussed product ideas. Avery Morgan was mentioned. What comes next? There were several options."
       ]){
-        const text=header+body;
+        // Exercise a complete export, not just the meeting header and body.
+        const text=header+body+"\n\n---\n\nChat with meeting transcript: https://notes.granola.ai/t/fictional-fixture";
         const initial=await submitHomeText({text,submissionId,contextRelationshipId:"rowan"});
         expect(initial).toMatchObject({state:"clarify",field:"date",choices:{interactionDate:"2026-11-11"}});
         if(initial.state!=="clarify")throw Error("Expected date clarification");
@@ -288,6 +289,17 @@ describe("read-only person entry routing",()=>{
     ]){
       expect(await submitHomeText({text,submissionId,contextRelationshipId:"rowan"})).toMatchObject({state:"answer",retainInput:true});
     }
+    noWrites();
+  });
+
+  it("explains a named mismatch or unresolved participants on the actual open record",async()=>{
+    vi.stubEnv("OPENAI_API_KEY","fixture");
+    const header="Meeting Title: Fictional planning\nDate: Nov 11, 2025\nTranscript:\n";
+    const footer="\n\n---\n\nChat with meeting transcript: https://notes.granola.ai/t/fictional-fixture";
+    const mismatched=await submitHomeText({text:header+"Me: Hello.\nAvery Morgan: Hello."+footer,submissionId,contextRelationshipId:"rowan"});
+    expect(mismatched).toMatchObject({state:"answer",retainInput:true,message:expect.stringContaining("This record is for Rowan Taylor, but the pasted material appears to concern Avery Morgan")});
+    const ambiguous=await submitHomeText({text:header+"Me: Hello.\nRowan Taylor: Hi.\nAvery Morgan: Hi."+footer,submissionId,contextRelationshipId:"rowan"});
+    expect(ambiguous).toMatchObject({state:"answer",retainInput:true,message:expect.stringContaining("You're on Rowan Taylor's relationship. I couldn't confidently resolve")});
     noWrites();
   });
 

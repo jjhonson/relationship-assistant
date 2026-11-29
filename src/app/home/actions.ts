@@ -210,7 +210,13 @@ export async function submitHomeText(input: {
       : speaker ?? suggestHomePerson(input.text, people);
     if (target.ambiguous || speaker?.newPersonLabel || (target.id && target.id !== pageContext.id) ||
         (chosenId && chosenId !== pageContext.id)) {
-      return { state:"answer" as const, message:"Open the relationship for the person you mean and try again. Nothing was changed.", evidence:[], offline:false, retainInput:true };
+      const apparent=target.id&&target.id!==pageContext.id
+        ? known.find(person=>person.id===target.id)?.personLabel
+        : speaker?.newPersonLabel??(chosenId&&chosenId!==pageContext.id?chosenPerson?.personLabel:undefined);
+      const message=apparent
+        ? "This record is for "+pageContext.personLabel+", but the pasted material appears to concern "+apparent+". Nothing was saved."
+        : "You're on "+pageContext.personLabel+"'s relationship. I couldn't confidently resolve the "+(introduced?"email correspondent":"people in the pasted material")+". Nothing was saved; your draft is still here.";
+      return { state:"answer" as const, message, evidence:[], offline:false, retainInput:true };
     }
     // Only the owner's direct single-field assignment can create authority.
     // Pasted files, quotes, questions and ordinary ambiguous notes use the
@@ -268,7 +274,7 @@ export async function submitHomeText(input: {
     return {state:"answer" as const,message:"Use Home to save a personal moment. Nothing was changed.",evidence:[],offline:false,retainInput:true};
   }
   if (pageContext && plan.relationshipId !== pageContext.id) {
-    return {state:"answer" as const,message:"Open the relationship for the person you mean. Nothing was changed.",evidence:[],offline:false,retainInput:true};
+    return {state:"answer" as const,message:"You're on "+pageContext.personLabel+"'s relationship, but the capture could not be assigned to that record confidently. Nothing was saved; your draft is still here.",evidence:[],offline:false,retainInput:true};
   }
   stage="save";
   const saved = await saveHomeInput({

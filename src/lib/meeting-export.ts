@@ -4,8 +4,14 @@
  */
 export type MeetingExport={body:string;dateText:string;participants:string[]};
 const headerFields="Meeting Title|Meeting Date|Date|Meeting Participants|Participants|Transcript";
+/** The copy/share export appends a link after the conversation. Strip only
+ * the recognized terminal footer for interpretation; the original capture
+ * and its retry digest remain unchanged. Never fetch or follow this URL. */
+export function withoutMeetingExportFooter(text:string):string{
+  return text.trim().replace(/(?:^|[ \t\r\n]+)(?:---[ \t\r\n]+)?Chat with meeting transcript:[ \t]*https:\/\/notes\.granola\.ai\/t\/[A-Za-z0-9_-]+\/?[ \t\r\n]*$/i,"").trim();
+}
 export function parseMeetingExport(text:string):MeetingExport|null{
-  const input=text.trim();
+  const input=withoutMeetingExportFooter(text);
   // Anchor the export at the beginning so a quoted header in a user question
   // cannot become an instruction to write. Bound metadata scanning.
   if(!/^(?:Meeting Title|Meeting Date|Date|Meeting Participants|Participants|Meeting Transcript|Call Transcript|Transcript)\s*:/i.test(input))return null;
@@ -46,14 +52,15 @@ export function meetingExportDay(dateText:string,today:string):{day:string;assum
   return valid(day)?{day,assumedYear:!match[3]}:null;
 }
 
-const metadata=/^(?:meeting(?: title| participants| date)?|call date|date|subject|from|to|cc|note|notes|participants|summary|transcript|agenda)$/i;
+const metadata=/^(?:meeting(?: title| participants| date| transcript)?|call (?:date|transcript)|date|subject|from|to|cc|note|notes|participants|summary|transcript|agenda|chat with meeting transcript)$/i;
 export function speakerLabels(text:string):string[]{
-  const labels=[...text.matchAll(/^[ \t]*([\p{L}][\p{L}\p{M}\d .'-]{0,79})[ \t]*:[ \t]*\S/gmu)]
+  const conversation=withoutMeetingExportFooter(text);
+  const labels=[...conversation.matchAll(/^[ \t]*([\p{L}][\p{L}\p{M}\d .'-]{0,79})[ \t]*:[ \t]*\S/gmu)]
     .map(match=>match[1].trim().replace(/\s+/g," ")).filter(label=>!metadata.test(label));
   // Some copied exports flatten speaker turns onto a single line. Only
   // recognize these conventional generic labels inline; never guess a name
   // from arbitrary prose preceding a colon.
-  const inline=[...text.matchAll(/(?:^|[\s.!?])((?:Me|Them|I|Other person|Other speaker)):[ \t]*\S/giu)]
+  const inline=[...conversation.matchAll(/(?:^|[\s.!?])((?:Me|Them|I|Other person|Other speaker)):[ \t]*\S/giu)]
     .map(match=>match[1]);
   const genericPair=inline.some(label=>/^(me|i)$/i.test(label))&&inline.some(label=>/^(them|other person|other speaker)$/i.test(label));
   return [...new Map([...labels,...(genericPair?inline:[])].map(label=>[label.toLowerCase(),label])).values()];
