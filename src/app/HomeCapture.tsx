@@ -232,6 +232,10 @@ export default function HomeCapture({
           text, submissionId: submissionRef.current, choices, importedTextFile,
           contextRelationshipId,
         });
+        if (result.state === "failed") {
+          setError(result.message);
+          return;
+        }
         if (result.state === "answer") {
           setReply({question:text, result});
           setClarification(null); setChoices({});

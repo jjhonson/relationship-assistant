@@ -20,6 +20,8 @@ vi.mock("next/cache",()=>({revalidatePath:mocks.revalidatePath}));
 import { submitHomeText, saveHomePhotoInput } from "./actions";
 import { createManualRelationshipRecord } from "@/lib/relationship-record";
 import { personAnswerEvidence } from "@/lib/relationship-entry";
+import { pastedSubmissionDigest } from "@/lib/pasted-submission";
+import { CapturePipelineError } from "@/lib/capture-failure";
 
 const submissionId="aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa";
 function fixtures(){
@@ -182,6 +184,43 @@ describe("read-only person entry routing",()=>{
     expect(await submitHomeText({text:"Email I sent to Avery Morgan on Nov 19th:\nCan we talk?",submissionId,contextRelationshipId:"rowan"})).toMatchObject({state:"answer",retainInput:true});
     expect(await submitHomeText({text:"Email I sent to Rowan:\nI spoke with someone yesterday.",submissionId,contextRelationshipId:"rowan"})).toMatchObject({state:"clarify",field:"date",kind:"conversation"});
     noWrites();
+  });
+
+  it("continues a dated scoped transcript without reclassifying it and ignores incidental named people",async()=>{
+    vi.stubEnv("OPENAI_API_KEY","fixture");
+    const fetchMock=vi.fn(async()=>response("question"));
+    vi.stubGlobal("fetch",fetchMock);
+    const text="Meeting\nNov 11\nRowan Taylor: Avery Morgan is considering a project.\nMe: Interesting.";
+    const result=await submitHomeText({text,submissionId,contextRelationshipId:"rowan",
+      choices:{kind:"conversation",reviewedConversationSource:"meeting",interactionDate:"2025-11-11"}});
+    expect(result).toMatchObject({state:"saved"});
+    expect(fetchMock).not.toHaveBeenCalled();
+    expect(mocks.saveReviewedPersonCapture).toHaveBeenCalledWith("rowan",expect.objectContaining({
+      text,kind:"conversation",source:"meeting",interactionDate:"2025-11-11",submissionId}));
+  });
+  it("recovers an exact previously committed transcript without another model call",async()=>{
+    const {p,other}=fixtures();
+    const text="Rowan Taylor: A second conversation.\nMe: That's interesting.";
+    const sourceLabel="Manually pasted meeting or call",interactionDate="2025-11-11";
+    p.sources.push({id:"pasted:"+submissionId,source:"manual",observedAt:interactionDate,label:sourceLabel,
+      submissionDigest:pastedSubmissionDigest({transcript:text,interactionDate,sourceLabel})});
+    mocks.listRelationships.mockResolvedValue([p,other]);
+    const fetchMock=vi.fn();vi.stubGlobal("fetch",fetchMock);
+    expect(await submitHomeText({text,submissionId,contextRelationshipId:"rowan",choices:{interactionDate}}))
+      .toMatchObject({state:"saved",destination:"/relationships/rowan?updated=1"});
+    expect(await submitHomeText({text:"Different text",submissionId,contextRelationshipId:"rowan"}))
+      .toMatchObject({state:"failed",stage:"validate"});
+    expect(fetchMock).not.toHaveBeenCalled();
+    noWrites();
+  });
+  it("reports a safe extraction-stage failure without exposing private error content",async()=>{
+    vi.stubEnv("OPENAI_API_KEY","fixture");
+    const text="Rowan Taylor: A second conversation.\nMe: That's interesting.";
+    mocks.saveReviewedPersonCapture.mockRejectedValueOnce(new CapturePipelineError("extract"));
+    const result=await submitHomeText({text,submissionId,contextRelationshipId:"rowan",
+      choices:{kind:"conversation",reviewedConversationSource:"meeting",interactionDate:"2025-11-11"}});
+    expect(result).toMatchObject({state:"failed",stage:"extract"});
+    expect(JSON.stringify(result)).not.toContain(text);
   });
 
 });

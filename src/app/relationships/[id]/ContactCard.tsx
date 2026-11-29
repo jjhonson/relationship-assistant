@@ -21,6 +21,7 @@ function ValueEvidence({ value, primary }: { value: ContactValue; primary: boole
           <li key={source.id} className="border-l-2 border-stone-200 pl-2">
             <span className="font-medium">{sourceType(source)} · {homeInteractionDate(source.observedAt)}</span>
             <span className="block">{source.label}</span>
+            {source.originalValue && <span className="block text-stone-500">Recorded as: {source.originalValue}</span>}
           </li>
         ))}
       </ul>

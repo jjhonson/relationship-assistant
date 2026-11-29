@@ -9,6 +9,7 @@ export type HomeCaptureChoices = {
   relationshipId?: string;
   newPersonLabel?: string;
   interactionDate?: string;
+  reviewedConversationSource?: CaptureSource;
 };
 export type HomeCapturePlan =
   | { state: "clarify"; field: "kind" | "person" | "date"; question: string;
@@ -72,13 +73,16 @@ export function planHomeCapture(input: {
   contextRelationshipId?: string;
 }): HomeCapturePlan {
   const { text, interpretation, people, today } = input;
-  const choices = input.choices ?? {};
-  const type = choices.kind ?? interpretation.kind;
+  const initialChoices = input.choices ?? {};
+  const type = initialChoices.kind ?? interpretation.kind;
 
   // Even a mistaken model interpretation or an explicit choice cannot cause
   // recognizable pasted third-party dialogue to be retained as a user note.
   const pasted = looksLikePastedConversation(text);
   const kind = pasted ? "conversation" : type;
+  const choices:HomeCaptureChoices=kind==="conversation"&&pasted
+    ? {...initialChoices,kind:"conversation",reviewedConversationSource:interpretation.source}
+    : initialChoices;
   if (input.importedTextFile && !choices.kind && kind !== "conversation") {
     return {
       state: "clarify", field: "kind",
@@ -94,7 +98,7 @@ export function planHomeCapture(input: {
   // An explicit first-person memory conflicts with the model's "pasted
   // conversation" or "moment" category. Ask about authorship before choosing
   // whether to preserve the user's words or discard the pasted original.
-  if (!pasted && !choices.kind && kind !== "note" &&
+  if (!pasted && !initialChoices.kind && kind !== "note" &&
       reportedConversationDay(text, today)) {
     return {
       state: "clarify", field: "kind",
