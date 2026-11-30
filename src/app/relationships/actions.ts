@@ -7,7 +7,7 @@ import { pastedSubmissionDigest, exactPreviouslyPastedConversation, pastedCaptur
 import { hasUncertainMeetingSpeakers, meetingHeaderDay } from "@/lib/meeting-export";
 import { confirmedContactMemory } from "@/lib/contact-assertions";
 import { captureLocalDay } from "@/lib/capture-calendar";
-import { CapturePipelineError } from "@/lib/capture-failure";
+import { CapturePipelineError, captureModelFailure } from "@/lib/capture-failure";
 import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 import type { PilotAnalysisResult } from "@/app/real-pilot/actions";
@@ -339,7 +339,7 @@ async function learnConversation(record: RelationshipRecord, formData: FormData,
   }, {
     apiKey,
     model: process.env.OPENAI_RELATIONSHIP_MODEL,
-  }).catch(()=>{throw new CapturePipelineError("extract");});
+  }).catch(error=>{throw new CapturePipelineError("extract",captureModelFailure(error));});
 
   // A replay with this same request ID never recreates sourced memory, and
   // the merge uses the freshest committed relationship record.

@@ -301,6 +301,31 @@ describe("read-only person entry routing",()=>{
     noWrites();
   });
 
+  it("saves a summary plus transcript once, preserving the full input for extraction",async()=>{
+    vi.stubEnv("OPENAI_API_KEY","fixture");
+    vi.useFakeTimers({toFake:["Date"]});vi.setSystemTime(new Date("2026-11-29T18:00:00Z"));
+    try{
+      const fetchMock=vi.fn();vi.stubGlobal("fetch",fetchMock);
+      const text="Meeting Title: Fictional planning\nDate: Nov 11\n## Summary\n- **Action items:** Avery Morgan is mentioned.\n"+"Supplementary context. ".repeat(250)+"\n## Transcript\nMe: How are you?\nThem: We discussed the project.";
+      expect(await submitHomeText({text,submissionId,contextRelationshipId:"rowan"})).toMatchObject({state:"saved"});
+      expect(mocks.saveReviewedPersonCapture).toHaveBeenCalledExactlyOnceWith("rowan",expect.objectContaining({text,kind:"conversation",source:"meeting",interactionDate:"2026-11-11"}));
+      expect(fetchMock).not.toHaveBeenCalled();
+    }finally{vi.useRealTimers();}
+  });
+  it("does not save multiple explicit transcript sections as one encounter",async()=>{
+    const text="Meeting Title: Fictional planning\n## Transcript\nMe: First.\nThem: First.\n## Transcript\nMe: Second.\nThem: Second.";
+    expect(await submitHomeText({text,submissionId,contextRelationshipId:"rowan"})).toMatchObject({state:"answer",retainInput:true,message:expect.stringContaining("more than one transcript")});noWrites();
+  });
+  it("distinguishes provider quota from invalid model output without exposing private error details",async()=>{
+    vi.stubEnv("OPENAI_API_KEY","fixture");
+    for(const [payload,status,expected] of [[{error:{code:"insufficient_quota",message:"SECRET"}},429,"insufficient credits"],[{output:[]},200,"expected format"],[{status:"incomplete"},200,"incomplete"] ] as const){
+      vi.stubGlobal("fetch",vi.fn(async()=>new Response(JSON.stringify(payload),{status})));
+      const result=await submitHomeText({text:"He enjoys pottery.",submissionId,contextRelationshipId:"rowan"});
+      expect(result).toMatchObject({state:"failed",stage:"interpret",message:expect.stringContaining(expected)});
+      expect(JSON.stringify(result)).not.toContain("SECRET");noWrites();
+    }
+  });
+
   it("accepts several direct natural-language contact updates as one scoped save",async()=>{
     const fetchMock=vi.fn();vi.stubGlobal("fetch",fetchMock);
     const text='The name of Rowan\'s company is "Example Labs"\nHis title is "Co-founder"\nHis LinkedIn page is https://www.linkedin.com/in/fictional-fixture/';

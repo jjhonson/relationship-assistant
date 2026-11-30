@@ -1,4 +1,5 @@
 import type { RelationshipRecord, RelationshipSource } from "./relationship-record";
+import { CaptureModelError, readCaptureModelResponse } from "./capture-failure";
 import { relationshipContactFields } from "./relationship-overview";
 import { locationMeaning, locationDisplayLabel } from "./location-meaning";
 import { validPastDate } from "./connection-journey";
@@ -233,23 +234,21 @@ export async function interpretRelationshipEntry(input:{text:string;record:Relat
   const evidence=input.contactReviewOnly?[]:personAnswerEvidence(input.record,input.today,text);
   if(input.offlinePreview)return offlineLookup(text,evidence,input.record.personLabel);
   if(!options.apiKey)return answer("The relationship assistant is not configured. Nothing was changed.",[],false,true);
-  const response=await (options.fetchImpl??fetch)("https://api.openai.com/v1/responses",{
+  const payload=await readCaptureModelResponse<{output?:Array<{content?:Array<{type?:string;text?:string}>}>}>(()=>(options.fetchImpl??fetch)("https://api.openai.com/v1/responses",{
     method:"POST",headers:{"Content-Type":"application/json",Authorization:"Bearer "+options.apiKey},
     body:JSON.stringify({model:options.model??"gpt-6.1-sol",store:false,reasoning:{effort:"low"},
       instructions:RELATIONSHIP_ENTRY_PROMPT,input:JSON.stringify({selectedPerson:input.record.personLabel,currentDate:input.today,submission:text,contactReviewAllowed:allowContactReview,
         evidence:evidence.map(({id,label,value,observedAt,status})=>({id,label,value,observedAt,status}))}),
       text:{format:{type:"json_schema",name:"relationship_entry",strict:true,schema}}}),
-  });
-  if(!response.ok)throw new Error("The relationship assistant could not complete this request.");
-  const payload=await response.json() as {output?:Array<{content?:Array<{type?:string;text?:string}>}>};
+  }));
   const content=payload.output?.flatMap(part=>part.content??[])??[];
   if(content.some(part=>part.type==="refusal"))return answer("I couldn't interpret that request. Nothing was changed.",[],false,true);
   let parsed:unknown;
-  try{parsed=JSON.parse(content.filter(part=>part.type==="output_text").map(part=>part.text??"").join("\n"));}catch{throw new Error("Invalid relationship interpretation.");}
-  if(!parsed||typeof parsed!=="object")throw new Error("Invalid relationship interpretation.");
+  try{parsed=JSON.parse(content.filter(part=>part.type==="output_text").map(part=>part.text??"").join("\n"));}catch{throw new CaptureModelError("invalid");}
+  if(!parsed||typeof parsed!=="object")throw new CaptureModelError("invalid");
   const result=parsed as Record<string,unknown>;
   if(!Array.isArray(result.evidenceIds)||result.evidenceIds.some(id=>typeof id!=="string")||
-    !["question","addition","change","clarify","contact-update"].includes(String(result.intent)))throw new Error("Invalid relationship interpretation.");
+    !["question","addition","change","clarify","contact-update"].includes(String(result.intent)))throw new CaptureModelError("invalid");
   if(result.intent==="contact-update"){
     const review=allowContactReview&&!result.evidenceIds.length&&!result.answerText&&!result.answerNote
       ?validateContactEditReview(text,input.record.personLabel,result.contactUpdates):null;
@@ -283,6 +282,8 @@ export async function interpretRelationshipEntry(input:{text:string;record:Relat
   }
   if(result.intent==="change")return answer(unsupported,[],false,true);
   if(result.intent==="clarify"||guard==="question"||result.evidenceIds.length||(typeof result.answerText==="string"&&result.answerText.trim())||(typeof result.answerNote==="string"&&result.answerNote.trim()))return answer(ambiguous,[],false,true);
-  const interpretation=protectTranscriptInterpretation(text,validateCaptureInterpretation(result.capture,input.today),input.today);
-  return {state:"interpretation",interpretation};
+  try{
+    const interpretation=protectTranscriptInterpretation(text,validateCaptureInterpretation(result.capture,input.today),input.today);
+    return {state:"interpretation",interpretation};
+  }catch{throw new CaptureModelError("invalid");}
 }
