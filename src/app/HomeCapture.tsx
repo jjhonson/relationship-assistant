@@ -8,6 +8,7 @@ import type { HomeCaptureChoices, HomeCapturePlan } from "@/lib/home-direct-capt
 import type { HomePersonChoice } from "@/lib/home-identity";
 import { captureAttachmentAccept, classifyCaptureAttachment, clipboardPhoto, hasFileDrag, droppedCaptureFile } from "@/lib/capture-attachment";
 import type { PersonEntryAnswer } from "@/lib/relationship-entry";
+import type { ContactEditReview } from "@/lib/contact-edit-review";
 import { shouldSubmitComposerKey } from "@/lib/composer-keyboard";
 import { meetingHeaderDay, recentAssumedMeetingDay, parseMeetingExport } from "@/lib/meeting-export";
 
@@ -65,6 +66,7 @@ export default function HomeCapture({
   const [saving, startSave] = useTransition();
   const [error, setError] = useState<string | null>(null);
   const [reply, setReply] = useState<{question:string; result:PersonEntryAnswer} | null>(null);
+  const [contactReview,setContactReview]=useState<ContactEditReview|null>(null);
   const currentPersonLabel = choices.relationshipId && choices.relationshipId !== contextRelationshipId
     ? choices.relationshipId === "__new__" ? choices.newPersonLabel?.trim() || "Someone new" :
       people.find((person) => person.id === choices.relationshipId)?.label ?? contextPersonLabel
@@ -81,6 +83,8 @@ export default function HomeCapture({
   const showDate=!!proposedDay&&(!proposedDay.assumedYear||recentAssumedMeetingDay(proposedDay.day,localDay));
 
   function changeText(next: string) {
+    setContactReview(null);
+    setReply(null);
     setText(next);
     onDraftChange?.(next.length > 0 || !!photo);
     if (!next.trim()) setImportedTextFile(false);
@@ -93,6 +97,7 @@ export default function HomeCapture({
   }
 
   function attachPhoto(file: File) {
+    setContactReview(null);
     setPhoto(file);
     onDraftChange?.(true);
     setClarification(null);
@@ -219,6 +224,7 @@ export default function HomeCapture({
     setError(null);
     setReply(null);
     function finish(destination: string) {
+      setContactReview(null);
       setText(""); setPhoto(null); setClarification(null); setChoices({});
       setImportedTextFile(false); setImportNotice(""); submissionRef.current = null;
       onDraftChange?.(false);
@@ -237,11 +243,20 @@ export default function HomeCapture({
         }
         if (!submissionRef.current) submissionRef.current = crypto.randomUUID();
         const result = await submitHomeText({
-          text, submissionId: submissionRef.current, choices, importedTextFile,
+          // The user sees the complete proposed assignments before pressing
+          // Apply changes. Submit exactly that explicit confirmation using the
+          // existing scoped parser and same retry ID, not model write authority.
+          text:contactReview?.confirmationText??text,
+          submissionId: submissionRef.current, choices, importedTextFile,
           contextRelationshipId,
         });
         if (result.state === "failed") {
           setError(result.message);
+          return;
+        }
+        if(result.state==="contact-review"){
+          setContactReview(result);
+          setClarification(null);setChoices({});
           return;
         }
         if (result.state === "answer") {
@@ -291,6 +306,8 @@ export default function HomeCapture({
           onChange={(event) => changeText(event.target.value)}
           onPaste={pasteAttachment}
           onKeyDown={(event) => {
+            // Do not implicitly approve AI-proposed changes by typing Enter.
+            if(contactReview)return;
             if (!shouldSubmitComposerKey({key:event.key,shiftKey:event.shiftKey,isComposing:event.nativeEvent.isComposing,keyCode:event.nativeEvent.keyCode})) return;
             event.preventDefault();
             if (!saving && !importing && canSubmit && (text.trim() || photo)) event.currentTarget.form?.requestSubmit();
@@ -322,6 +339,16 @@ export default function HomeCapture({
           <input aria-label="Meeting date" type="date" className="rounded border border-stone-200 bg-transparent px-2 py-1 text-stone-700"
             value={choices.interactionDate||proposedDay.day} max={localDay} disabled={saving||importing}
             onChange={event=>setChoices(current=>({...current,interactionDate:event.target.value}))} />
+        </div>}
+        {contactReview&&!photo&&<div className="mx-2 mb-3 space-y-2 rounded-xl border border-stone-200 bg-stone-50 p-4 sm:mx-3" aria-live="polite">
+          <p className="text-sm font-medium text-stone-900">Update {contactReview.personLabel}&apos;s contact details?</p>
+          <dl className="space-y-1 text-sm text-stone-700">{contactReview.updates.map(update=><div key={update.field} className="flex flex-wrap items-baseline gap-2">
+            <dt className="font-medium">{update.field==="Location"?"Home location":update.field}</dt>
+            <dd className="break-all">{update.value}</dd>
+          </div>)}</dl>
+          <p className="text-xs text-stone-500">Earlier observations will be retained. Nothing has changed yet.</p>
+          <button type="button" disabled={saving||importing} className="text-xs font-medium text-stone-600 underline underline-offset-4"
+            onClick={()=>{setContactReview(null);setError(null);submissionRef.current=null;}}>Cancel review</button>
         </div>}
         {clarification && !photo && (
           <div className="mx-2 mb-3 space-y-3 rounded-xl border border-stone-200 bg-stone-50 p-4 sm:mx-3"
@@ -407,12 +434,12 @@ export default function HomeCapture({
             )}
           </div>
           <button type="submit" disabled={saving || importing || !canSubmit}
-            aria-label={contextRelationshipId ? clarification ? "Continue" : "Submit relationship request" : clarification ? "Continue" : "Save memory"}
+            aria-label={contactReview?"Apply contact changes":contextRelationshipId ? clarification ? "Continue" : "Submit relationship request" : clarification ? "Continue" : "Save memory"}
             title={!canSubmit ? "This request is unavailable in the current environment" : undefined}
             aria-describedby={!canSubmit ? "capture-unavailable" : undefined}
             className="rounded-xl bg-stone-900 px-4 py-2.5 text-sm font-medium text-white transition-colors hover:bg-stone-700 disabled:cursor-wait disabled:opacity-50">
-            {importing ? "Reading…" : saving ? (contextRelationshipId ? "Working…" : "Saving…") : clarification ? "Continue" : contextRelationshipId ? null : "Save"}
-            {contextRelationshipId && !saving && !importing && !clarification
+            {importing ? "Reading…" : saving ? (contextRelationshipId ? "Working…" : "Saving…") : contactReview?"Apply changes":clarification ? "Continue" : contextRelationshipId ? null : "Save"}
+            {contextRelationshipId && !saving && !importing && !clarification&&!contactReview
               ? <span aria-hidden="true" className="text-lg leading-none">↑</span>
               : <span aria-hidden="true" className="ml-2">↗</span>}
           </button>

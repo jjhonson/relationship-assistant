@@ -7,6 +7,7 @@ import { interpretConversationalCapture, introducedEmail, looksLikePastedConvers
 import { suggestHomePerson, transcriptParticipantHint } from "@/lib/home-identity";
 import { priorPastedReceipt, pastedCaptureDestination } from "@/lib/pasted-submission";
 import { parseContactAssertions, priorContactAssertionReceipt, contactAssertionDestination } from "@/lib/contact-assertions";
+import { mayProposeContactEdit } from "@/lib/contact-edit-review";
 import { parseMeetingExport } from "@/lib/meeting-export";
 import { answerNetworkRoleQuestion } from "@/lib/network-role-lookup";
 import { CapturePipelineError, captureFailureMessage, type CaptureFailureStage } from "@/lib/capture-failure";
@@ -227,10 +228,16 @@ export async function submitHomeText(input: {
         : "You're on "+pageContext.personLabel+"'s relationship. I couldn't confidently resolve the "+(introduced?"email correspondent":"people in the pasted material")+". Nothing was saved; your draft is still here.";
       return { state:"answer" as const, message, evidence:[], offline:false, retainInput:true };
     }
-    // Only complete validated direct statements take this path. If a batch
-    // is unclear, don't apply a subset or ask the model to overwrite facts.
-    if(correction.kind==="invalid")
-      return {state:"answer" as const,message:"I couldn't confirm all those contact details. Use clear statements for company, title, home location or LinkedIn, one per line. Nothing was changed.",evidence:[],offline:false,retainInput:true};
+    // Exact direct statements remain a zero-model fast path. Otherwise use
+    // the existing semantic interpretation call for a proposed update, with
+    // no write until the user explicitly accepts the actual field values.
+    const guard=scopedInputGuard(input.text);
+    const allowContactReview=!input.importedTextFile&&!introduced&&!parseMeetingExport(input.text)&&
+      !reviewedConversation&&!input.choices?.kind&&!!options.apiKey&&
+      guard!=="question"&&guard!=="uncertain"&&!looksLikePastedConversation(input.text)&&
+      mayProposeContactEdit(input.text);
+    if(correction.kind==="invalid"&&!allowContactReview)
+      return {state:"answer" as const,message:"I couldn't safely identify all the contact changes. Nothing was changed; your input is still here.",evidence:[],offline:false,retainInput:true};
     if(correction.kind==="assertions"){
         stage="save";
         await saveContactAssertion(pageContext.id,input.text,input.submissionId,pageContext.personLabel);
@@ -248,11 +255,12 @@ export async function submitHomeText(input: {
     }else{
     const result = await interpretRelationshipEntry({
       text:input.text,record:localCaptureEvidence(pageContext,await listCapturesForRelationship(pageContext.id)),today,
+      allowContactReview,contactReviewOnly:correction.kind==="invalid",
       offlinePreview: !options.apiKey && process.env.NODE_ENV === "development" &&
         (!process.env.RA_DATASET_MODE || process.env.RA_DATASET_MODE === "fictional") &&
         (!process.env.RA_STORAGE_BACKEND || process.env.RA_STORAGE_BACKEND === "json"),
     },options);
-    if (result.state === "answer") return result;
+    if (result.state === "answer"||result.state==="contact-review") return result;
     interpretation = result.interpretation;
     }
   } else if(reviewedConversation&&!introduced){
