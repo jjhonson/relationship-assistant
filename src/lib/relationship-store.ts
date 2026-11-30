@@ -537,7 +537,7 @@ export async function saveInferredConversation(
         throw new Error("A person with that name already exists. Select the existing relationship or distinguish the name.");
       }
       store.relationships.push(mergeInteractionIntoRelationship(initialRecord, extraction, source));
-      return { relationshipId, duplicate: false as const };
+      return { relationshipId, duplicate: false as const, sourceId: source.id };
     }
     const existing = store.relationships[index].sources.find((item) => item.id === source.id);
     if (existing) {
@@ -545,20 +545,20 @@ export async function saveInferredConversation(
           existing.submissionDigest !== source.submissionDigest) {
         throw new Error("This save request was already used for different text.");
       }
-      return { relationshipId, duplicate: true as const };
+      return { relationshipId, duplicate: true as const, sourceId: existing.id };
     }
     if (initialRecord) throw new Error("This new-person save request conflicts with an existing relationship.");
     // A fresh browser request may still be an identical report. Only
     // deduplicate exact same-person/date/source/digest matches.
-    if(source.submissionDigest&&store.relationships[index].sources.some(item=>
+    const repeated=source.submissionDigest?store.relationships[index].sources.find(item=>
       item.id.startsWith("pasted:")&&item.source==="manual"&&
       item.observedAt===source.observedAt&&item.label===source.label&&
-      item.submissionDigest===source.submissionDigest))
-      return {relationshipId,duplicate:true as const};
+      item.submissionDigest===source.submissionDigest):undefined;
+    if(repeated)return {relationshipId,duplicate:true as const,sourceId:repeated.id};
     store.relationships[index] = mergeInteractionIntoRelationship(
       store.relationships[index], extraction, source,
     );
-    return { relationshipId, duplicate: false as const };
+    return { relationshipId, duplicate: false as const, sourceId:source.id };
   });
 }
 

@@ -20,6 +20,8 @@ export type RelationshipSource = {
   label: string;
   // Hash of unsaved pasted transcript + dated/source metadata, solely for retry identity.
   submissionDigest?: string;
+  /** The source supplied month/day but omitted the year. */
+  assumedMeetingYear?: true;
   /** A transcript without reliable turn attribution cannot change commitments. */
   speakerAttribution?: "uncertain";
   /** Independent owner-authored field confirmation, not an interaction. */

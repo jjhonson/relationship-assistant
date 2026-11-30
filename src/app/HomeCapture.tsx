@@ -9,6 +9,7 @@ import type { HomePersonChoice } from "@/lib/home-identity";
 import { captureAttachmentAccept, classifyCaptureAttachment, clipboardPhoto, hasFileDrag, droppedCaptureFile } from "@/lib/capture-attachment";
 import type { PersonEntryAnswer } from "@/lib/relationship-entry";
 import { shouldSubmitComposerKey } from "@/lib/composer-keyboard";
+import { meetingHeaderDay, recentAssumedMeetingDay, parseMeetingExport } from "@/lib/meeting-export";
 
 type Clarify = Extract<HomeCapturePlan, { state: "clarify" }>;
 
@@ -72,6 +73,12 @@ export default function HomeCapture({
   const submissionRef = useRef<string | null>(null);
   const attachmentRef = useRef<HTMLInputElement>(null);
   const canSubmit = captureAvailable || (!!contextRelationshipId && questionAvailable && !photo);
+  // Optional browser-local preview only; the server independently validates
+  // the submitted date against the configured user-local day.
+  const localDay=new Intl.DateTimeFormat("sv-SE",{year:"numeric",month:"2-digit",day:"2-digit"}).format(new Date());
+  const knownMeeting=!photo&&!clarification&&parseMeetingExport(text);
+  const proposedDay=knownMeeting?meetingHeaderDay(text,localDay):null;
+  const showDate=!!proposedDay&&(!proposedDay.assumedYear||recentAssumedMeetingDay(proposedDay.day,localDay));
 
   function changeText(next: string) {
     setText(next);
@@ -310,6 +317,12 @@ export default function HomeCapture({
         )}
         {importNotice && <p className="mx-3 mb-3 text-xs text-stone-500" role="status">{importNotice}</p>}
 
+        {showDate&&proposedDay&&<div className="flex flex-wrap items-center justify-between gap-2 px-3 py-1 text-xs text-stone-500">
+          <span>Meeting date{proposedDay.assumedYear&&!choices.interactionDate?" (assumed year)":""}</span>
+          <input aria-label="Meeting date" type="date" className="rounded border border-stone-200 bg-transparent px-2 py-1 text-stone-700"
+            value={choices.interactionDate||proposedDay.day} max={localDay} disabled={saving||importing}
+            onChange={event=>setChoices(current=>({...current,interactionDate:event.target.value}))} />
+        </div>}
         {clarification && !photo && (
           <div className="mx-2 mb-3 space-y-3 rounded-xl border border-stone-200 bg-stone-50 p-4 sm:mx-3"
             aria-live="polite">

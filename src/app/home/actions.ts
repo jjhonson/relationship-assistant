@@ -5,7 +5,7 @@ import { requirePrivateAlphaRuntime } from "@/lib/private-alpha-runtime";
 import { revalidatePath } from "next/cache";
 import { interpretConversationalCapture, introducedEmail, looksLikePastedConversation, type CaptureKind, type CaptureSource } from "@/lib/conversational-capture";
 import { suggestHomePerson, transcriptParticipantHint } from "@/lib/home-identity";
-import { priorPastedReceipt } from "@/lib/pasted-submission";
+import { priorPastedReceipt, pastedCaptureDestination } from "@/lib/pasted-submission";
 import { parseContactAssertions, priorContactAssertionReceipt, contactAssertionDestination } from "@/lib/contact-assertions";
 import { parseMeetingExport } from "@/lib/meeting-export";
 import { answerNetworkRoleQuestion } from "@/lib/network-role-lookup";
@@ -94,7 +94,7 @@ export async function saveHomeInput(input: ReviewedHomeInput) {
     if (input.submissionId) form.set("submissionId", input.submissionId);
     const saved = await learnFromNewPastedConversation(input.newPersonLabel, form);
     revalidatePath("/");
-    return { saved: true as const, destination: "/relationships/" + encodeURIComponent(saved.relationshipId) + "?updated=1" };
+    return { saved: true as const, destination:pastedCaptureDestination(saved.relationshipId,saved.sourceId) };
   }
   if (input.kind === "note" && !input.relationshipId) {
     // Only user-authored notes use the older global person-discovery path.
@@ -169,7 +169,7 @@ export async function submitHomeText(input: {
   if(corrected.kind==="saved")return {state:"saved" as const,destination:contactAssertionDestination(corrected.relationshipId,input.submissionId)};
   if(corrected.kind==="conflict")return {state:"failed" as const,stage:"validate" as const,message:"This save attempt belongs to different saved material."};
   const receipt=priorPastedReceipt(known,input);
-  if(receipt.kind==="saved")return {state:"saved" as const,destination:"/relationships/"+encodeURIComponent(receipt.relationshipId)+"?updated=1"};
+  if(receipt.kind==="saved")return {state:"saved" as const,destination:pastedCaptureDestination(receipt.relationshipId,receipt.sourceId)};
   if(receipt.kind==="conflict")return {state:"failed" as const,stage:"validate" as const,
     message:"This save attempt is already associated with different saved material. Check the relationship before starting a new entry."};
   if(!input.contextRelationshipId&&!input.importedTextFile&&!input.choices?.kind&&!looksLikePastedConversation(input.text)){
@@ -229,7 +229,7 @@ export async function submitHomeText(input: {
     }
     // Only complete validated direct statements take this path. If a batch
     // is unclear, don't apply a subset or ask the model to overwrite facts.
-    if(correction.kind==="invalid"&&!looksLikePastedConversation(input.text))
+    if(correction.kind==="invalid")
       return {state:"answer" as const,message:"I couldn't confirm all those contact details. Use clear statements for company, title, home location or LinkedIn, one per line. Nothing was changed.",evidence:[],offline:false,retainInput:true};
     if(correction.kind==="assertions"){
         stage="save";
@@ -301,7 +301,7 @@ export async function submitHomeText(input: {
         const correction=priorContactAssertionReceipt(savedPeople,input);
         if(correction.kind==="saved")return {state:"saved" as const,destination:contactAssertionDestination(correction.relationshipId,input.submissionId)};
         const receipt=priorPastedReceipt(savedPeople,input);
-        if(receipt.kind==="saved")return {state:"saved" as const,destination:"/relationships/"+encodeURIComponent(receipt.relationshipId)+"?updated=1"};
+        if(receipt.kind==="saved")return {state:"saved" as const,destination:pastedCaptureDestination(receipt.relationshipId,receipt.sourceId)};
       }catch{/* Cannot establish a receipt; never claim the write did not happen. */}
     }
     return {state:"failed" as const,stage:failure,message:captureFailureMessage(failure)};

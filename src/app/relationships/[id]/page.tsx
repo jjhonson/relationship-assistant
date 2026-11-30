@@ -55,10 +55,10 @@ export default async function RelationshipDetailPage({
   searchParams,
 }: {
   params: Promise<{ id: string }>;
-  searchParams: Promise<{ updated?: string; labels?: string; intention?: string; name?: string; memorySaved?: string; contactUpdated?: string }>;
+  searchParams: Promise<{ meetingSaved?: string; labels?: string; intention?: string; name?: string; memorySaved?: string; contactUpdated?: string }>;
 }) {
   const { id } = await params;
-  const { updated, labels, intention, name, memorySaved, contactUpdated } = await searchParams;
+  const { meetingSaved, labels, intention, name, memorySaved, contactUpdated } = await searchParams;
   const storedRelationship = await getRelationship(id);
   if (!storedRelationship) notFound();
   const capturedNotes = await listCapturesForRelationship(id);
@@ -93,6 +93,16 @@ export default async function RelationshipDetailPage({
   const cadence = relationshipCadence(relationship, today);
   const portrait = relationshipPortrait(relationship, today);
   const history = relationshipInteractionHistory(relationship, capturedNotes, journeys, today);
+  const savedConversation=relationship.sources.find(source=>source.id===meetingSaved&&source.id.startsWith("pasted:")&&source.source==="manual");
+  const remembered=savedConversation?[
+    ...contactFields.flatMap(field=>field.primary?.sourceIds.includes(savedConversation.id)&&field.primary.observedAt===savedConversation.observedAt?
+      [{label:field.label==="Location"?"Home location":field.label,value:field.primary.value}]:[]),
+    ...relationship.durableFacts.filter(fact=>fact.sourceIds.includes(savedConversation.id)&&fact.lastObservedAt===savedConversation.observedAt&&
+      !contactFields.some(field=>field.values.some(value=>value.factIds.includes(fact.id))))
+      .map(fact=>({label:fact.label,value:fact.value})),
+    ...relationship.activeThreads.filter(thread=>thread.sourceIds.includes(savedConversation.id)&&thread.lastObservedAt===savedConversation.observedAt)
+      .map(thread=>({label:thread.topic,value:thread.state})),
+  ].slice(0,6):[];
   const stats = relationshipConnectionStats(relationship, history, today);
   const savedTopics = portrait.filter((group) => group.label !== "Earlier chapters").flatMap((group) => group.items.slice(0, 1)).slice(0, 3).map(({ label, value }) => ({ label, value }));
   const initials = relationship.personLabel.replace(/\s*\(fictional\)$/i, "").split(/\s+/).filter(Boolean).slice(0, 2).map((part) => part[0].toUpperCase()).join("");
@@ -114,9 +124,15 @@ export default async function RelationshipDetailPage({
           Confirmed: {confirmedDetails.map(item=>(item.field==="Location"?"Home location":item.field)+": "+item.value).join(" · ")}. Earlier observations are retained.
         </p>
       )}
-      {updated === "1" && (
-        <div className="rounded-xl border border-emerald-200 bg-emerald-50 px-4 py-3 text-sm text-emerald-900">
-          Relationship updated. The pasted conversation itself was not saved.
+      {savedConversation && (
+        <div role="status" className="rounded-xl border border-stone-200 bg-stone-50 px-4 py-3 text-sm text-stone-700">
+          <p className="font-medium">Conversation saved · {homeInteractionDate(savedConversation.observedAt)}</p>
+          {savedConversation.assumedMeetingYear&&<p className="mt-1 text-xs text-stone-500">The source omitted the year; the current year was used.</p>}
+          {remembered.length>0&&<details className="mt-2 text-sm">
+            <summary className="cursor-pointer font-medium">What I remembered from this conversation</summary>
+            <p className="mt-2 text-xs text-stone-500">Examples of current memory linked to this source, not a list of only newly changed facts.</p>
+            <ul className="mt-2 space-y-1">{remembered.map((item,index)=><li key={index}>{item.label}: {item.value}</li>)}</ul>
+          </details>}
         </div>
       )}
       {labels === "1" && (

@@ -318,7 +318,7 @@ export function relationshipInteractionHistory(record: RelationshipRecord, captu
         f.lastObservedAt === source.observedAt).map((f) => f.label),
     ].filter((topic) => topic.trim());
     const unique = [...new Set(topics)].slice(0, 4);
-    entries.push({ id: source.id, date: source.observedAt, label: source.label,
+    entries.push({ id: source.id, date: source.observedAt, label: source.label+(source.assumedMeetingYear?" · Year inferred":""),
       countsAsContact: true, detail: unique.length ? "Remembered topics: " + unique.join(" · ") : "Saved conversation context" });
   }
   for (const capture of captures) {

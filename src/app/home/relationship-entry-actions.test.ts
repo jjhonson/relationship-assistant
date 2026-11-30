@@ -207,7 +207,7 @@ describe("read-only person entry routing",()=>{
     mocks.listRelationships.mockResolvedValue([p,other]);
     const fetchMock=vi.fn();vi.stubGlobal("fetch",fetchMock);
     expect(await submitHomeText({text,submissionId,contextRelationshipId:"rowan",choices:{interactionDate}}))
-      .toMatchObject({state:"saved",destination:"/relationships/rowan?updated=1"});
+      .toMatchObject({state:"saved",destination:"/relationships/rowan?meetingSaved="+encodeURIComponent("pasted:"+submissionId)});
     expect(await submitHomeText({text:"Different text",submissionId,contextRelationshipId:"rowan"}))
       .toMatchObject({state:"failed",stage:"validate"});
     expect(fetchMock).not.toHaveBeenCalled();
