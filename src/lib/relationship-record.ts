@@ -596,7 +596,9 @@ export function mergeInteractionIntoRelationship(
     unknowns: unique([...record.unknowns, ...extraction.unknowns]),
     durableFacts: mergeFacts(record.durableFacts, extraction.durableFacts, source, record.sources),
     activeThreads: mergeThreads(record.activeThreads, extraction.activeThreads, source),
-    stewardshipOpportunities: source.speakerAttribution==="uncertain"?record.stewardshipOpportunities:[
+    stewardshipOpportunities: source.speakerAttribution==="uncertain"||
+      (record.lastInteractionAt!==null&&source.observedAt<record.lastInteractionAt)
+      ?record.stewardshipOpportunities:[
       ...record.stewardshipOpportunities.filter((item) => item.userConfirmed === true),
       ...extraction.stewardshipOpportunities
         .filter((item) => !wasActionableMemoryRetired(
@@ -647,7 +649,7 @@ function mergeSuggestedLabels<T extends string>(
     const prior = result.find((item) => item.value === value);
     if (prior) {
       prior.sourceIds = unique([...prior.sourceIds, source.id]);
-      prior.lastSuggestedAt = source.observedAt;
+      if(source.observedAt>prior.lastSuggestedAt)prior.lastSuggestedAt=source.observedAt;
     } else {
       result.push({
         value, sourceIds: [source.id], lastSuggestedAt: source.observedAt,
@@ -698,8 +700,13 @@ function mergeFacts(
       const prior = locationMeaning(item,known);
       const priorWork=workContactField(item);
       if(workField||priorWork)return workField===priorWork&&meaning===null&&prior===null&&item.value.trim()===fact.value.trim();
-      return (meaning === null && prior === null) ||
-        (meaning !== null && prior === meaning && normalize(item.value) === normalize(fact.value));
+      if(meaning!==null||prior!==null)
+        return meaning!==null&&prior===meaning&&normalize(item.value)===normalize(fact.value);
+      // A historical report may add earlier evidence, but cannot overwrite
+      // a later fact merely because the model returned its existing ID.
+      return item.category===fact.category&&
+        (source.observedAt>=item.lastObservedAt||
+          (normalize(item.label)===normalize(fact.label)&&normalize(item.value)===normalize(fact.value)));
     };
     const existingIndex = fact.existingFactId
       ? result.findIndex((item) => item.id === fact.existingFactId && compatible(item))
@@ -718,10 +725,10 @@ function mergeFacts(
       const current = result[index];
       result[index] = {
         ...current,
-        ...factValue,
+        ...(source.observedAt>=current.lastObservedAt?factValue:{}),
         sourceIds: unique([...current.sourceIds, source.id]),
-        firstObservedAt: workField||meaning ? (source.observedAt<current.firstObservedAt?source.observedAt:current.firstObservedAt) : current.firstObservedAt,
-        lastObservedAt: workField||meaning ? (source.observedAt>current.lastObservedAt?source.observedAt:current.lastObservedAt) : source.observedAt,
+        firstObservedAt: source.observedAt<current.firstObservedAt?source.observedAt:current.firstObservedAt,
+        lastObservedAt: source.observedAt>current.lastObservedAt?source.observedAt:current.lastObservedAt,
       };
     } else {
       result.push({
@@ -759,9 +766,9 @@ function mergeThreads(
       const current = result[index];
       result[index] = {
         ...current,
-        ...threadValue,
+        ...(source.observedAt>=current.lastObservedAt?threadValue:{}),
         sourceIds: unique([...current.sourceIds, source.id]),
-        lastObservedAt: source.observedAt,
+        lastObservedAt: source.observedAt>current.lastObservedAt?source.observedAt:current.lastObservedAt,
       };
     } else {
       result.push({
