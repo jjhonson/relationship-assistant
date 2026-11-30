@@ -18,6 +18,7 @@ import ConnectionJournal from "./ConnectionJournal";
 import { relationshipContactFields, relationshipContextLabel, lastContactDescription, relationshipPortrait, relationshipInteractionHistory } from "@/lib/relationship-overview";
 import ContactCard from "./ContactCard";
 import { localCityLookup } from "@/lib/geonames-local";
+import { contactAssertionsOfSource } from "@/lib/contact-assertions";
 import PersonalPortrait from "./PersonalPortrait";
 import { homeInteractionDate } from "@/lib/home-view";
 import { relationshipCadence } from "@/lib/relationship-cadence";
@@ -85,7 +86,8 @@ export default async function RelationshipDetailPage({
   const contactFields = relationshipContactFields(relationship, today);
   const homeLocation=contactFields.find(field=>field.label==="Location")?.primary;
   const geography=homeLocation?localCityLookup(homeLocation.value):undefined;
-  const confirmedDetail=relationship.sources.find(source=>source.id==="contact-assertion:"+contactUpdated&&source.contactAssertion)?.contactAssertion;
+  const confirmedSource=relationship.sources.find(source=>source.id==="contact-assertion:"+contactUpdated);
+  const confirmedDetails=confirmedSource?contactAssertionsOfSource(confirmedSource):[];
   const contextLabel = relationshipContextLabel(relationship, today);
   const lastContact = lastContactDescription(relationship, today);
   const cadence = relationshipCadence(relationship, today);
@@ -107,9 +109,9 @@ export default async function RelationshipDetailPage({
           <Link href={"/captures/" + encodeURIComponent(savedMemory.id)} className="text-stone-600 underline underline-offset-4 hover:text-stone-900">View saved memory</Link>
         </p>
       )}
-      {confirmedDetail && (
+      {confirmedDetails.length>0 && (
         <p role="status" className="rounded-xl border border-stone-200 bg-stone-50 px-4 py-3 text-sm text-stone-700">
-          {confirmedDetail.field==="Location"?"Home location":confirmedDetail.field} confirmed. Earlier observations are retained.
+          Confirmed: {confirmedDetails.map(item=>(item.field==="Location"?"Home location":item.field)+": "+item.value).join(" · ")}. Earlier observations are retained.
         </p>
       )}
       {updated === "1" && (

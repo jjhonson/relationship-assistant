@@ -10,8 +10,14 @@ const headerFields="Meeting Title|Meeting Date|Date|Meeting Participants|Partici
 export function withoutMeetingExportFooter(text:string):string{
   return text.trim().replace(/(?:^|[ \t\r\n]+)(?:---[ \t\r\n]+)?Chat with meeting transcript:[ \t]*https:\/\/notes\.granola\.ai\/t\/[A-Za-z0-9_-]+\/?[ \t\r\n]*$/i,"").trim();
 }
+function normalizeMeetingHeaderSyntax(text:string){
+  // Copy exports can carry Markdown headings/bold labels. Normalize known
+  // metadata markers for parsing only, never change the saved input digest.
+  return text.replace(/^[ \t]*(?:#{1,6}[ \t]+)?(?:\*\*|__)?(Meeting Title|Meeting Date|Date|Meeting Participants|Participants|Meeting Transcript|Call Transcript|Transcript)(?:\*\*|__)?[ \t]*:[ \t]*(?:\*\*|__)?[ \t]*/gim,"$1: ")
+    .replace(/^[ \t]*(?:#{1,6}[ \t]+)?(?:\*\*|__)?(Meeting Transcript|Call Transcript|Transcript)(?:\*\*|__)?[ \t]*$/gim,"$1:");
+}
 export function parseMeetingExport(text:string):MeetingExport|null{
-  const input=withoutMeetingExportFooter(text);
+  const input=normalizeMeetingHeaderSyntax(withoutMeetingExportFooter(text));
   // Anchor the export at the beginning so a quoted header in a user question
   // cannot become an instruction to write. Bound metadata scanning.
   if(!/^(?:Meeting Title|Meeting Date|Date|Meeting Participants|Participants|Meeting Transcript|Call Transcript|Transcript)\s*:/i.test(input))return null;
@@ -50,6 +56,34 @@ export function meetingExportDay(dateText:string,today:string):{day:string;assum
   if(month<0)return null;
   const day=(match[3]??today.slice(0,4))+"-"+String(month+1).padStart(2,"0")+"-"+match[2].padStart(2,"0");
   return valid(day)?{day,assumedYear:!match[3]}:null;
+}
+
+
+/** Read an explicit header date even when the copied meeting lacks the full
+ * recognized envelope. Only inspect leading metadata, never a spoken date.
+ * Repeated/conflicting date lines must remain unresolved. */
+export function meetingHeaderDay(text:string,today:string){
+  const parsed=parseMeetingExport(text);
+  if(parsed)return meetingExportDay(parsed.dateText,today);
+  const prefix=normalizeMeetingHeaderSyntax(withoutMeetingExportFooter(text).slice(0,1200)).trim();
+  if(!/^(?:Meeting Title|Meeting Date|Meeting Participants|Date)\s*:/i.test(prefix))return null;
+  const lines=prefix.split(/\r?\n/);
+  const header:string[]=[];
+  for(const line of lines){
+    const trimmed=line.trim();
+    if(!trimmed)continue;
+    if(/^(?:Meeting Title|Meeting Date|Date|Meeting Participants|Participants)\s*:/i.test(trimmed))header.push(trimmed);
+    else break;
+  }
+  const dates=[...header.join("\n").matchAll(/(?:^|\s)(?:Meeting Date|Date):[ \t]*([A-Za-z]+\.?\s+\d{1,2}(?:st|nd|rd|th)?(?:,?\s+\d{4})?|\d{4}-\d{2}-\d{2})(?=\s*(?:$|\n|Meeting Participants:|Participants:|Transcript:))/gim)];
+  if(dates.length!==1)return null;
+  return meetingExportDay(dates[0][1],today);
+}
+/** A short recent same-year window is a reasonable default for the personal
+ * alpha. Older, future, conflicting and impossible dates still need review. */
+export function recentAssumedMeetingDay(day:string,today:string):boolean{
+  const elapsed=(Date.parse(today+"T00:00:00Z")-Date.parse(day+"T00:00:00Z"))/86400000;
+  return day.slice(0,4)===today.slice(0,4)&&Number.isFinite(elapsed)&&elapsed>=0&&elapsed<=90;
 }
 
 const metadata=/^(?:meeting(?: title| participants| date| transcript)?|call (?:date|transcript)|date|subject|from|to|cc|note|notes|participants|summary|transcript|agenda|chat with meeting transcript)$/i;

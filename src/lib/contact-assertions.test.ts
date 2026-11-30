@@ -1,6 +1,6 @@
 import {describe,expect,it} from "vitest";
 import {createManualRelationshipRecord,mergeInteractionIntoRelationship,type InteractionExtraction} from "./relationship-record";
-import {applyContactAssertion,parseContactAssertion,priorContactAssertionReceipt} from "./contact-assertions";
+import {applyContactAssertion,parseContactAssertion,parseContactAssertions,priorContactAssertionReceipt,contactAssertionsOfSource} from "./contact-assertions";
 import {relationshipContactFields,relationshipInteractionHistory} from "./relationship-overview";
 import {personAnswerEvidence,summarizeEvidenceAnswer} from "./relationship-entry";
 
@@ -58,5 +58,35 @@ describe("explicit selected-person field confirmation",()=>{
     const revised=applyContactAssertion(later,"Title: CEO",nextId,new Date("2026-12-01T17:00:00Z")).record;
     expect(relationshipContactFields(revised,"2026-12-01").find(f=>f.label==="Title")?.primary?.value).toBe("Chief Executive Officer");
     expect(revised.sources.filter(source=>source.contactAssertion)).toHaveLength(2);
+  });
+});
+
+
+describe("atomic natural-language contact update",()=>{
+  const text='The name of Rowan\'s company is "Example Labs"\nHis title is "Co-founder"\nHis LinkedIn page is https://www.linkedin.com/in/fictional-fixture/';
+  it("confirms several fields, retains old observations, and never counts as contact",()=>{
+    const record=fixture();record.personLabel="Rowan Taylor";
+    const before=JSON.stringify(record);
+    const saved=applyContactAssertion(record,text,id,now,"America/Denver").record;
+    const fields=relationshipContactFields(saved,"2026-11-29");
+    expect(fields.find(field=>field.label==="Company")?.primary?.value).toBe("Example Labs");
+    expect(fields.find(field=>field.label==="Title")?.primary?.value).toBe("Co-founder");
+    expect(fields.find(field=>field.label==="LinkedIn")?.primary?.value).toBe("https://www.linkedin.com/in/fictional-fixture/");
+    expect(contactAssertionsOfSource(saved.sources.at(-1)!)).toHaveLength(3);
+    expect(saved.durableFacts).toEqual(record.durableFacts);
+    expect(saved.lastInteractionAt).toBe(record.lastInteractionAt);
+    expect(JSON.stringify(record)).toBe(before);
+    expect(applyContactAssertion(saved,text,id,now).duplicate).toBe(true);
+    expect(priorContactAssertionReceipt([saved],{text:text.replace("Co-founder","CEO"),submissionId:id,contextRelationshipId:record.id}).kind).toBe("conflict");
+  });
+  it("rejects wrong-person, partial, contradictory and unsafe URL updates atomically",()=>{
+    for(const input of [
+      "Company: Example Labs\nTitle: CFO\nTitle: CEO",
+      "The name of Avery's company is Example Labs\nTitle: CFO",
+      "Company: Example Labs\nWhat is his title?",
+      "Title: CFO\nLinkedIn: https://example.invalid/in/fixture",
+      "LinkedIn: https://www.linkedin.com@evil.invalid/in/fixture",
+      "Title: CFO\nHis title is possibly CEO"
+    ])expect(parseContactAssertions(input,"Rowan Taylor")).toEqual({kind:"invalid"});
   });
 });

@@ -1,6 +1,6 @@
 import type { CaptureInterpretation, CaptureKind, CaptureSource } from "./conversational-capture";
 import { looksLikePastedConversation, introducedEmail } from "./conversational-capture";
-import { parseMeetingExport, meetingExportDay } from "./meeting-export";
+import { parseMeetingExport, meetingHeaderDay, recentAssumedMeetingDay } from "./meeting-export";
 import type { HomePersonChoice } from "./home-identity";
 import { suggestHomePerson, transcriptParticipantHint } from "./home-identity";
 
@@ -152,14 +152,20 @@ export function planHomeCapture(input: {
 
   // A first-person statement inside an email is not the owner reporting an encounter.
   const meeting=kind==="conversation"?parseMeetingExport(text):null;
-  const headerDay=meeting?meetingExportDay(meeting.dateText,today):null;
-  const textDay = introducedEmail(text) || meeting ? "" : reportedConversationDay(text, today);
+  const meetingInput=kind==="conversation"&&(!!meeting||interpretation.source==="meeting")&&!introducedEmail(text);
+  const headerDay=meetingInput?meetingHeaderDay(text,today):null;
+  const inferred=meetingInput?(headerDay?.assumedYear?headerDay.day:
+    !headerDay?suggestedSameYearMeetingDay(text,interpretation.question,today):""):"";
+  const automatic=inferred&&recentAssumedMeetingDay(inferred,today)?inferred:"";
+  const textDay = introducedEmail(text) || pasted || meeting ? "" : reportedConversationDay(text, today);
   const date = choices.interactionDate || (
-    kind === "conversation" ? (meeting ? headerDay&&!headerDay.assumedYear?headerDay.day:"" : interpretation.interactionDate || textDay) : textDay
+    kind === "conversation"
+      ? (headerDay&&!headerDay.assumedYear?headerDay.day:automatic||(!meeting&&!headerDay?interpretation.interactionDate||textDay:""))
+      : textDay
   );
   if (date && !validDay(date, today)) throw new Error("Enter a valid past conversation date.");
   if (kind === "conversation" && !date) {
-    const assumed = meeting ? (headerDay?.assumedYear?headerDay.day:"") : suggestedSameYearMeetingDay(text, interpretation.question, today);
+    const assumed = inferred;
     return {
       state: "clarify", field: "date", kind,
       question: assumed ? "Meeting date (assumed this year). Confirm or adjust." :
@@ -177,12 +183,12 @@ export function planHomeCapture(input: {
 }
 
 
-/** Prefill, never auto-save, a missing-year date when the model's question
- * names a date actually present in the transcript header. Do not resolve a
- * relative date in someone else's spoken text or a future/invalid date. */
+/** Evidence-bound fallback for a date clarification when no explicit
+ * meeting header was parsed. Never use a date from a spoken turn. */
 export function suggestedSameYearMeetingDay(text: string, question: string, today: string) {
   if (!validDay(today, today)) return "";
-  const match = /^What year was (?:this|the) ([A-Za-z]+)\s+(\d{1,2})(?:st|nd|rd|th)? (?:meeting|call|conversation)\?$/i.exec(question.trim());
+  const match = /^What year was (?:this|the) ([A-Za-z]+)\s+(\d{1,2})(?:st|nd|rd|th)? (?:meeting|call|conversation)\?$/i.exec(question.trim())??
+    /^What year did (?:this|the) ([A-Za-z]+)\s+(\d{1,2})(?:st|nd|rd|th)? (?:meeting|call|conversation) (?:take place|happen|occur)\?$/i.exec(question.trim());
   if (!match) return "";
   const months = ["january","february","march","april","may","june","july","august","september","october","november","december"];
   const monthName = match[1].toLowerCase();

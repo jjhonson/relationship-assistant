@@ -8,7 +8,7 @@ import type {
 } from "./inference-benchmark";
 
 export type ContactFieldAssertion = {
-  field: "Title" | "Company" | "Location";
+  field: "Title" | "Company" | "Location" | "LinkedIn";
   value: string;
   confirmedAt: string;
 };
@@ -24,6 +24,8 @@ export type RelationshipSource = {
   speakerAttribution?: "uncertain";
   /** Independent owner-authored field confirmation, not an interaction. */
   contactAssertion?: ContactFieldAssertion;
+  /** A single atomic explicit update may confirm several different fields. */
+  contactAssertions?: ContactFieldAssertion[];
   /** Only consented, body-backed, person-scoped imports use this provenance.
    * observedAt above is the user's local calendar day, not the import date. */
   gmailImport?: {
