@@ -90,3 +90,14 @@ describe("atomic natural-language contact update",()=>{
     ])expect(parseContactAssertions(input,"Rowan Taylor")).toEqual({kind:"invalid"});
   });
 });
+
+
+describe("LinkedIn field wording",()=>{
+  it("recognizes all supported spaced profile and page labels",()=>{
+    const url="https://www.linkedin.com/in/fictional-fixture/";
+    for(const label of ["LinkedIn","LinkedIn page","LinkedIn page URL","LinkedIn profile","LinkedIn profile URL","LinkedIn URL"]){
+      expect(parseContactAssertion("His "+label+" is "+url,"Rowan Taylor")).toEqual({kind:"assertion",field:"LinkedIn",value:url});
+      expect(parseContactAssertion(label+": "+url,"Rowan Taylor")).toEqual({kind:"assertion",field:"LinkedIn",value:url});
+    }
+  });
+});
