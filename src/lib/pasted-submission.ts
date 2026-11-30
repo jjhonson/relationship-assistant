@@ -30,3 +30,19 @@ export function priorPastedReceipt(people:readonly RelationshipRecord[], input: 
   if(source.submissionDigest!==existing&&source.submissionDigest!==created)return {kind:"conflict"};
   return {kind:"saved",relationshipId:person.id};
 }
+
+
+/** Exact same scoped report, including date, source and original text.
+ * Not semantic deduplication, and never treats a share link as proof.
+ * Legacy new-person captures bind the originally supplied person label.
+ */
+export function exactPreviouslyPastedConversation(record:RelationshipRecord,input:{
+  transcript:string;interactionDate:string;sourceLabel:string;
+}):boolean {
+  const digest=pastedSubmissionDigest(input);
+  const created=pastedSubmissionDigest({...input,newPersonLabel:record.personLabel});
+  return record.sources.some(source=>source.source==="manual"&&source.id.startsWith("pasted:")&&
+    source.observedAt===input.interactionDate&&source.label===input.sourceLabel&&
+    (source.submissionDigest===digest||
+      (source.id==="pasted:"+record.id&&source.submissionDigest===created)));
+}

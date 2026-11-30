@@ -3,7 +3,7 @@
 import { requirePrivateAlphaRuntime } from "@/lib/private-alpha-runtime";
 
 import { randomUUID } from "node:crypto";
-import { pastedSubmissionDigest } from "@/lib/pasted-submission";
+import { pastedSubmissionDigest, exactPreviouslyPastedConversation } from "@/lib/pasted-submission";
 import { hasUncertainMeetingSpeakers } from "@/lib/meeting-export";
 import { confirmedContactMemory } from "@/lib/contact-assertions";
 import { captureLocalDay } from "@/lib/capture-calendar";
@@ -298,6 +298,10 @@ async function learnConversation(record: RelationshipRecord, formData: FormData,
     return {relationshipId:id};
   }
   if(createNew&&existing)throw new CapturePipelineError("validate");
+  // Protect an exact manual re-paste after a page reload, without another
+  // extraction call. Original new-person digests also bind the supplied name.
+  if(!createNew&&requestId&&existing&&exactPreviouslyPastedConversation(existing,{transcript,interactionDate,sourceLabel}))
+    return {relationshipId:id};
   const apiKey = process.env.OPENAI_API_KEY ?? "";
   if (!apiKey) throw new CapturePipelineError("extract");
 
