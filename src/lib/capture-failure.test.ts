@@ -11,6 +11,7 @@ describe("private model failure diagnostics",()=>{
       [async()=>new Response(JSON.stringify({status:"incomplete"}),{status:200}),"incomplete"],
     ];
     for(const [request,reason] of cases)await expect(readCaptureModelResponse(request)).rejects.toMatchObject({name:"CaptureModelError",reason});
+    await expect(readCaptureModelResponse(async()=>new Response("private transcript",{status:503}))).rejects.toMatchObject({reason:"service",httpStatus:503,message:"Capture model failure: service (HTTP 503)"});
     expect(captureFailureMessage("extract",new CaptureModelError("quota").reason)).toContain("No save was started");
   });
 });

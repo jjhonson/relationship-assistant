@@ -1,7 +1,7 @@
 export type CaptureModelFailure="network"|"quota"|"rate-limit"|"access"|"request"|"service"|"incomplete"|"invalid"|"refusal";
 export class CaptureModelError extends Error {
-  constructor(readonly reason:CaptureModelFailure){
-    super("Capture model failure: "+reason);
+  constructor(readonly reason:CaptureModelFailure,readonly httpStatus?:number){
+    super("Capture model failure: "+reason+(httpStatus===undefined?"":" (HTTP "+httpStatus+")"));
     this.name="CaptureModelError";
   }
 }
@@ -17,10 +17,10 @@ export async function readCaptureModelResponse<T>(request:()=>Promise<Response>)
     if(response.status===429){
       let code:unknown;
       try{const payload=await response.json();code=payload?.error?.code;}catch{/* Unknown quota/rate limit detail. */}
-      throw new CaptureModelError(code==="insufficient_quota"||code==="billing_hard_limit_reached"?"quota":"rate-limit");
+      throw new CaptureModelError(code==="insufficient_quota"||code==="billing_hard_limit_reached"?"quota":"rate-limit",response.status);
     }
     throw new CaptureModelError(response.status===401||response.status===403?"access":
-      response.status>=500?"service":response.status===408?"network":"request");
+      response.status>=500?"service":response.status===408?"network":"request",response.status);
   }
   let payload:unknown;
   try{payload=await response.json();}catch{throw new CaptureModelError("invalid");}
