@@ -207,7 +207,7 @@ describe("read-only person entry routing",()=>{
     mocks.listRelationships.mockResolvedValue([p,other]);
     const fetchMock=vi.fn();vi.stubGlobal("fetch",fetchMock);
     expect(await submitHomeText({text,submissionId,contextRelationshipId:"rowan",choices:{interactionDate}}))
-      .toMatchObject({state:"saved",destination:"/relationships/rowan?updated=1"});
+      .toMatchObject({state:"saved",destination:"/relationships/rowan?meetingSaved="+encodeURIComponent("pasted:"+submissionId)});
     expect(await submitHomeText({text:"Different text",submissionId,contextRelationshipId:"rowan"}))
       .toMatchObject({state:"failed",stage:"validate"});
     expect(fetchMock).not.toHaveBeenCalled();
@@ -272,9 +272,7 @@ describe("read-only person entry routing",()=>{
         // Exercise a complete export, not just the meeting header and body.
         const text=header+body+"\n\n---\n\nChat with meeting transcript: https://notes.granola.ai/t/fictional-fixture";
         const initial=await submitHomeText({text,submissionId,contextRelationshipId:"rowan"});
-        expect(initial).toMatchObject({state:"clarify",field:"date",choices:{interactionDate:"2026-11-11"}});
-        if(initial.state!=="clarify")throw Error("Expected date clarification");
-        expect(await submitHomeText({text,submissionId,contextRelationshipId:"rowan",choices:initial.choices})).toMatchObject({state:"saved"});
+        expect(initial).toMatchObject({state:"saved"});
         expect(mocks.saveReviewedPersonCapture).toHaveBeenLastCalledWith("rowan",expect.objectContaining({text,kind:"conversation",source:"meeting",interactionDate:"2026-11-11"}));
       }
       expect(fetchMock).not.toHaveBeenCalled();
@@ -301,6 +299,16 @@ describe("read-only person entry routing",()=>{
     const ambiguous=await submitHomeText({text:header+"Me: Hello.\nRowan Taylor: Hi.\nAvery Morgan: Hi."+footer,submissionId,contextRelationshipId:"rowan"});
     expect(ambiguous).toMatchObject({state:"answer",retainInput:true,message:expect.stringContaining("You're on Rowan Taylor's relationship. I couldn't confidently resolve")});
     noWrites();
+  });
+
+  it("accepts several direct natural-language contact updates as one scoped save",async()=>{
+    const fetchMock=vi.fn();vi.stubGlobal("fetch",fetchMock);
+    const text='The name of Rowan\'s company is "Example Labs"\nHis title is "Co-founder"\nHis LinkedIn page is https://www.linkedin.com/in/fictional-fixture/';
+    mocks.saveContactAssertion.mockResolvedValue({relationshipId:"rowan",duplicate:false});
+    expect(await submitHomeText({text,submissionId,contextRelationshipId:"rowan"})).toMatchObject({state:"saved"});
+    expect(mocks.saveContactAssertion).toHaveBeenCalledExactlyOnceWith("rowan",text,submissionId,"Rowan Taylor");
+    expect(fetchMock).not.toHaveBeenCalled();
+    expect(mocks.saveReviewedPersonCapture).not.toHaveBeenCalled();
   });
 
 });

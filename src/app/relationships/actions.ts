@@ -3,8 +3,8 @@
 import { requirePrivateAlphaRuntime } from "@/lib/private-alpha-runtime";
 
 import { randomUUID } from "node:crypto";
-import { pastedSubmissionDigest, exactPreviouslyPastedConversation } from "@/lib/pasted-submission";
-import { hasUncertainMeetingSpeakers } from "@/lib/meeting-export";
+import { pastedSubmissionDigest, exactPreviouslyPastedConversation, pastedCaptureDestination } from "@/lib/pasted-submission";
+import { hasUncertainMeetingSpeakers, meetingHeaderDay } from "@/lib/meeting-export";
 import { confirmedContactMemory } from "@/lib/contact-assertions";
 import { captureLocalDay } from "@/lib/capture-calendar";
 import { CapturePipelineError } from "@/lib/capture-failure";
@@ -280,11 +280,13 @@ async function learnConversation(record: RelationshipRecord, formData: FormData,
   if (requestId && !/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(requestId)) {
     throw new Error("Invalid private save request identifier.");
   }
+  const headerDay=sourceLabel==="Manually pasted meeting or call"?meetingHeaderDay(transcript,captureLocalDay(new Date().toISOString())):null;
   const source: RelationshipSource = {
     id: "pasted:" + (requestId ?? randomUUID()),
     source: "manual",
     observedAt: interactionDate,
     label: sourceLabel,
+    ...(headerDay?.assumedYear&&headerDay.day===interactionDate?{assumedMeetingYear:true as const}:{}),
     ...(hasUncertainMeetingSpeakers(transcript)?{speakerAttribution:"uncertain" as const}:{}),
     ...(requestId ? { submissionDigest: pastedSubmissionDigest({ interactionDate, sourceLabel, transcript,
         ...(createNew ? { newPersonLabel: record.personLabel } : {}) }) } : {}),
@@ -295,13 +297,13 @@ async function learnConversation(record: RelationshipRecord, formData: FormData,
   if(prior){
     if(!requestId||!source.submissionDigest||prior.submissionDigest!==source.submissionDigest)
       throw new CapturePipelineError("validate");
-    return {relationshipId:id};
+    return {relationshipId:id,sourceId:prior.id};
   }
   if(createNew&&existing)throw new CapturePipelineError("validate");
   // Protect an exact manual re-paste after a page reload, without another
   // extraction call. Original new-person digests also bind the supplied name.
-  if(!createNew&&requestId&&existing&&exactPreviouslyPastedConversation(existing,{transcript,interactionDate,sourceLabel}))
-    return {relationshipId:id};
+  const repeated=!createNew&&requestId&&existing?exactPreviouslyPastedConversation(existing,{transcript,interactionDate,sourceLabel}):undefined;
+  if(repeated)return {relationshipId:id,sourceId:repeated.id};
   const apiKey = process.env.OPENAI_API_KEY ?? "";
   if (!apiKey) throw new CapturePipelineError("extract");
 
@@ -341,20 +343,20 @@ async function learnConversation(record: RelationshipRecord, formData: FormData,
 
   // A replay with this same request ID never recreates sourced memory, and
   // the merge uses the freshest committed relationship record.
-  await saveInferredConversation(id, result.extraction, source, requestId, createNew ? record : undefined)
+  const saved=await saveInferredConversation(id, result.extraction, source, requestId, createNew ? record : undefined)
     .catch(()=>{throw new CapturePipelineError("save");});
 
   try{
     revalidatePath("/relationships");
     revalidatePath("/relationships/" + id);
   }catch{throw new CapturePipelineError("confirm");}
-  return { relationshipId: id };
+  return { relationshipId: id, sourceId:saved.sourceId };
 }
 
 /** Retain the old form's redirect, but only after its shared write completes. */
 export async function addTranscriptInteraction(id: string, formData: FormData) {
-  const { relationshipId } = await learnFromPastedConversation(id, formData);
-  redirect("/relationships/" + relationshipId + "?updated=1");
+  const { relationshipId,sourceId } = await learnFromPastedConversation(id, formData);
+  redirect(pastedCaptureDestination(relationshipId,sourceId));
 }
 
 

@@ -7,6 +7,7 @@ import { getCapture, getRelationship, savePersonalMoment } from "@/lib/relations
 import { savedCaptureDestination } from "@/lib/capture-return";
 import { interpretConversationalCapture, looksLikePastedConversation, type CaptureKind, type CaptureSource } from "@/lib/conversational-capture";
 import { learnFromPastedConversation } from "./actions";
+import { pastedCaptureDestination } from "@/lib/pasted-submission";
 import { saveQuickCaptureWithoutRedirect } from "./capture-actions";
 
 
@@ -60,8 +61,8 @@ export async function saveReviewedPersonCapture(relationshipId: string, input: R
     form.set("transcript", input.text);
     if (input.submissionId) form.set("submissionId", input.submissionId);
     // Existing safe inference path retains only structured memory and sourced metadata.
-    const { relationshipId: savedId } = await learnFromPastedConversation(relationshipId, form);
-    return { saved: true as const, destination: "/relationships/" + encodeURIComponent(savedId) + "?updated=1" };
+    const { relationshipId: savedId,sourceId } = await learnFromPastedConversation(relationshipId, form);
+    return { saved: true as const, destination:pastedCaptureDestination(savedId,sourceId) };
   }
 
   if (input.kind === "note") {

@@ -212,7 +212,7 @@ describe("low-friction transcript clarification", () => {
     expect(proposed).toMatchObject({state:"clarify",field:"person",choices:{relationshipId:"__new__",newPersonLabel:"Fictional Morgan"}});
     if(proposed.state!=="clarify")throw new Error("Expected review");
     const dated=planHomeCapture({text,interpretation,people,today,choices:proposed.choices});
-    expect(dated).toMatchObject({state:"clarify",field:"date",choices:{interactionDate:"2026-11-06"}});
+    expect(dated).toMatchObject({state:"ready",kind:"conversation",interactionDate:"2026-11-06"});
   });
   it("does not select a new person from an ambiguous group", () => {
     const text="Fictional Morgan: Hello.\nMe: Hi.\nFictional Avery: Hi there.";
@@ -224,5 +224,27 @@ describe("low-friction transcript clarification", () => {
     expect(suggestedSameYearMeetingDay("Me: I might meet someone November 6.",interpretation.question,today)).toBe("");
     expect(suggestedSameYearMeetingDay("Meeting\nNovember 6\nMe: Hello.",interpretation.question,"2026-01-01")).toBe("");
     expect(suggestedSameYearMeetingDay("Meeting\nFebruary 29\nMe: Hello.","What year was this February 29 meeting?",today)).toBe("");
+  });
+});
+
+
+describe("low-friction dates from recent meeting metadata",()=>{
+  const interpretation:CaptureInterpretation={...note,kind:"conversation",source:"meeting",question:"What year did this November 11 meeting take place?"};
+  it("uses a recent date without requiring the exact model question or a second click",()=>{
+    for(const text of [
+      "Meeting Title: Example\nDate: Nov 11\nTranscript:\nMe: Hello.\nThem: Hi.",
+      "# Meeting Title: Example\n**Date:** November 11th\n## Transcript\nMe: Hello.\nThem: Hi.",
+      "Meeting Title: Example\nDate: Nov 11\nMe: Hello.\nThem: Hi."
+    ])expect(planHomeCapture({text,interpretation,people,today,contextRelationshipId:"judy"}))
+      .toMatchObject({state:"ready",kind:"conversation",interactionDate:"2026-11-11",relationshipId:"judy"});
+  });
+  it("keeps an explicit historical date, asks about older/future unknown years, honors an explicit override",()=>{
+    const text=(date:string)=>"Meeting Title: Example\nDate: "+date+"\nTranscript:\nMe: Hello.\nThem: Hi.";
+    expect(planHomeCapture({text:text("Nov 11, 2024"),interpretation,people,today,contextRelationshipId:"judy"}))
+      .toMatchObject({state:"ready",interactionDate:"2024-11-11"});
+    for(const date of ["Jan 1","Dec 2","Feb 30",""])
+      expect(planHomeCapture({text:text(date),interpretation,people,today,contextRelationshipId:"judy"})).toMatchObject({state:"clarify",field:"date"});
+    expect(planHomeCapture({text:text("Nov 11"),interpretation,people,today,contextRelationshipId:"judy",choices:{interactionDate:"2025-11-11"}}))
+      .toMatchObject({state:"ready",interactionDate:"2025-11-11"});
   });
 });

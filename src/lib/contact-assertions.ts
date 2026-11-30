@@ -6,23 +6,43 @@ export type AssertableContactField=ContactFieldAssertion["field"];
 type Assertion = Pick<ContactFieldAssertion,"field"|"value">;
 export type ContactAssertionInput={kind:"none"}|{kind:"invalid"}|({kind:"assertion"}&Assertion);
 const requestPattern=/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
-const fields="(?:current title|job title|title|current company|company|employer|home location|home city|residence)";
+const fields="(?:current title|job title|title|current company|company|employer|home location|home city|residence|linkedin(?: (?:profile(?: url)?|page(?: url)?|url))?)";
 const subject="(?:(?:his|her|their|the)\\s+)?";
 const prefix="(?:(?:actually|correction)[:,]?\\s+)?";
 const direct=new RegExp("^"+prefix+subject+"("+fields+")\\s*(?::\\s*|\\s+(?:is|should be)\\s+)(.*)$","i");
 const imperative=new RegExp("^"+prefix+"(?:please\\s+)?(?:correct|set|update)\\s+"+subject+"("+fields+")\\s+to\\s+(.*)$","i");
 
-/** Narrow owner-authored field assignments only. Do not classify quotes,
- * questions, multi-line material, retirement, hypotheses or mixed edits as
- * authority. A simple assignment is confirmation of the value, not evidence
- * of when a move or employment change occurred. */
-export function parseContactAssertion(text:string):ContactAssertionInput {
-  const line=text.trim();
-  if(!line||line.length>250||/[\r\n]/.test(line)||/\?\s*$/.test(line))return {kind:"none"};
+function safeProfileUrl(value:string):boolean{
+  if(value.length>350||/[\s\x00-\x1f\x7f]/.test(value))return false;
+  try{
+    const url=new URL(value);
+    return url.protocol==="https:"&&["linkedin.com","www.linkedin.com"].includes(url.hostname)&&
+      !url.username&&!url.password&&!url.port&&!url.search&&!url.hash&&/^\/in\/[A-Za-z0-9_%.-]+\/?$/.test(url.pathname);
+  }catch{return false;}
+}
+function unquote(value:string){
+  const text=value.trim();
+  const pair=/^"([^"\r\n]+)"\.?$/.exec(text)??/^“([^“”\r\n]+)”\.?$/.exec(text);
+  return pair?pair[1].trim():text;
+}
+/** A direct statement about a recognized field of the selected person.
+ * No model-derived write authority, no implied retirement of old values. */
+export function parseContactAssertion(text:string,personLabel=""):ContactAssertionInput {
+  let line=text.trim();
+  if(!line||line.length>600||/[\r\n]/.test(line)||/\?\s*$/.test(line))return {kind:"none"};
+  // "The name of Rowan's company is ..." is equivalent to "His company is ...".
+  // Match the subject against the selected record, not arbitrary mentions.
+  const named=/^(?:(?:actually|correction)[:,]?\s+)?(?:the name of\s+)?([\p{L}][\p{L}\p{M} .'-]{0,119})['’]s\s+(.+)$/iu.exec(line);
+  if(named&&direct.test("their "+named[2])){
+    const actual=named[1].trim().toLowerCase(),expected=personLabel.trim().toLowerCase();
+    if(!expected||(actual!==expected&&actual!==expected.split(/\s+/)[0]))return {kind:"invalid"};
+    line="their "+named[2];
+  }
   const match=imperative.exec(line)??direct.exec(line);
   if(!match)return {kind:"none"};
-  const field:AssertableContactField=/title/i.test(match[1])?"Title":/company|employer/i.test(match[1])?"Company":"Location";
-  const value=match[2].trim();
+  const field:AssertableContactField=/title/i.test(match[1])?"Title":/company|employer/i.test(match[1])?"Company":/^linkedin/i.test(match[1])?"LinkedIn":"Location";
+  const value=unquote(match[2]);
+  if(field==="LinkedIn")return safeProfileUrl(value)?{kind:"assertion",field,value}:{kind:"invalid"};
   if(!value||value.length>120||value.split(/\s+/).length>14||
       !/^[\p{L}\p{N}][\p{L}\p{M}\p{N} &+.,()'’/-]*$/u.test(value)||
       /[.]\s+(?:I|he|she|they|we|the|his|her|their|please|also|and)\b/i.test(value)||
@@ -40,24 +60,47 @@ export function contactAssertionDestination(personId:string,requestId:string){
 export function hasContactAssertionRequest(records:readonly RelationshipRecord[],id:string){
   return records.some(person=>person.sources.some(source=>source.id===contactAssertionSourceId(id)));
 }
+/** All nonempty lines must be explicit, valid assignments. Mixed prose and
+ * repeated/contradictory fields never produce a partial update. */
+export function parseContactAssertions(text:string,personLabel=""):
+  {kind:"none"|"invalid"}|{kind:"assertions";assertions:Assertion[]} {
+  const lines=text.trim().split(/\r?\n/).map(line=>line.trim()).filter(Boolean);
+  if(!lines.length||lines.length>4||text.length>2000)return {kind:"none"};
+  const parsed=lines.map(line=>parseContactAssertion(line,personLabel));
+  if(parsed.every(item=>item.kind==="none"))return {kind:"none"};
+  if(parsed.some(item=>item.kind!=="assertion"))return {kind:"invalid"};
+  const assertions=parsed.flatMap(item=>item.kind==="assertion"?[{field:item.field,value:item.value}]:[]);
+  if(new Set(assertions.map(item=>item.field)).size!==assertions.length)return {kind:"invalid"};
+  return {kind:"assertions",assertions};
+}
+
+export function contactAssertionsOfSource(source:RelationshipSource):ContactFieldAssertion[]{
+  if(source.source!=="manual"||!source.id.startsWith("contact-assertion:")||
+     !requestPattern.test(source.id.slice("contact-assertion:".length)))return [];
+  if(source.contactAssertion&&source.contactAssertions)return [];
+  const items=source.contactAssertion?[source.contactAssertion]:source.contactAssertions;
+  if(!Array.isArray(items)||!items.length||items.length>4)return [];
+  if(items.some(assertion=>!assertion||
+    !["Title","Company","Location","LinkedIn"].includes(assertion.field)||
+    typeof assertion.value!=="string"||!assertion.value.trim()||
+    (assertion.field==="LinkedIn"?!safeProfileUrl(assertion.value):assertion.value.length>120)||
+    !Number.isFinite(Date.parse(assertion.confirmedAt))))return [];
+  if(new Set(items.map(assertion=>assertion.field)).size!==items.length)return [];
+  return items;
+}
 export function isContactAssertionSource(source:RelationshipSource):boolean{
-  const assertion=source.contactAssertion;
-  return source.source==="manual"&&source.id.startsWith("contact-assertion:")&&
-    requestPattern.test(source.id.slice("contact-assertion:".length))&&
-    !!assertion&&["Title","Company","Location"].includes(assertion.field)&&
-    typeof assertion.value==="string"&&assertion.value.trim().length>0&&assertion.value.length<=120&&
-    Number.isFinite(Date.parse(assertion.confirmedAt));
+  return contactAssertionsOfSource(source).length>0;
 }
 export function latestContactAssertions(record:RelationshipRecord,today:string){
   const result=new Map<AssertableContactField,RelationshipSource & {contactAssertion:ContactFieldAssertion}>();
-  // Sources are appended in atomic write order. Use the confirmation instant
-  // (not the encounter or provider import date), with write order for ties.
+  // Sources are appended in atomic write order. Use the confirmation instant,
+  // not an encounter date, with write order for ties.
   for(const source of record.sources){
-    if(!isContactAssertionSource(source)||!source.contactAssertion||
-        !/^\d{4}-\d{2}-\d{2}$/.test(source.observedAt)||source.observedAt>today)continue;
-    const prior=result.get(source.contactAssertion.field);
-    if(!prior||Date.parse(prior.contactAssertion.confirmedAt)<=Date.parse(source.contactAssertion.confirmedAt)){
-      result.set(source.contactAssertion.field,{...source,contactAssertion:source.contactAssertion});
+    if(!/^\d{4}-\d{2}-\d{2}$/.test(source.observedAt)||source.observedAt>today)continue;
+    for(const assertion of contactAssertionsOfSource(source)){
+      const prior=result.get(assertion.field);
+      if(!prior||Date.parse(prior.contactAssertion.confirmedAt)<=Date.parse(assertion.confirmedAt))
+        result.set(assertion.field,{...source,contactAssertion:assertion});
     }
   }
   return result;
@@ -68,26 +111,27 @@ export function priorContactAssertionReceipt(records:readonly RelationshipRecord
   const hits=records.flatMap(person=>person.sources.filter(s=>s.id===contactAssertionSourceId(input.submissionId)).map(source=>({person,source})));
   if(!hits.length)return {kind:"none"};
   if(hits.length!==1||input.importedTextFile)return {kind:"conflict"};
-  const {person,source}=hits[0],parsed=parseContactAssertion(input.text);
-  const saved=source.contactAssertion;
-  if(person.id!==input.contextRelationshipId||!isContactAssertionSource(source)||!saved||
-      parsed.kind!=="assertion"||saved.field!==parsed.field||saved.value!==parsed.value)return {kind:"conflict"};
+  const {person,source}=hits[0],parsed=parseContactAssertions(input.text,person.personLabel);
+  const saved=contactAssertionsOfSource(source).map(({field,value})=>({field,value}));
+  if(person.id!==input.contextRelationshipId||!saved.length||parsed.kind!=="assertions"||
+      JSON.stringify(saved)!==JSON.stringify(parsed.assertions))return {kind:"conflict"};
   return {kind:"saved",relationshipId:person.id};
 }
 
-/** Append independent explicit evidence. Never mutate a fact, an encounter,
- * or any historical observation. No model call and no raw pasted material. */
+/** Append independent explicit evidence. Never mutate an encounter or
+ * historical observation. One atomic receipt binds the full batch. */
 export function applyContactAssertion(record:RelationshipRecord,text:string,requestId:string,now=new Date(),timeZone=process.env.RELATIONSHIP_USER_TIME_ZONE??"America/Denver"){
   if(!requestPattern.test(requestId))throw new Error("Invalid correction request.");
-  const parsed=parseContactAssertion(text);
-  if(parsed.kind!=="assertion")throw new Error("An explicit single-field confirmation is required.");
+  const parsed=parseContactAssertions(text,record.personLabel);
+  if(parsed.kind!=="assertions")throw new Error("Explicit valid contact field assignments are required.");
   const prior=priorContactAssertionReceipt([record],{text,submissionId:requestId,contextRelationshipId:record.id});
   if(prior.kind==="saved")return {record,duplicate:true as const};
   if(prior.kind==="conflict")throw new Error("This confirmation request belongs to different material.");
+  const assertions=parsed.assertions.map(assertion=>({...assertion,confirmedAt:now.toISOString()}));
   const source:RelationshipSource={
     id:contactAssertionSourceId(requestId),source:"manual",label:"Contact detail confirmed by you",
     observedAt:captureLocalDay(now.toISOString(),timeZone),
-    contactAssertion:{field:parsed.field,value:parsed.value,confirmedAt:now.toISOString()},
+    ...(assertions.length===1?{contactAssertion:assertions[0]}:{contactAssertions:assertions}),
   };
   return {record:{...record,updatedAt:now.toISOString(),sources:[...record.sources,source]},duplicate:false as const};
 }

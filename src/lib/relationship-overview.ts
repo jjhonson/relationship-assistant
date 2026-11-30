@@ -5,7 +5,7 @@ import type { DurableRelationshipFact, RelationshipRecord, RelationshipSource } 
 import { homeInteractionDate } from "./home-view";
 import { locationMeaning, locationDisplayLabel } from "./location-meaning";
 import { normalizedContactValue, professionalRole, WORK_TITLE_ALIASES, WORK_COMPANY_ALIASES } from "./contact-normalization";
-import { latestContactAssertions, isContactAssertionSource } from "./contact-assertions";
+import { latestContactAssertions, contactAssertionsOfSource } from "./contact-assertions";
 
 /** Projection only: old and new facts stay in the original source-backed memory. */
 const fields = [
@@ -145,10 +145,8 @@ export function relationshipContactFields(record: RelationshipRecord, today: str
     }
     // Confirmations are independent immutable sources, so model-issued fact
     // IDs, later imports and removal of provider evidence cannot rewrite them.
-    for(const source of record.sources){
-      const assertion=source.contactAssertion;
-      if(!assertion||assertion.field!==field.label||!isContactAssertionSource(source)||
-          !dateLabel(source.observedAt,today)||!plausibleContactValue(field.label,assertion.value))continue;
+    for(const source of record.sources)for(const assertion of contactAssertionsOfSource(source)){
+      if(assertion.field!==field.label||!dateLabel(source.observedAt,today)||!plausibleContactValue(field.label,assertion.value))continue;
       const display=normalizedContactValue(field.label,assertion.value);
       values.push({label:field.label,value:display.value,observedAt:source.observedAt,
         sourceIds:[source.id],factIds:[],observations:[{id:source.id,source:source.source,label:source.label,
@@ -197,7 +195,7 @@ export function relationshipContactFields(record: RelationshipRecord, today: str
       b.observedAt.localeCompare(a.observedAt) || a.value.localeCompare(b.value)).map((value) => ({
       ...value, observations: [...value.observations].sort((a, b) => b.observedAt.localeCompare(a.observedAt)),
     }));
-    const assertion=field.label==="Title"||field.label==="Company"||field.label==="Location"?assertions.get(field.label):undefined;
+    const assertion=field.label==="Title"||field.label==="Company"||field.label==="Location"||field.label==="LinkedIn"?assertions.get(field.label):undefined;
     const confirmed=assertion?ordered.find(value=>value.sourceIds.includes(assertion.id)):undefined;
     if(confirmed&&assertion)return {label:field.label,values:ordered,primary:confirmed,
       userConfirmedOn:assertion.observedAt,
@@ -320,7 +318,7 @@ export function relationshipInteractionHistory(record: RelationshipRecord, captu
         f.lastObservedAt === source.observedAt).map((f) => f.label),
     ].filter((topic) => topic.trim());
     const unique = [...new Set(topics)].slice(0, 4);
-    entries.push({ id: source.id, date: source.observedAt, label: source.label,
+    entries.push({ id: source.id, date: source.observedAt, label: source.label+(source.assumedMeetingYear?" · Year inferred":""),
       countsAsContact: true, detail: unique.length ? "Remembered topics: " + unique.join(" · ") : "Saved conversation context" });
   }
   for (const capture of captures) {

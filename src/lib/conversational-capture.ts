@@ -2,7 +2,7 @@
  * First-step interpretation only. Deliberately never persists pasted content.
  * User reviews this suggestion before the app chooses a storage path.
  */
-import { parseMeetingExport, meetingExportDay } from "./meeting-export";
+import { parseMeetingExport, meetingExportDay, recentAssumedMeetingDay } from "./meeting-export";
 
 export const CONVERSATIONAL_CAPTURE_PROMPT = [
   "Classify a single user-submitted text item for a relationship memory assistant.",
@@ -157,9 +157,10 @@ export function meetingExportInterpretation(value:string,today:string):CaptureIn
   const meeting=parseMeetingExport(value);
   if(!meeting)return null;
   const date=meetingExportDay(meeting.dateText,today);
-  return {kind:"conversation",source:"meeting",interactionDate:date&&!date.assumedYear?date.day:"",
-    dateEvidence:date&&!date.assumedYear?"explicit":"unknown",
-    summary:"Pasted meeting transcript",question:date?.assumedYear?"Meeting date (assumed this year). Confirm or adjust.":date?"":"When did this meeting happen?"};
+  const automatic=!!date&&(!date.assumedYear||recentAssumedMeetingDay(date.day,today));
+  return {kind:"conversation",source:"meeting",interactionDate:automatic?date!.day:"",
+    dateEvidence:automatic?(date!.assumedYear?"relative":"explicit"):"unknown",
+    summary:"Pasted meeting transcript",question:automatic?"":date?.assumedYear?"Meeting date (assumed this year). Confirm or adjust.":"When did this meeting happen?"};
 }
 
 export function looksLikePastedConversation(value: string): boolean {
