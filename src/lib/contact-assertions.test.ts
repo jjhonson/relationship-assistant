@@ -101,3 +101,21 @@ describe("LinkedIn field wording",()=>{
     }
   });
 });
+
+
+describe("ordinary company-name wording",()=>{
+  it("accepts named/called and quoted company values alongside another field",()=>{
+    for(const phrase of [
+      'Rowan\'s Company is named "Example Labs"',
+      'Rowan’s company is called “Example Labs”',
+      'His company name is "Example Labs"',
+      'The name of Rowan\'s company is "Example Labs"'
+    ]){
+      expect(parseContactAssertions(phrase+'\nRowan\'s title is "Co-founder"',"Rowan Taylor")).toEqual({
+        kind:"assertions",assertions:[{field:"Company",value:"Example Labs"},{field:"Title",value:"Co-founder"}]
+      });
+    }
+    expect(parseContactAssertion("Company: Named Company","Rowan Taylor")).toEqual({kind:"assertion",field:"Company",value:"Named Company"});
+    expect(parseContactAssertion('Avery\'s company is named "Example Labs"',"Rowan Taylor")).toEqual({kind:"invalid"});
+  });
+});
