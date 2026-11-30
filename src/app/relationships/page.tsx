@@ -1,7 +1,8 @@
 import Link from "next/link";
 import { createManualRelationship } from "./actions";
 import { listRecentCaptures, listRelationships } from "@/lib/relationship-store";
-import { relationshipContactDetails, relationshipContextLabel, lastContactDescription } from "@/lib/relationship-overview";
+import { projectDirectoryPerson } from "@/lib/network-directory-projection";
+import { localCityLookup } from "@/lib/geonames-local";
 import RelationshipDirectory from "./RelationshipDirectory";
 import { captureLocalDay, localCaptureEvidence } from "@/lib/capture-calendar";
 
@@ -35,16 +36,8 @@ export default async function RelationshipsPage() {
     timeZone: process.env.RELATIONSHIP_USER_TIME_ZONE ?? "America/Denver",
     year: "numeric", month: "2-digit", day: "2-digit",
   }).format(new Date());
-  const people = relationships.map((relationship) => {
-    const fields = relationshipContactDetails(localCaptureEvidence(relationship,recentCaptures), today);
-    const title = fields.find((field) => field.label === "Title")?.value;
-    const company = fields.find((field) => field.label === "Company")?.value;
-    const context = relationshipContextLabel(relationship, today);
-    const detail = [title, company].filter(Boolean).join(" · ") || (context ? context.value + (context.inferred ? " (suggested)" : "") : "");
-    const lastContact = lastContactDescription(relationship, today);
-    return { id: relationship.id, label: relationship.personLabel, detail,
-      lastContact: lastContact.elapsed ? "Last contact " + lastContact.elapsed.toLowerCase() : "" };
-  });
+  const people = relationships.map(relationship =>
+    projectDirectoryPerson(localCaptureEvidence(relationship, recentCaptures), today, localCityLookup));
 
   return (
     <div className="mx-auto max-w-4xl space-y-5 pb-12">
