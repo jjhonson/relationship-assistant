@@ -14,13 +14,39 @@ export type DirectoryPerson={
   lastContact:string;
   daysSinceContact:number|null;
 };
-export type DirectorySort="name"|"recent"|"oldest";
+export type DirectorySort="last-name"|"first-name"|"recent"|"oldest";
 export type DirectoryFilters={
   query:string;title:string;location:string;context:string;recency:string;sort:DirectorySort;
 };
-export const defaultDirectoryFilters:DirectoryFilters={query:"",title:"",location:"",context:"",recency:"",sort:"name"};
+export const defaultDirectoryFilters:DirectoryFilters={query:"",title:"",location:"",context:"",recency:"",sort:"last-name"};
 const fold=(s:string)=>s.normalize("NFKD").replace(/\p{M}/gu,"").toLowerCase().trim();
 const compare=(a:string,b:string)=>a.localeCompare(b,"en",{sensitivity:"base"});
+// Presentation-only sorting convention for display names, not a reliable
+// inference of a person's actual given/family name or cultural naming order.
+// Keep the full saved name; never write inferred name components to memory.
+// Support conventional given-family and explicit "family, given" forms;
+// preserve familiar particles/suffixes, and fall back to the saved label
+// for mononyms or unusual comma formats.
+function nameSortKeys(label:string){
+  const text=label.trim().replace(/\s*\(fictional\)$/i,"").trim();
+  const name=text.replace(/(?:\s*,\s*|\s+)(?:Jr\.?|Sr\.?|II|III|IV|V|VI)$/i,"").trim()||text;
+  const stripTitle=(s:string)=>s.replace(/^(?:Dr|Mr|Mrs|Ms|Mx|Prof)\.?\s+/i,"").trim();
+  const comma=name.split(",").map(s=>s.trim());
+  if(comma.length===2&&comma.every(Boolean))return {first:stripTitle(comma[1]),last:comma[0]};
+  if(comma.length!==1)return {first:text,last:text};
+  const givenFamily=stripTitle(name)||text;
+  const words=givenFamily.split(/\s+/).filter(Boolean);
+  if(words.length<=1)return {first:givenFamily,last:givenFamily};
+  const particles=new Set(["al","bin","da","das","de","del","della","den","der","di","dos","du","ibn","la","le","ten","ter","van","von","zu","zum","zur"]);
+  let i=words.length-1;
+  while(i>1&&particles.has(fold(words[i-1])))i--;
+  return {first:words.slice(0,i).join(" "),last:words.slice(i).join(" ")};
+}
+function compareDirectoryNames(a:DirectoryPerson,b:DirectoryPerson,firstName:boolean){
+  const x=nameSortKeys(a.label),y=nameSortKeys(b.label);
+  return (firstName?compare(x.first,y.first)||compare(x.last,y.last):compare(x.last,y.last)||compare(x.first,y.first))
+    ||compare(a.label,b.label)||a.id.localeCompare(b.id);
+}
 type Option={value:string;label:string};
 function uniqueOptions(items:Option[]):Option[]{
   const byValue=new Map<string,Option>();
@@ -82,7 +108,7 @@ export function filterNetworkDirectory(people:readonly DirectoryPerson[],filters
     if(filters.recency==="long"&&(days===null||days<=90))return false;
     return true;
   }).sort((a,b)=>{
-    if(filters.sort!=="name"){
+    if(filters.sort==="recent"||filters.sort==="oldest"){
       if(a.daysSinceContact===null&&b.daysSinceContact!==null)return 1;
       if(b.daysSinceContact===null&&a.daysSinceContact!==null)return -1;
       if(a.daysSinceContact!==null&&b.daysSinceContact!==null){
@@ -90,6 +116,6 @@ export function filterNetworkDirectory(people:readonly DirectoryPerson[],filters
         if(diff)return diff;
       }
     }
-    return compare(a.label,b.label)||a.id.localeCompare(b.id);
+    return compareDirectoryNames(a,b,filters.sort==="first-name");
   });
 }

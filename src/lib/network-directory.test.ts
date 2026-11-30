@@ -32,11 +32,28 @@ const original=[b,d,a,e,c];
 const people=original.map(p=>projectDirectoryPerson(p,today,lookup));
 const ids=(filters:Partial<typeof defaults>={})=>filterNetworkDirectory(people,{...defaults,...filters}).map(p=>p.id);
 describe("source-backed network directory",()=>{
-  it("preserves every identity, defaults to alphabetical display names and never mutates records",()=>{
+  it("preserves every identity, defaults to alphabetical surname-style ordering and never mutates records",()=>{
     expect(ids()).toEqual(["a","e","c","d","b"]);
     expect(original.map(p=>p.id)).toEqual(["b","d","a","e","c"]);
     expect(JSON.stringify(people)).not.toContain("private@example.test");
     expect(JSON.stringify(people)).not.toContain("latitude");
+  });
+  it("offers surname-style and given-name sorting without rewriting saved labels",()=>{
+    const names=[
+      {id:"z",label:"Avery Zed"},
+      {id:"a",label:"Rowan Able"},
+      {id:"d",label:"Taylor de la Cruz"},
+      {id:"m",label:"Jamie Morgan, Jr."},
+      {id:"n",label:"Ng, Alex"},
+      {id:"c",label:"Cher"},
+      {id:"m2",label:"Jamie Morgan, Jr."},
+      {id:"s",label:"Dr. Sam Porter (fictional)"},
+    ].map(n=>({...people[0],...n,daysSinceContact:null}));
+    const before=JSON.stringify(names);
+    expect(filterNetworkDirectory(names,defaults).map(p=>p.id)).toEqual(["a","c","d","m","m2","n","s","z"]);
+    expect(filterNetworkDirectory(names,{...defaults,sort:"first-name"}).map(p=>p.id)).toEqual(["n","z","c","m","m2","a","s","d"]);
+    expect(filterNetworkDirectory(names,{...defaults,sort:"oldest"}).map(p=>p.id)).toEqual(["a","c","d","m","m2","n","s","z"]);
+    expect(JSON.stringify(names)).toBe(before);
   });
   it("searches names, role aliases, employers and qualified geographic names together",()=>{
     expect(ids({query:"CFO Colorado"})).toEqual(["a"]);

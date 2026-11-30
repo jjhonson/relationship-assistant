@@ -16,7 +16,7 @@ export default function RelationshipDirectory({ people }: { people: DirectoryPer
   const rows=filterNetworkDirectory(people,filters);
   const facets=directoryFacets(people);
   const active=[filters.title,filters.location,filters.context,filters.recency].filter(Boolean).length;
-  const changed=!!filters.query.trim()||active>0||filters.sort!=="name";
+  const changed=!!filters.query.trim()||active>0||filters.sort!==defaultDirectoryFilters.sort;
   return (
     <section aria-label="Saved relationships" className="space-y-3">
       <div className="flex items-center gap-3 rounded-xl border border-stone-300 bg-white px-4 py-3 focus-within:ring-2 focus-within:ring-stone-200">
@@ -33,9 +33,10 @@ export default function RelationshipDirectory({ people }: { people: DirectoryPer
         </button>
         <label className="flex items-center gap-2 text-sm text-stone-600">
           Sort
-          <select value={filters.sort} onChange={event=>set("sort",event.target.value as DirectorySort)}
+          <select title="Name ordering is based on the saved display name." value={filters.sort} onChange={event=>set("sort",event.target.value as DirectorySort)}
             className="rounded-lg border border-stone-300 bg-white px-3 py-2 text-sm text-stone-800">
-            <option value="name">Name (A–Z)</option>
+            <option value="last-name">Last name (A–Z)</option>
+            <option value="first-name">First name (A–Z)</option>
             <option value="recent">Most recent contact</option>
             <option value="oldest">Longest since contact</option>
           </select>
