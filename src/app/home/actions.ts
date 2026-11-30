@@ -8,9 +8,9 @@ import { suggestHomePerson, transcriptParticipantHint } from "@/lib/home-identit
 import { priorPastedReceipt, pastedCaptureDestination } from "@/lib/pasted-submission";
 import { parseContactAssertions, priorContactAssertionReceipt, contactAssertionDestination } from "@/lib/contact-assertions";
 import { mayProposeContactEdit } from "@/lib/contact-edit-review";
-import { parseMeetingExport } from "@/lib/meeting-export";
+import { parseMeetingExport, hasMultipleMeetingTranscriptSections } from "@/lib/meeting-export";
 import { answerNetworkRoleQuestion } from "@/lib/network-role-lookup";
-import { CapturePipelineError, captureFailureMessage, type CaptureFailureStage } from "@/lib/capture-failure";
+import { CapturePipelineError, captureFailureMessage, captureModelFailure, type CaptureFailureStage } from "@/lib/capture-failure";
 import { planHomeCapture, type HomeCaptureChoices } from "@/lib/home-direct-capture";
 import { getCapture, getRelationship, listRelationships, listCapturesForRelationship, savePersonalMoment, saveContactAssertion } from "@/lib/relationship-store";
 import { localCaptureEvidence } from "@/lib/capture-calendar";
@@ -178,6 +178,7 @@ export async function submitHomeText(input: {
     if(networkAnswer)return networkAnswer;
   }
   stage="validate";
+  if(hasMultipleMeetingTranscriptSections(input.text))return {state:"answer" as const,message:"I found more than one transcript section. Please confirm which meeting you want to save. Nothing was saved; your input is still here.",evidence:[],offline:false,retainInput:true};
   const pageContext = input.contextRelationshipId
     ? known.find((person) => person.id === input.contextRelationshipId) : undefined;
   if (input.contextRelationshipId && !pageContext) {
@@ -312,6 +313,6 @@ export async function submitHomeText(input: {
         if(receipt.kind==="saved")return {state:"saved" as const,destination:pastedCaptureDestination(receipt.relationshipId,receipt.sourceId)};
       }catch{/* Cannot establish a receipt; never claim the write did not happen. */}
     }
-    return {state:"failed" as const,stage:failure,message:captureFailureMessage(failure)};
+    return {state:"failed" as const,stage:failure,message:captureFailureMessage(failure,cause instanceof CapturePipelineError?cause.modelFailure:captureModelFailure(cause))};
   }
 }

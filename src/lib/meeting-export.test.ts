@@ -76,3 +76,24 @@ describe("complete copied meeting exports including the source footer",()=>{
     expect(withoutMeetingExportFooter("Me: Hello."+footer+"\nThem: Another turn.")).toContain("Another turn.");
   });
 });
+
+
+describe("provider-neutral combined meeting material",()=>{
+  const metadata="Meeting Title: Fictional planning\nDate: Nov 11\nMeeting Participants: Fictional Recorder\n";
+  const summary="## Summary\n- **Action items:** Discuss a project with Fictional Avery.\nFictional Avery: A summary mention, not a speaker.\n"+"Long supplementary context. ".repeat(200)+"\n";
+  const body="Me: How are you?\nThem: We discussed the new project.";
+  for(const text of [metadata+summary+"## Transcript\n"+body,metadata+"**Transcript:**\n"+body+"\n"+summary]){
+    it("separates notes from speaker/date evidence without requiring a vendor format",()=>{
+      expect(parseMeetingExport(text)).toEqual({body,dateText:"Nov 11",participants:["Fictional Recorder"]});
+      expect(transcriptParticipantHint(text,people)).toEqual({id:null,ambiguous:false});
+      expect(hasUncertainMeetingSpeakers(text)).toBe(false);
+    });
+  }
+  it("recognizes combined Markdown without metadata, while leaving the date unknown",()=>{
+    expect(parseMeetingExport("## Summary\n- Topic\n## Transcript\n"+body)).toEqual({body,dateText:"",participants:[]});
+    expect(parseMeetingExport("Could you summarize this?\n## Summary\n- Topic\n## Transcript\n"+body)).toBeNull();
+  });
+  it("does not use a summary's invented speaker labels to resolve unattributed dialogue",()=>{
+    expect(hasUncertainMeetingSpeakers(metadata+"## Transcript\nWe talked about the project.\n"+summary)).toBe(true);
+  });
+});

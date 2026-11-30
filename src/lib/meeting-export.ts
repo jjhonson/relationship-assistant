@@ -16,7 +16,41 @@ function normalizeMeetingHeaderSyntax(text:string){
   return text.replace(/^[ \t]*(?:#{1,6}[ \t]+)?(?:\*\*|__)?(Meeting Title|Meeting Date|Date|Meeting Participants|Participants|Meeting Transcript|Call Transcript|Transcript)(?:\*\*|__)?[ \t]*:[ \t]*(?:\*\*|__)?[ \t]*/gim,"$1: ")
     .replace(/^[ \t]*(?:#{1,6}[ \t]+)?(?:\*\*|__)?(Meeting Transcript|Call Transcript|Transcript)(?:\*\*|__)?[ \t]*$/gim,"$1:");
 }
+// Section boundaries are provider-neutral. They are an optional shortcut for
+// clearly labelled documents, not a requirement for model interpretation.
+const sectionPattern=/^[ \t]*(?:#{1,6}[ \t]+)?(?:\*\*|__)?(Meeting Transcript|Call Transcript|Transcript|Meeting Summary|Call Summary|AI[- ]generated Summary|AI Summary|Summary|Meeting Notes|Notes)(?:\*\*|__)?[ \t]*:?[ \t]*(?:\*\*|__)?[ \t]*$/gim;
+function meetingSections(text:string){
+  return [...text.matchAll(sectionPattern)].map(match=>({index:match.index!,end:match.index!+match[0].length,
+    transcript:/transcript$/i.test(match[1])}));
+}
+function explicitDocumentStart(text:string){
+  return /^(?:(?:#{1,6}[ \t]+)?(?:\*\*|__)?(?:Meeting Title|Meeting Date|Date|Meeting Participants|Participants|Meeting Transcript|Call Transcript|Transcript|Meeting Summary|Call Summary|AI[- ]generated Summary|AI Summary|Summary|Meeting Notes|Notes)(?:\*\*|__)?(?:[ \t]*:|[ \t]*(?:\r?\n|$)))/i.test(text.trim());
+}
+export function hasMultipleMeetingTranscriptSections(text:string):boolean{
+  return explicitDocumentStart(text)&&meetingSections(text).filter(section=>section.transcript).length>1;
+}
+function parseCombinedMeetingSections(text:string):MeetingExport|null|undefined{
+  const input=withoutMeetingExportFooter(text);
+  if(!explicitDocumentStart(input))return undefined;
+  const sections=meetingSections(input);
+  const transcripts=sections.filter(section=>section.transcript);
+  if(transcripts.length>1)return null;
+  if(transcripts.length!==1||!sections.some(section=>!section.transcript))return undefined;
+  const transcript=transcripts[0];
+  // Only the leading metadata supplies deterministic identity/date evidence.
+  // The full original (including supplementary notes) goes to extraction.
+  const header=normalizeMeetingHeaderSyntax(input.slice(0,sections[0].index)).trim();
+  const metadata=header?parseLegacyMeetingExport(header+"\nTranscript:\nMetadata placeholder"):{participants:[],dateText:"",body:""};
+  if(!metadata)return null;
+  const body=withoutMeetingExportFooter(input.slice(transcript.end,sections.find(section=>section.index>transcript.index)?.index??input.length));
+  if(!body)return null;
+  return {body,dateText:metadata.dateText,participants:metadata.participants};
+}
 export function parseMeetingExport(text:string):MeetingExport|null{
+  const combined=parseCombinedMeetingSections(text);
+  return combined===undefined?parseLegacyMeetingExport(text):combined;
+}
+function parseLegacyMeetingExport(text:string):MeetingExport|null{
   const input=normalizeMeetingHeaderSyntax(withoutMeetingExportFooter(text));
   // Anchor the export at the beginning so a quoted header in a user question
   // cannot become an instruction to write. Bound metadata scanning.
