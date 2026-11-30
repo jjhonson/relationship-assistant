@@ -311,4 +311,55 @@ describe("read-only person entry routing",()=>{
     expect(mocks.saveReviewedPersonCapture).not.toHaveBeenCalled();
   });
 
+  it("saves the ordinary 'company is named' phrasing directly with no model call",async()=>{
+    const fetchMock=vi.fn();vi.stubGlobal("fetch",fetchMock);
+    const text='Rowan\'s Company is named "Example Labs"\nRowan\'s title is "Co-founder"';
+    mocks.saveContactAssertion.mockResolvedValue({relationshipId:"rowan",duplicate:false});
+    expect(await submitHomeText({text,submissionId,contextRelationshipId:"rowan"})).toMatchObject({state:"saved"});
+    expect(mocks.saveContactAssertion).toHaveBeenCalledExactlyOnceWith("rowan",text,submissionId,"Rowan Taylor");
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+  it("uses one semantic call to propose unusual wording and only writes after explicit review",async()=>{
+    vi.stubEnv("OPENAI_API_KEY","fixture");
+    const text="For Rowan's company, use Example Labs. The title should read Co-founder.";
+    const updates=[{field:"Company",value:"Example Labs",quote:"For Rowan's company, use Example Labs."},
+      {field:"Title",value:"Co-founder",quote:"The title should read Co-founder."}];
+    const fetchMock=vi.fn(async(_url:unknown,init?:RequestInit)=>{
+      const body=JSON.parse(String(init?.body));
+      expect(body.store).toBe(false);
+      expect(JSON.parse(body.input).contactReviewAllowed).toBe(true);
+      expect(body.input).not.toContain("Avery Morgan");
+      return new Response(JSON.stringify({output:[{content:[{type:"output_text",text:JSON.stringify({
+        intent:"contact-update",evidenceIds:[],answerText:"",answerNote:"",capture,contactUpdates:updates
+      })}]}]}),{status:200});
+    });
+    vi.stubGlobal("fetch",fetchMock);
+    const review=await submitHomeText({text,submissionId,contextRelationshipId:"rowan"});
+    expect(review).toMatchObject({state:"contact-review",personLabel:"Rowan Taylor",updates:[{field:"Company",value:"Example Labs"},{field:"Title",value:"Co-founder"}]});
+    noWrites();expect(fetchMock).toHaveBeenCalledOnce();
+    if(review.state!=="contact-review")throw Error("Expected review");
+    mocks.saveContactAssertion.mockResolvedValue({relationshipId:"rowan",duplicate:false});
+    expect(await submitHomeText({text:review.confirmationText,submissionId,contextRelationshipId:"rowan"})).toMatchObject({state:"saved"});
+    expect(mocks.saveContactAssertion).toHaveBeenCalledExactlyOnceWith("rowan",review.confirmationText,submissionId,"Rowan Taylor");
+    expect(fetchMock).toHaveBeenCalledOnce();
+  });
+  it("does not allow a model proposal to authorize a write from a question, wrong person, or imported file",async()=>{
+    vi.stubEnv("OPENAI_API_KEY","fixture");
+    const fetchMock=vi.fn(async()=>new Response(JSON.stringify({output:[{content:[{type:"output_text",text:JSON.stringify({
+      intent:"contact-update",evidenceIds:[],answerText:"",answerNote:"",capture,
+      contactUpdates:[{field:"Company",value:"Example Labs",quote:"Example Labs"}]
+    })}]}]}),{status:200}));
+    vi.stubGlobal("fetch",fetchMock);
+    for(const input of [
+      {text:"Is his company Example Labs?"},
+      {text:"Avery Morgan's company is named Example Labs"},
+      {text:"Company: Example Labs",importedTextFile:true},
+      {text:"Maybe his company is Example Labs."}
+    ]){
+      const result=await submitHomeText({...input,submissionId,contextRelationshipId:"rowan"});
+      expect(result.state).not.toBe("contact-review");expect(result.state).not.toBe("saved");
+    }
+    noWrites();
+  });
+
 });

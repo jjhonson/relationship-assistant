@@ -3,10 +3,11 @@ import { normalizedContactValue, professionalRole } from "./contact-normalizatio
 import { captureLocalDay } from "./capture-calendar";
 
 export type AssertableContactField=ContactFieldAssertion["field"];
-type Assertion = Pick<ContactFieldAssertion,"field"|"value">;
+export type ContactAssertion = Pick<ContactFieldAssertion,"field"|"value">;
+type Assertion = ContactAssertion;
 export type ContactAssertionInput={kind:"none"}|{kind:"invalid"}|({kind:"assertion"}&Assertion);
 const requestPattern=/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
-const fields="(?:current title|job title|title|current company|company|employer|home location|home city|residence|linkedin(?: (?:profile(?: url)?|page(?: url)?|url))?)";
+const fields="(?:current title|job title|title|current company|company name|company|employer|home location|home city|residence|linkedin(?: (?:profile(?: url)?|page(?: url)?|url))?)";
 const subject="(?:(?:his|her|their|the)\\s+)?";
 const prefix="(?:(?:actually|correction)[:,]?\\s+)?";
 const direct=new RegExp("^"+prefix+subject+"("+fields+")\\s*(?::\\s*|\\s+(?:is|should be)\\s+)(.*)$","i");
@@ -41,7 +42,12 @@ export function parseContactAssertion(text:string,personLabel=""):ContactAsserti
   const match=imperative.exec(line)??direct.exec(line);
   if(!match)return {kind:"none"};
   const field:AssertableContactField=/title/i.test(match[1])?"Title":/company|employer/i.test(match[1])?"Company":/^linkedin/i.test(match[1])?"LinkedIn":"Location";
-  const value=unquote(match[2]);
+  // "The company is named X" and "The company is called X" assert the
+  // same value as "The company is X". Do not strip those words from a
+  // literal colon assignment or a quoted company name.
+  const raw=field==="Company"&&/\b(?:company(?: name)?|employer)\s+is\s+(?:named|called)\s+/i.test(line)
+    ?match[2].replace(/^(?:named|called)\s+/i,""):match[2];
+  const value=unquote(raw);
   if(field==="LinkedIn")return safeProfileUrl(value)?{kind:"assertion",field,value}:{kind:"invalid"};
   if(!value||value.length>120||value.split(/\s+/).length>14||
       !/^[\p{L}\p{N}][\p{L}\p{M}\p{N} &+.,()'’/-]*$/u.test(value)||
