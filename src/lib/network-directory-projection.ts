@@ -4,8 +4,10 @@ import { relationshipContactFields,lastContactDescription } from "./relationship
 import { professionalRoles } from "./contact-normalization";
 import { validPastDate } from "./connection-journey";
 import type { DirectoryPerson } from "./network-directory";
+import type { DirectoryMapCity } from "./network-map";
 
-export function projectDirectoryPerson(record:RelationshipRecord,today:string,lookup:CityLookup):DirectoryPerson{
+export function projectDirectoryEntry(record:RelationshipRecord,today:string,lookup:CityLookup):{person:DirectoryPerson;cityPoint:DirectoryMapCity|null}{
+  let cityPoint:DirectoryMapCity|null=null;
   const fields=relationshipContactFields(record,today);
   const title=fields.find(f=>f.label==="Title");
   const company=fields.find(f=>f.label==="Company");
@@ -27,6 +29,7 @@ export function projectDirectoryPerson(record:RelationshipRecord,today:string,lo
       const city=match.candidates[0];
       home={id:city.id,city:city.city,label:city.display,region:city.region,country:city.country};
       homeStatus="recorded";
+      cityPoint={id:city.id,latitude:city.latitude,longitude:city.longitude};
     }
   }
   const confirmed=record.labelAuthority==="user-confirmed"
@@ -45,7 +48,13 @@ export function projectDirectoryPerson(record:RelationshipRecord,today:string,lo
   const daysSinceContact=last&&validPastDate(last,today)
     ?Math.round((Date.parse(today+"T00:00:00Z")-Date.parse(last+"T00:00:00Z"))/86400000):null;
   const elapsed=lastContactDescription(record,today).elapsed;
-  return {id:record.id,label:record.personLabel,title:titleText,company:company?.primary?.value??"",
+  return {person:{id:record.id,label:record.personLabel,title:titleText,company:company?.primary?.value??"",
     titleFacets,titleNeedsReview,companyNeedsReview,home,homeStatus,contexts,
-    lastContact:elapsed?"Last contact "+elapsed.toLowerCase():"Contact date not recorded",daysSinceContact};
+    lastContact:elapsed?"Last contact "+elapsed.toLowerCase():"Contact date not recorded",daysSinceContact},cityPoint};
+}
+
+/** Keep the directory person projection free of coordinates. The map receives
+ * a separate, deduplicated set of public city reference points. */
+export function projectDirectoryPerson(record:RelationshipRecord,today:string,lookup:CityLookup):DirectoryPerson{
+  return projectDirectoryEntry(record,today,lookup).person;
 }

@@ -1,6 +1,8 @@
 "use client";
 
 import Link from "next/link";
+import NetworkMap from "./NetworkMap";
+import type { DirectoryMapCity } from "@/lib/network-map";
 import { useRef,useState,type FormEvent } from "react";
 import { searchDirectoryQuestion } from "./directory-search-actions";
 import { addDirectoryCriterion,isDirectoryQuestionDraft,keywordCriterion } from "@/lib/directory-query-input";
@@ -9,7 +11,8 @@ import { defaultDirectoryFilters,directoryFacets,filterNetworkDirectory,type Dir
 
 const selectClass="mt-1 w-full rounded-lg border border-stone-300 bg-white px-3 py-2 text-sm text-stone-800 focus-visible:outline-2 focus-visible:outline-stone-500";
 
-export default function RelationshipDirectory({ people }: { people: DirectoryPerson[] }) {
+export default function RelationshipDirectory({ people,cityPoints }: { people: DirectoryPerson[];cityPoints:DirectoryMapCity[] }) {
+  const [view,setView]=useState<"list"|"map">("list");
   const [filters,setFilters]=useState<DirectoryFilters>(defaultDirectoryFilters);
   const [expanded,setExpanded]=useState(false);
   const [criteria,setCriteria]=useState<DirectoryCriterion[]>([]);
@@ -90,8 +93,13 @@ export default function RelationshipDirectory({ people }: { people: DirectoryPer
             <option value="oldest">Longest since contact</option>
           </select>
         </label>
+        <div role="group" aria-label="Relationship view" className="ml-auto inline-flex overflow-hidden rounded-lg border border-stone-300 bg-white text-sm">
+          {(["list","map"] as const).map(mode=><button type="button" key={mode} aria-pressed={view===mode}
+            className={"px-3 py-2 font-medium "+(view===mode?"bg-stone-800 text-white":"text-stone-600 hover:bg-stone-50")}
+            onClick={()=>setView(mode)}>{mode==="list"?"List":"Map"}</button>)}
+        </div>
         {changed&&<button type="button" disabled={searching} onClick={()=>{setFilters(defaultDirectoryFilters);setCriteria([]);setNotice("");}}
-          className="ml-auto text-sm text-stone-600 underline-offset-4 hover:underline">Clear all</button>}
+          className="text-sm text-stone-600 underline-offset-4 hover:underline">Clear all</button>}
       </div>
       {active>0&&<div aria-label="Active search criteria" className="flex flex-wrap gap-2">
         {criteria.map(item=><button type="button" key={item.key} onClick={()=>removeCriterion(item.key)}
@@ -142,7 +150,7 @@ export default function RelationshipDirectory({ people }: { people: DirectoryPer
       <p role="status" className="text-xs text-stone-500">
         {rows.length!==people.length||changed?rows.length+" of "+people.length:people.length} {people.length===1?"person":"people"}
       </p>
-      {rows.length?(
+      {view==="map"?<NetworkMap people={rows} cityPoints={cityPoints}/>:rows.length?(
         <ul className="divide-y divide-stone-100 overflow-hidden rounded-xl border border-stone-200 bg-white">
           {rows.map(person=>{
             const initials=person.label.replace(/\s*\(fictional\)$/i,"").split(/\s+/).filter(Boolean).slice(0,2).map(part=>part[0].toUpperCase()).join("");

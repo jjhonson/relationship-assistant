@@ -1,7 +1,7 @@
 import Link from "next/link";
 import { createManualRelationship } from "./actions";
 import { listRecentCaptures, listRelationships } from "@/lib/relationship-store";
-import { projectDirectoryPerson } from "@/lib/network-directory-projection";
+import { projectDirectoryEntry } from "@/lib/network-directory-projection";
 import { localCityLookup } from "@/lib/geonames-local";
 import RelationshipDirectory from "./RelationshipDirectory";
 import { captureLocalDay, localCaptureEvidence } from "@/lib/capture-calendar";
@@ -36,8 +36,10 @@ export default async function RelationshipsPage() {
     timeZone: process.env.RELATIONSHIP_USER_TIME_ZONE ?? "America/Denver",
     year: "numeric", month: "2-digit", day: "2-digit",
   }).format(new Date());
-  const people = relationships.map(relationship =>
-    projectDirectoryPerson(localCaptureEvidence(relationship, recentCaptures), today, localCityLookup));
+  const entries = relationships.map(relationship =>
+    projectDirectoryEntry(localCaptureEvidence(relationship, recentCaptures), today, localCityLookup));
+  const people=entries.map(entry=>entry.person);
+  const cityPoints=[...new Map(entries.flatMap(entry=>entry.cityPoint?[[entry.cityPoint.id,entry.cityPoint] as const]:[])).values()];
 
   return (
     <div className="mx-auto max-w-4xl space-y-5 pb-12">
@@ -45,7 +47,7 @@ export default async function RelationshipsPage() {
         <h1 className="text-2xl font-semibold tracking-tight text-stone-950 sm:text-3xl">Relationships</h1>
         <Link href="/" className="text-sm font-medium text-stone-700 underline-offset-4 hover:underline">Remember something</Link>
       </div>
-      <RelationshipDirectory people={people} />
+      <RelationshipDirectory people={people} cityPoints={cityPoints} />
       <details className="rounded-xl border border-stone-200 bg-white p-4">
         <summary className="cursor-pointer text-sm font-medium text-stone-600">Other tools</summary>
         <div className="mt-4 space-y-5">
