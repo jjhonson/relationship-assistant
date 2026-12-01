@@ -4,7 +4,7 @@ set -eu
 CS="${1:?Specify the existing private Codespace name}"
 REPO=jjhonson/relationship-assistant
 PORT=3002
-RUN="network-search-preview-$-$(date +%s)"
+RUN="network-search-preview-$$-$(date +%s)"
 FORWARD=""
 REMOTE_ATTEMPTED=0
 PREVIEW_READY=0
