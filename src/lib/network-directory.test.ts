@@ -2,7 +2,9 @@ import {describe,expect,it} from "vitest";
 import {createManualRelationshipRecord,type RelationshipRecord} from "./relationship-record";
 import {projectDirectoryPerson} from "./network-directory-projection";
 import {createGeoNamesLookup} from "./geonames-lookup";
-import {defaultDirectoryFilters as defaults,directoryFacets,filterNetworkDirectory} from "./network-directory";
+import {defaultDirectoryFilters as defaults,directoryFacets,filterNetworkDirectory,type DirectoryCriterion} from "./network-directory";
+import {addDirectoryCriterion,isDirectoryQuestionDraft,keywordCriterion} from "./directory-query-input";
+import {resolveDirectoryQuestion} from "./directory-network-query";
 
 const today="2026-11-30",day="2026-10-01";
 const lookup=createGeoNamesLookup({version:1,provider:"GeoNames",dataset:"cities500",license:"CC-BY-4.0",downloadedAt:"2026-11-29T00:00:00Z",records:[
@@ -96,6 +98,46 @@ describe("source-backed network directory",()=>{
     fact(p,"Work","Company","Example","2026-12-01");
     p.inferredRelationshipContexts=[{value:"Professional contact",sourceIds:p.durableFacts[0].sourceIds,lastSuggestedAt:day,verification:"Unverified"}];
     expect(projectDirectoryPerson(p,today,lookup).contexts).toEqual([]);
+  });
+  it("intersects submitted questions, keyword criteria, existing facets and sort without merging duplicate names",()=>{
+    const q=resolveDirectoryQuestion("Which CFOs do I know?",original,today);
+    if(q.state!=="applied")throw new Error(q.message);
+    expect(q.criterion.matches.map(m=>m.id)).toEqual(["a"]);
+    expect(q.note).toContain("1 person");
+    const company=resolveDirectoryQuestion("Who do I know at Example Labs?",original,today);
+    if(company.state!=="applied")throw new Error(company.message);
+    const criteria=addDirectoryCriterion([q.criterion],company.criterion);
+    expect(filterNetworkDirectory(people,{...defaults,context:"context:former colleague",location:"city:1"},criteria).map(p=>p.id)).toEqual(["a"]);
+    expect(filterNetworkDirectory(people,{...defaults,recency:"long"},criteria)).toEqual([]);
+    expect(filterNetworkDirectory(people,defaults,[...criteria,keywordCriterion("Rowan")])).toEqual([]);
+    expect(filterNetworkDirectory(people,defaults,[keywordCriterion("Avery")]).map(p=>p.id)).toEqual(["a","e"]);
+    expect(addDirectoryCriterion(criteria,q.criterion)).toHaveLength(2);
+    expect(filterNetworkDirectory(people,defaults,[])).toHaveLength(5);
+  });
+  it("keeps no-match distinct from unsupported questions and marks explicit history",()=>{
+    const missing=resolveDirectoryQuestion("Who do I know at Missing Company?",original,today);
+    expect(missing).toMatchObject({state:"applied",criterion:{matches:[]}});
+    if(missing.state==="applied")expect(filterNetworkDirectory(people,defaults,[missing.criterion])).toEqual([]);
+    expect(resolveDirectoryQuestion("Who do I know near Boston?",original,today)).toMatchObject({state:"unsupported"});
+    expect(resolveDirectoryQuestion("Which CROs do I know?",original,today)).toMatchObject({state:"unsupported"});
+    const former=person("past","Former executive",null);
+    fact(former,"Work","Former employer","Example Labs");
+    const historical=resolveDirectoryQuestion("Who do I know who used to work at Example Labs?",[former],today);
+    expect(historical).toMatchObject({state:"applied",criterion:{mode:"former",matches:[{id:"past",status:"Explicitly recorded former employer"}]}});
+    expect(JSON.stringify(historical)).not.toContain("Fictional evidence");
+    expect(resolveDirectoryQuestion("Who do I know at Example Labs?",[former],today)).toMatchObject({state:"applied",criterion:{matches:[]}});
+  });
+  it("does not truncate directory criteria to the Home answer-display limit",()=>{
+    const records=Array.from({length:55},(_,i)=>{const p=person("many-"+i,"Fictional "+i,null);fact(p,"Work","Company","Example Labs");return p;});
+    const result=resolveDirectoryQuestion("Who do I know at Example Labs?",records,today);
+    if(result.state!=="applied")throw new Error(result.message);
+    expect(result.criterion.matches).toHaveLength(55);
+  });
+  it("keeps question drafts separate from live keyword search",()=>{
+    for(const text of ["Who","Which CFOs do I know?","Who do I know near Boston?","Do I know a CEO?"])expect(isDirectoryQuestionDraft(text)).toBe(true);
+    for(const text of ["Avery","CFO","Example Labs","Denver, CO"])expect(isDirectoryQuestionDraft(text)).toBe(false);
+    const criteria:DirectoryCriterion[]=[keywordCriterion("Avery")];
+    expect(filterNetworkDirectory(people,defaults,criteria).map(p=>p.id)).toEqual(["a","e"]);
   });
   it("does not guess when reference is absent or residence has contradictory latest evidence",()=>{
     expect(projectDirectoryPerson(a,today,()=>({kind:"unavailable"})).homeStatus).toBe("review");

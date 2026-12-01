@@ -14,6 +14,16 @@ export type DirectoryPerson={
   lastContact:string;
   daysSinceContact:number|null;
 };
+/** Search criteria are transient UI state, not saved relationship facts.
+ * Recorded matches contain only identity and the compact evidence explanation
+ * required to avoid presenting historical observations as current employment. */
+export type DirectoryCriterion=
+  | {kind:"keyword";key:string;label:string;query:string}
+  | {kind:"recorded";key:string;label:string;mode:"latest"|"former"|"ever";
+      matches:{id:string;value:string;status:string;observedAt:string}[]};
+export type DirectoryQuestionResult=
+  | {state:"applied";criterion:Extract<DirectoryCriterion,{kind:"recorded"}>;note?:string}
+  | {state:"unsupported";message:string};
 export type DirectorySort="last-name"|"first-name"|"recent"|"oldest";
 export type DirectoryFilters={
   query:string;title:string;location:string;context:string;recency:string;sort:DirectorySort;
@@ -88,9 +98,12 @@ function searchable(person:DirectoryPerson){
     person.home?.label??"",person.home?.city??"",person.home?.region??"",person.home?.country??"",
     ...person.contexts.map(c=>c.value)].join(" "));
 }
-export function filterNetworkDirectory(people:readonly DirectoryPerson[],filters:DirectoryFilters):DirectoryPerson[]{
-  const tokens=fold(filters.query).split(/\s+/).filter(Boolean);
+export function filterNetworkDirectory(people:readonly DirectoryPerson[],filters:DirectoryFilters,criteria:readonly DirectoryCriterion[]=[]):DirectoryPerson[]{
+  const keywordTexts=criteria.flatMap(c=>c.kind==="keyword"?[c.query]:[]);
+  const tokens=fold([filters.query,...keywordTexts].join(" ")).split(/\s+/).filter(Boolean);
+  const matchSets=criteria.flatMap(c=>c.kind==="recorded"?[new Set(c.matches.map(m=>m.id))]:[]);
   return people.filter(person=>{
+    if(matchSets.some(ids=>!ids.has(person.id)))return false;
     if(tokens.length&&!tokens.every(token=>searchable(person).includes(token)))return false;
     if(filters.title==="review"&&!person.titleNeedsReview)return false;
     if(filters.title==="unknown"&&(person.title||person.titleNeedsReview))return false;
