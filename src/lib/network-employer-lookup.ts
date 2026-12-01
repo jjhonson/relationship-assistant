@@ -63,13 +63,19 @@ function matchPerson(person:RelationshipRecord,query:EmployerQuery,today:string)
   }
   return hits.sort((a,b)=>a.rank-b.rank||b.evidence.observedAt.localeCompare(a.evidence.observedAt))[0]??null;
 }
+/** Shared source-backed matcher; presentation limits belong to the caller. */
+export function findNetworkEmployerMatches(query:EmployerQuery,people:readonly RelationshipRecord[],today:string):Hit[]{
+  const hits=people.flatMap(p=>{const hit=matchPerson(p,query,today);return hit?[hit]:[];})
+    .sort((a,b)=>a.rank-b.rank||a.evidence.label.localeCompare(b.evidence.label)||a.evidence.id.localeCompare(b.evidence.id));
+  return hits;
+}
+
 export function answerNetworkEmployerQuestion(text:string,people:readonly RelationshipRecord[],today:string):PersonEntryAnswer|null{
   const query=parseNetworkEmployerQuery(text);
   if(!query)return null;
   const base={state:"answer" as const,offline:false,retainInput:false};
   if("message" in query)return {...base,message:query.message,evidence:[]};
-  const hits=people.flatMap(p=>{const hit=matchPerson(p,query,today);return hit?[hit]:[];})
-    .sort((a,b)=>a.rank-b.rank||a.evidence.label.localeCompare(b.evidence.label)||a.evidence.id.localeCompare(b.evidence.id));
+  const hits=findNetworkEmployerMatches(query,people,today);
   const parts:string[]=[];
   for(const [rank,label] of [[0,"with that company as the latest recorded or confirmed employer"],[1,"explicitly recorded as having worked there before"],[2,"with older or conflicting employer evidence"]] as const){
     const n=hits.filter(h=>h.rank===rank).length;

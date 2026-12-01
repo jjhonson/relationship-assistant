@@ -77,7 +77,7 @@ function matchPerson(person:RelationshipRecord,query:RoleQuery,today:string):Hit
         confirmed?"User-confirmed title"+(field.newerContradiction?"; newer evidence differs":""):
           primary?"Latest recorded title; not verified current":
           field.primary?"Other or earlier recorded title; not verified current":"Conflicting title evidence; needs confirmation",
-        primary?0:2,sources);
+        primary&&!field.newerContradiction?0:2,sources);
     }
   }
   for(const fact of person.durableFacts){
@@ -95,13 +95,19 @@ function matchPerson(person:RelationshipRecord,query:RoleQuery,today:string):Hit
   return hits.sort((a,b)=>a.rank-b.rank||b.evidence.observedAt.localeCompare(a.evidence.observedAt))[0]??null;
 }
 
+/** Shared source-backed matcher; presentation limits belong to the caller. */
+export function findNetworkRoleMatches(query:RoleQuery,people:readonly RelationshipRecord[],today:string):Hit[]{
+  const matches=people.flatMap(person=>{const hit=matchPerson(person,query,today);return hit?[hit]:[];})
+    .sort((a,b)=>a.rank-b.rank||a.personLabel.localeCompare(b.personLabel));
+  return matches;
+}
+
 export function answerNetworkRoleQuestion(text:string,people:readonly RelationshipRecord[],today:string):PersonEntryAnswer|null{
   const query=parseNetworkRoleQuery(text);
   if(!query)return null;
   const base={state:"answer" as const,offline:false,retainInput:false};
   if("message" in query)return {...base,message:query.message,evidence:[]};
-  const matches=people.flatMap(person=>{const hit=matchPerson(person,query,today);return hit?[hit]:[];})
-    .sort((a,b)=>a.rank-b.rank||a.personLabel.localeCompare(b.personLabel));
+  const matches=findNetworkRoleMatches(query,people,today);
   const latest=matches.filter(hit=>hit.rank===0).length;
   const former=matches.filter(hit=>hit.rank===1).length;
   const uncertain=matches.filter(hit=>hit.rank===2).length;

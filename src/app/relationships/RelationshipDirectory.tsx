@@ -1,31 +1,80 @@
 "use client";
 
 import Link from "next/link";
-import { useState } from "react";
+import { useRef,useState,type FormEvent } from "react";
+import { searchDirectoryQuestion } from "./directory-search-actions";
+import { addDirectoryCriterion,isDirectoryQuestionDraft,keywordCriterion } from "@/lib/directory-query-input";
 import InterfaceIcon from "@/app/InterfaceIcon";
-import { defaultDirectoryFilters,directoryFacets,filterNetworkDirectory,type DirectoryFilters,type DirectoryPerson,type DirectorySort } from "@/lib/network-directory";
+import { defaultDirectoryFilters,directoryFacets,filterNetworkDirectory,type DirectoryCriterion,type DirectoryFilters,type DirectoryPerson,type DirectorySort } from "@/lib/network-directory";
 
 const selectClass="mt-1 w-full rounded-lg border border-stone-300 bg-white px-3 py-2 text-sm text-stone-800 focus-visible:outline-2 focus-visible:outline-stone-500";
 
 export default function RelationshipDirectory({ people }: { people: DirectoryPerson[] }) {
   const [filters,setFilters]=useState<DirectoryFilters>(defaultDirectoryFilters);
   const [expanded,setExpanded]=useState(false);
+  const [criteria,setCriteria]=useState<DirectoryCriterion[]>([]);
+  const [searching,setSearching]=useState(false);
+  const inFlight=useRef(false);
+  const [notice,setNotice]=useState("");
   function set<K extends keyof DirectoryFilters>(key:K,value:DirectoryFilters[K]){
     setFilters(previous=>({...previous,[key]:value}));
   }
-  const rows=filterNetworkDirectory(people,filters);
+  const questionDraft=isDirectoryQuestionDraft(filters.query);
+  const rows=filterNetworkDirectory(people,{...filters,query:questionDraft?"":filters.query},criteria);
   const facets=directoryFacets(people);
-  const active=[filters.title,filters.location,filters.context,filters.recency].filter(Boolean).length;
+  const selections=[
+    {key:"title" as const,value:filters.title,label:facets.titles.find(o=>o.value===filters.title)?.label??(filters.title==="review"?"Title needs review":"Title not recorded")},
+    {key:"location" as const,value:filters.location,label:[...facets.cities,...facets.regions,...facets.countries].find(o=>o.value===filters.location)?.label??(filters.location==="review"?"Home city needs review":"Home not recorded")},
+    {key:"context" as const,value:filters.context,label:facets.contexts.find(o=>o.value===filters.context)?.label??"Context not recorded"},
+    {key:"recency" as const,value:filters.recency,label:filters.recency==="recent"?"Within 30 days":filters.recency==="older"?"31–90 days ago":filters.recency==="long"?"More than 90 days ago":"Contact date not recorded"},
+  ].filter(item=>item.value);
+  const active=selections.length+criteria.length;
   const changed=!!filters.query.trim()||active>0||filters.sort!==defaultDirectoryFilters.sort;
+  function removeCriterion(key:string){
+    setCriteria(previous=>previous.filter(item=>item.key!==key));
+    setNotice("");
+  }
+  async function applySearch(event:FormEvent<HTMLFormElement>){
+    event.preventDefault();
+    const text=filters.query.trim();
+    if(!text||inFlight.current)return;
+    setNotice("");
+    if(!isDirectoryQuestionDraft(text)){
+      setCriteria(previous=>addDirectoryCriterion(previous,keywordCriterion(text)));
+      set("query","");
+      return;
+    }
+    inFlight.current=true;
+    setSearching(true);
+    try{
+      const result=await searchDirectoryQuestion(text);
+      if(result.state==="unsupported"){setNotice(result.message);return;}
+      setCriteria(previous=>addDirectoryCriterion(previous,result.criterion));
+      set("query","");
+      setNotice(result.note??"");
+    }catch{
+      setNotice("Search could not be completed. Your existing criteria are unchanged.");
+    }finally{
+      inFlight.current=false;
+      setSearching(false);
+    }
+  }
   return (
     <section aria-label="Saved relationships" className="space-y-3">
-      <div className="flex items-center gap-3 rounded-xl border border-stone-300 bg-white px-4 py-3 focus-within:ring-2 focus-within:ring-stone-200">
+      <form onSubmit={applySearch} className="flex items-center gap-3 rounded-xl border border-stone-300 bg-white px-4 py-3 focus-within:ring-2 focus-within:ring-stone-200">
         <InterfaceIcon name="search" className="size-5 shrink-0 text-stone-500" />
-        <label htmlFor="relationship-search" className="sr-only">Search relationships by name, company, title or home location</label>
-        <input id="relationship-search" type="search" value={filters.query} onChange={event=>set("query",event.target.value)}
-          placeholder="Search names, companies, titles or cities" autoComplete="off"
+        <label htmlFor="relationship-search" className="sr-only">Search or ask about your network</label>
+        <input id="relationship-search" type="search" value={filters.query} disabled={searching}
+          onChange={event=>{set("query",event.target.value);setNotice("");}}
+          placeholder="Search or ask about your network" autoComplete="off"
           className="min-w-0 flex-1 bg-transparent text-sm text-stone-900 outline-none placeholder:text-stone-500" />
-      </div>
+        <button type="submit" aria-label="Add search criterion" aria-busy={searching} disabled={searching||!filters.query.trim()}
+          className="rounded-lg bg-stone-900 px-3 py-2 text-sm font-medium text-white hover:bg-stone-700 disabled:opacity-40">
+          {searching?"Searching…":<span aria-hidden="true" className="text-lg leading-none">↑</span>}
+        </button>
+      </form>
+      {questionDraft&&!searching&&<p className="px-1 text-xs text-stone-500">Press Enter to add this question as a filter.</p>}
+      {notice&&<p role="status" className="px-1 text-xs text-stone-600">{notice}</p>}
       <div className="flex flex-wrap items-center gap-2">
         <button type="button" aria-expanded={expanded} aria-controls="network-filters" onClick={()=>setExpanded(!expanded)}
           className="rounded-lg border border-stone-300 bg-white px-3 py-2 text-sm font-medium text-stone-700 hover:bg-stone-50">
@@ -41,9 +90,19 @@ export default function RelationshipDirectory({ people }: { people: DirectoryPer
             <option value="oldest">Longest since contact</option>
           </select>
         </label>
-        {changed&&<button type="button" onClick={()=>setFilters(defaultDirectoryFilters)}
+        {changed&&<button type="button" disabled={searching} onClick={()=>{setFilters(defaultDirectoryFilters);setCriteria([]);setNotice("");}}
           className="ml-auto text-sm text-stone-600 underline-offset-4 hover:underline">Clear all</button>}
       </div>
+      {active>0&&<div aria-label="Active search criteria" className="flex flex-wrap gap-2">
+        {criteria.map(item=><button type="button" key={item.key} onClick={()=>removeCriterion(item.key)}
+          aria-label={"Remove "+item.label} className="rounded-full border border-stone-300 bg-stone-50 px-3 py-1 text-xs text-stone-700 hover:bg-stone-100">
+          {item.label} <span aria-hidden="true">×</span>
+        </button>)}
+        {selections.map(item=><button type="button" key={item.key} onClick={()=>{set(item.key,"");setNotice("");}}
+          aria-label={"Remove "+item.label} className="rounded-full border border-stone-300 bg-stone-50 px-3 py-1 text-xs text-stone-700 hover:bg-stone-100">
+          {item.label} <span aria-hidden="true">×</span>
+        </button>)}
+      </div>}
       <div id="network-filters" hidden={!expanded} className="rounded-xl border border-stone-200 bg-white p-3">
         <div className="grid gap-3 sm:grid-cols-2">
           <label className="text-sm font-medium text-stone-700">Recorded job title
@@ -79,6 +138,7 @@ export default function RelationshipDirectory({ people }: { people: DirectoryPer
         </div>
         <p className="mt-3 text-xs text-stone-500">Filters use saved evidence, not verified current employment or residence. Suggested context is marked.</p>
       </div>
+      {criteria.some(item=>item.kind==="recorded")&&<p className="px-1 text-xs text-stone-500">All criteria must match the same saved person. Latest recorded facts are not independently verified as current; historical criteria do not establish that a role and employer coincided.</p>}
       <p role="status" className="text-xs text-stone-500">
         {rows.length!==people.length||changed?rows.length+" of "+people.length:people.length} {people.length===1?"person":"people"}
       </p>
@@ -89,6 +149,8 @@ export default function RelationshipDirectory({ people }: { people: DirectoryPer
             const detail=[person.title,person.company].filter(Boolean).join(" · ");
             const context=person.contexts.slice(0,2).map(c=>c.value+(c.suggested?" (suggested)":"")).join(" · ");
             const secondary=[person.home?person.home.label:person.homeStatus==="review"?"Home city needs review":"",context].filter(Boolean).join(" · ");
+            const historical=criteria.flatMap(item=>item.kind==="recorded"&&item.mode!=="latest"?
+              item.matches.filter(match=>match.id===person.id).map(match=>({key:item.key,text:match.value+" · "+match.status+" · "+match.observedAt})):[]);
             const review=[person.titleNeedsReview?"Title needs review":"",person.companyNeedsReview?"Company needs review":""].filter(Boolean).join(" · ");
             return (
               <li key={person.id}>
@@ -100,6 +162,7 @@ export default function RelationshipDirectory({ people }: { people: DirectoryPer
                     {detail&&<p className="break-words text-xs text-stone-600">{detail}</p>}
                     {secondary&&<p className="mt-0.5 break-words text-xs text-stone-500">{secondary}</p>}
                     {review&&<p className="mt-0.5 text-xs text-stone-600">{review}</p>}
+                    {historical.map(match=><p key={match.key} className="mt-0.5 text-xs text-stone-600">{match.text}</p>)}
                     <p className="mt-0.5 text-xs text-stone-500 sm:hidden">{person.lastContact}</p>
                   </div>
                   <span className="hidden shrink-0 text-xs text-stone-500 sm:inline">{person.lastContact}</span>
