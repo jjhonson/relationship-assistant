@@ -30,7 +30,7 @@ cleanup() {
       gh codespace ssh -c "$CS" -- bash -s -- "$RUN" <<'STOP_REMOTE' || echo "Preview cleanup could not be verified. Personal server was not stopped." >&2
 set -eu
 dir=/workspaces/relationship-agent-directory-preview-92
-if [ -d "$dir" ] && [ "$(git -C "$dir" rev-parse HEAD)" = 26c09cfa186569a89f0ac5c4cde8916bf03e6c58 ]; then
+if [ -d "$dir" ] && [ "$(git -C "$dir" rev-parse HEAD)" = 2db5836d06e254eed0bcdf10e8975cbed3679414 ]; then
   RA_PID_FILE=/tmp/relationship-agent-directory-preview-92.pid \
     RA_LOG_FILE=/tmp/relationship-agent-directory-preview-92.log \
     bash "$dir/scripts/remote-dev.sh" stop-start "$dir" 3002 0 "$1"
@@ -72,7 +72,7 @@ set -eu
 run="$1"
 repo=/workspaces/relationship-assistant
 dir=/workspaces/relationship-agent-directory-preview-92
-head=26c09cfa186569a89f0ac5c4cde8916bf03e6c58
+head=2db5836d06e254eed0bcdf10e8975cbed3679414
 cd "$repo"
 GIT_TERMINAL_PROMPT=0 git fetch --quiet --no-tags origin refs/heads/feature/network-conversational-search </dev/null
 git cat-file -e "$head^{commit}"
@@ -91,7 +91,7 @@ fi
 cd "$dir"
 prior="$(git rev-parse HEAD)"
 case "$prior" in
-  "$head"|8873871451bc9d8d3be184302dbfa844a376e83c|c9069f5121f299cae680ec664c2c6bb51dbe520e) ;;
+  "$head"|26c09cfa186569a89f0ac5c4cde8916bf03e6c58|8873871451bc9d8d3be184302dbfa844a376e83c|c9069f5121f299cae680ec664c2c6bb51dbe520e) ;;
   *) echo "Unexpected network preview version; nothing was overwritten." >&2; exit 1 ;;
 esac
 if git symbolic-ref -q HEAD >/dev/null; then
