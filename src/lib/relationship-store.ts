@@ -20,7 +20,11 @@ import { correctActionableMemory, mergeInteractionIntoRelationship, type Interac
 import { createPersonalMoment, type PersonalMoment, type PersonalMomentInput } from "./personal-moment";
 import { randomUUID } from "node:crypto";
 import { buildConnectionCandidates, dismissConnectionCandidate } from "./connection-subjects";
+import { applyCadencePreference, dismissCadenceCycle, relationshipToday } from "./relationship-cadence";
 import { looksLikePastedConversation } from "./conversational-capture";
+import { applyPersonImportMemory, assessPersonImportMemory, type PersonImportMemoryInput } from "./gmail/person-import-memory";
+import { planGmailMemoryRemoval } from "./gmail/person-import-removal";
+import { applyContactAssertion, hasContactAssertionRequest, priorContactAssertionReceipt } from "./contact-assertions";
 import {
   addConnectionEvent, makeConnectionJourney, type ConnectionJourney,
   type ConfirmedConnectionEvent,
@@ -193,7 +197,8 @@ export async function saveNewCapture(
       }
       if (store.moments.some((item) => item.requestId === id) ||
           store.relationships.some((person) =>
-            person.sources.some((source) => source.id === "pasted:" + id))) {
+            person.sources.some((source) => source.id === "pasted:" + id)) ||
+          hasContactAssertionRequest(store.relationships,id)) {
         throw new Error("This save request was already used for different material.");
       }
     }
@@ -343,7 +348,8 @@ export async function savePersonalMoment(input: PersonalMomentInput) {
       }
       if (store.captures.some((capture) => capture.requestId === input.requestId) ||
           store.relationships.some((person) =>
-            person.sources.some((source) => source.id === "pasted:" + input.requestId))) {
+            person.sources.some((source) => source.id === "pasted:" + input.requestId)) ||
+          hasContactAssertionRequest(store.relationships,input.requestId)) {
         throw new Error("This save request was already used for different material.");
       }
     }
@@ -515,7 +521,8 @@ export async function saveInferredConversation(
   return mutateStore((store) => {
     if (requestId &&
         (store.captures.some((capture) => capture.requestId === requestId) ||
-         store.moments.some((moment) => moment.requestId === requestId))) {
+         store.moments.some((moment) => moment.requestId === requestId) ||
+         hasContactAssertionRequest(store.relationships,requestId))) {
       throw new Error("This save request was already used for different material.");
     }
     if (requestId && store.relationships.some((person) =>
@@ -530,7 +537,7 @@ export async function saveInferredConversation(
         throw new Error("A person with that name already exists. Select the existing relationship or distinguish the name.");
       }
       store.relationships.push(mergeInteractionIntoRelationship(initialRecord, extraction, source));
-      return { relationshipId, duplicate: false as const };
+      return { relationshipId, duplicate: false as const, sourceId: source.id };
     }
     const existing = store.relationships[index].sources.find((item) => item.id === source.id);
     if (existing) {
@@ -538,13 +545,84 @@ export async function saveInferredConversation(
           existing.submissionDigest !== source.submissionDigest) {
         throw new Error("This save request was already used for different text.");
       }
-      return { relationshipId, duplicate: true as const };
+      return { relationshipId, duplicate: true as const, sourceId: existing.id };
     }
     if (initialRecord) throw new Error("This new-person save request conflicts with an existing relationship.");
+    // A fresh browser request may still be an identical report. Only
+    // deduplicate exact same-person/date/source/digest matches.
+    const repeated=source.submissionDigest?store.relationships[index].sources.find(item=>
+      item.id.startsWith("pasted:")&&item.source==="manual"&&
+      item.observedAt===source.observedAt&&item.label===source.label&&
+      item.submissionDigest===source.submissionDigest):undefined;
+    if(repeated)return {relationshipId,duplicate:true as const,sourceId:repeated.id};
     store.relationships[index] = mergeInteractionIntoRelationship(
       store.relationships[index], extraction, source,
     );
-    return { relationshipId, duplicate: false as const };
+    return { relationshipId, duplicate: false as const, sourceId:source.id };
+  });
+}
+
+/** Internal read-only check before paying for model extraction. Recheck the
+ * latest dataset atomically when saving; this is not an authorization grant. */
+export async function inspectPersonGmailMemory(input: Pick<PersonImportMemoryInput, "scope" | "candidate" | "expectedPersonLabel">) {
+  const store = await readStore();
+  const assessment = assessPersonImportMemory(store.relationships, store.captures, store.connectionJourneys, input);
+  return assessment.kind === "ready"
+    ? { kind: "ready" as const, personLabel: assessment.record.personLabel }
+    : assessment;
+}
+
+/** Read the latest dataset once for a bounded batch preflight. */
+export async function inspectPersonGmailBatch(scope: PersonImportMemoryInput["scope"], candidates: PersonImportMemoryInput["candidate"][], expectedPersonLabel?: string) {
+  if (candidates.length > 20) throw new Error("Too many Gmail messages.");
+  const store = await readStore();
+  return candidates.map((candidate) => {
+    const assessment = assessPersonImportMemory(store.relationships, store.captures, store.connectionJourneys, { scope, candidate, expectedPersonLabel });
+    return assessment.kind === "ready"
+      ? { candidate, kind: "ready" as const, personLabel: assessment.record.personLabel }
+      : { candidate, ...assessment };
+  });
+}
+
+/**
+ * Internal, atomic persistence step for a previously authorized and analyzed
+ * exact Gmail message. Not a server action. No provider or model calls here;
+ * the future caller must enforce personal-profile and scoped consent first.
+ */
+export async function savePersonGmailMemory(input: PersonImportMemoryInput) {
+  return mutateStore((store) => {
+    const result = applyPersonImportMemory(store.relationships, store.captures,
+      store.connectionJourneys, input);
+    if (result.kind === "saved") {
+      const index = store.relationships.findIndex((item) => item.id === result.record.id);
+      store.relationships[index] = result.record;
+      return { kind: "saved" as const, relationshipId: result.record.id,
+        deferredFactCount: result.deferredFactCount };
+    }
+    return result;
+  });
+}
+
+/** Atomic, explicitly confirmed source removal; no Gmail or model request. */
+export async function removePersonGmailSources(relationshipId: string, sourceIds: string[], reviewVersion: string) {
+  return mutateStore((store) => {
+    const index = store.relationships.findIndex((person) => person.id === relationshipId);
+    if (index < 0) throw new Error("Relationship unavailable.");
+    const result = planGmailMemoryRemoval(store.relationships[index], store.captures, store.connectionJourneys, sourceIds, reviewVersion);
+    // The importer never shares a source across people. Refuse a malformed or
+    // later cross-person reference rather than silently leave or delete it.
+    const selected = new Set(sourceIds);
+    const crossPersonReference = store.relationships.some((person, i) => {
+      if (i === index) return false;
+      return person.sources.some((source) => selected.has(source.id)) ||
+        person.durableFacts.some((fact) => fact.sourceIds.some((id) => selected.has(id)));
+    });
+    if (crossPersonReference) {
+      throw new Error("A selected source has another relationship reference.");
+    }
+    store.relationships[index] = result.record;
+    store.connectionJourneys = result.journeys;
+    return { removedMessages: result.removedMessages, removedFacts: result.removedFacts, preservedFacts: result.preservedFacts };
   });
 }
 
@@ -578,17 +656,52 @@ export async function correctSavedActionableMemory(
   });
 }
 
+/** A cadence preference is separate from identity and memory; mutate atomically. */
+export async function saveRelationshipCadence(relationshipId: string, days: number | undefined) {
+  return mutateStore((store) => {
+    const index = store.relationships.findIndex((record) => record.id === relationshipId);
+    if (index < 0) throw new Error("Relationship not found.");
+    const updated = applyCadencePreference(store.relationships[index], days);
+    store.relationships[index] = updated;
+    return updated;
+  });
+}
+
 /** Declining a suggestion is not the same as denying its underlying memory. */
 export async function dismissSavedConnectionSuggestion(relationshipId: string, basisId: string, userLabel: string) {
   return mutateStore((store) => {
     const index = store.relationships.findIndex((record) => record.id === relationshipId);
     if (index < 0) throw new Error("Relationship not found.");
     const person = store.relationships[index];
+    if (basisId.startsWith("cadence:")) {
+      const updated = dismissCadenceCycle(person, basisId, relationshipToday());
+      store.relationships[index] = updated;
+      return updated;
+    }
     const candidate = buildConnectionCandidates(person, userLabel)
       .find((item) => item.id === basisId);
     if (!candidate) throw new Error("The suggestion is no longer available.");
     const updated = dismissConnectionCandidate(person, candidate);
     store.relationships[index] = updated;
     return updated;
+  });
+}
+
+
+/** Explicit selected-person contact assertion; atomic and independent of inferred memory. */
+export async function saveContactAssertion(relationshipId:string,text:string,requestId:string,expectedPersonLabel:string) {
+  validateSubmissionId(requestId);
+  return mutateStore(store=>{
+    const index=store.relationships.findIndex(person=>person.id===relationshipId);
+    if(index<0||store.relationships[index].personLabel!==expectedPersonLabel)throw new Error("Relationship changed.");
+    if(store.captures.some(capture=>capture.requestId===requestId)||
+       store.moments.some(moment=>moment.requestId===requestId)||
+       store.relationships.some(person=>person.sources.some(source=>source.id==="pasted:"+requestId)))
+      throw new Error("This save request belongs to different material.");
+    const prior=priorContactAssertionReceipt(store.relationships,{text,submissionId:requestId,contextRelationshipId:relationshipId});
+    if(prior.kind==="conflict")throw new Error("This save request belongs to different material.");
+    const result=applyContactAssertion(store.relationships[index],text,requestId);
+    store.relationships[index]=result.record;
+    return {relationshipId,duplicate:result.duplicate};
   });
 }

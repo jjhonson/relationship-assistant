@@ -3,13 +3,22 @@
 import { requirePrivateAlphaRuntime } from "@/lib/private-alpha-runtime";
 
 import { revalidatePath } from "next/cache";
-import { interpretConversationalCapture, looksLikePastedConversation, type CaptureKind, type CaptureSource } from "@/lib/conversational-capture";
-import { suggestHomePerson } from "@/lib/home-identity";
+import { interpretConversationalCapture, introducedEmail, looksLikePastedConversation, type CaptureKind, type CaptureSource } from "@/lib/conversational-capture";
+import { suggestHomePerson, transcriptParticipantHint } from "@/lib/home-identity";
+import { priorPastedReceipt, pastedCaptureDestination } from "@/lib/pasted-submission";
+import { parseContactAssertions, priorContactAssertionReceipt, contactAssertionDestination } from "@/lib/contact-assertions";
+import { mayProposeContactEdit } from "@/lib/contact-edit-review";
+import { parseMeetingExport, hasMultipleMeetingTranscriptSections } from "@/lib/meeting-export";
+import { answerNetworkQuestion } from "@/lib/network-lookup";
+import { CapturePipelineError, captureFailureMessage, captureModelFailure, type CaptureFailureStage } from "@/lib/capture-failure";
 import { planHomeCapture, type HomeCaptureChoices } from "@/lib/home-direct-capture";
-import { getRelationship, listRelationships, savePersonalMoment } from "@/lib/relationship-store";
+import { getCapture, getRelationship, listRelationships, listCapturesForRelationship, savePersonalMoment, saveContactAssertion } from "@/lib/relationship-store";
+import { localCaptureEvidence } from "@/lib/capture-calendar";
+import { savedCaptureDestination } from "@/lib/capture-return";
 import { saveReviewedPersonCapture } from "@/app/relationships/conversational-actions";
 import { learnFromNewPastedConversation } from "@/app/relationships/actions";
 import { saveQuickCaptureWithoutRedirect, saveUniversalCaptureWithoutRedirect } from "@/app/relationships/capture-actions";
+import { interpretRelationshipEntry, scopedInputGuard } from "@/lib/relationship-entry";
 
 function localToday() {
   return new Intl.DateTimeFormat("en-CA", {
@@ -46,6 +55,7 @@ export type ReviewedHomeInput = {
   relationshipId: string;
   newPersonLabel?: string;
   submissionId?: string;
+  fromRelationshipRecord?: boolean;
 };
 
 /** A confirmed input uses one existing retention path, never an automatic relationship merge. */
@@ -85,7 +95,7 @@ export async function saveHomeInput(input: ReviewedHomeInput) {
     if (input.submissionId) form.set("submissionId", input.submissionId);
     const saved = await learnFromNewPastedConversation(input.newPersonLabel, form);
     revalidatePath("/");
-    return { saved: true as const, destination: "/relationships/" + encodeURIComponent(saved.relationshipId) + "?updated=1" };
+    return { saved: true as const, destination:pastedCaptureDestination(saved.relationshipId,saved.sourceId) };
   }
   if (input.kind === "note" && !input.relationshipId) {
     // Only user-authored notes use the older global person-discovery path.
@@ -106,6 +116,7 @@ export async function saveHomeInput(input: ReviewedHomeInput) {
     source: input.source,
     interactionDate: input.interactionDate,
     submissionId: input.submissionId,
+    ...(input.fromRelationshipRecord === true ? { returnToRelationship: true } : {}),
   });
   revalidatePath("/");
   return result;
@@ -117,6 +128,9 @@ export async function saveHomePhotoInput(formData: FormData, contextRelationship
   if (contextRelationshipId && !(await getRelationship(contextRelationshipId))) {
     throw new Error("The selected relationship is no longer available.");
   }
+  if (contextRelationshipId && typeof formData.get("note") === "string" && scopedInputGuard(String(formData.get("note"))) !== "none") {
+    throw new Error("Questions or corrections with photo attachments are not supported. Nothing was saved.");
+  }
   const file = formData.get("photo");
   if (!(file instanceof File) || file.size === 0) {
     throw new Error("Choose a photo to save.");
@@ -126,7 +140,7 @@ export async function saveHomePhotoInput(formData: FormData, contextRelationship
     throw new Error(result.error ?? "Photo save could not be confirmed.");
   }
   revalidatePath("/");
-  return { destination: "/captures/" + encodeURIComponent(result.captureId) };
+  return { destination: await savedCaptureDestination(result.captureId, contextRelationshipId, getCapture) };
 }
 
 /**
@@ -148,8 +162,23 @@ export async function submitHomeText(input: {
       !/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(input.submissionId)) {
     throw new Error("Invalid private save request.");
   }
+  let stage: CaptureFailureStage = "read";
+  try {
   const today = localToday();
   const known = await listRelationships();
+  const corrected=priorContactAssertionReceipt(known,input);
+  if(corrected.kind==="saved")return {state:"saved" as const,destination:contactAssertionDestination(corrected.relationshipId,input.submissionId)};
+  if(corrected.kind==="conflict")return {state:"failed" as const,stage:"validate" as const,message:"This save attempt belongs to different saved material."};
+  const receipt=priorPastedReceipt(known,input);
+  if(receipt.kind==="saved")return {state:"saved" as const,destination:pastedCaptureDestination(receipt.relationshipId,receipt.sourceId)};
+  if(receipt.kind==="conflict")return {state:"failed" as const,stage:"validate" as const,
+    message:"This save attempt is already associated with different saved material. Check the relationship before starting a new entry."};
+  if(!input.contextRelationshipId&&!input.importedTextFile&&!looksLikePastedConversation(input.text)){
+    const networkAnswer=answerNetworkQuestion(input.text,known,today);
+    if(networkAnswer)return networkAnswer;
+  }
+  stage="validate";
+  if(hasMultipleMeetingTranscriptSections(input.text))return {state:"answer" as const,message:"I found more than one transcript section. Please confirm which meeting you want to save. Nothing was saved; your input is still here.",evidence:[],offline:false,retainInput:true};
   const pageContext = input.contextRelationshipId
     ? known.find((person) => person.id === input.contextRelationshipId) : undefined;
   if (input.contextRelationshipId && !pageContext) {
@@ -163,25 +192,105 @@ export async function submitHomeText(input: {
   }
   // The page context (or an explicit corrected selection) may help interpret
   // pronouns. Send one label only, never the full private contact list.
-  const interpretation = await interpretConversationalCapture({
-    text: input.text, personLabel: chosenPerson?.personLabel ??
-      (chosenId === "__new__" ? "No existing person selected" :
-        pageContext?.personLabel ?? "No existing person selected"),
-    currentDate: today,
-  }, {
-    apiKey: process.env.OPENAI_API_KEY ?? "",
-    model: process.env.OPENAI_RELATIONSHIP_MODEL,
-  });
+  const options = { apiKey: process.env.OPENAI_API_KEY ?? "", model: process.env.OPENAI_RELATIONSHIP_MODEL };
+  // Person-page input must pass the intent gate before capture planning,
+  // including retries after a previous capture clarification.
+  let interpretation;
+  const introduced=introducedEmail(input.text);
+  const people=known.map(person=>({id:person.id,label:person.personLabel}));
+  const speaker=looksLikePastedConversation(input.text)&&!introduced?transcriptParticipantHint(input.text,people):null;
+  const reviewedSource=input.choices?.reviewedConversationSource;
+  const reviewedConversation=input.choices?.kind==="conversation"&&
+    !!reviewedSource&&["meeting","email","messages","notes","unspecified"].includes(reviewedSource)&&
+    looksLikePastedConversation(input.text)&&scopedInputGuard(input.text)==="none";
+  stage="interpret";
+  if (pageContext) {
+    const sender=introduced?.counterparty.toLowerCase().trim();
+    const exact=sender?known.filter(person=>person.personLabel.trim().toLowerCase()===sender):[];
+    const matches=sender?(exact.length?exact:sender.includes(" ")?[]:known.filter(person=>person.personLabel.trim().toLowerCase().split(/\s+/)[0]===sender)):[];
+    // A fully validated direct batch is not dialogue simply because
+    // several lines contain colon labels. A meeting/email/file never grants
+    // field-confirmation authority, and named subjects must match the record.
+    const correction=!input.importedTextFile&&!introduced&&!parseMeetingExport(input.text)&&
+      !reviewedConversation&&!input.choices?.kind
+      ?parseContactAssertions(input.text,pageContext.personLabel):{kind:"none" as const};
+    const target = correction.kind==="assertions"
+      ? {id:pageContext.id,ambiguous:false}
+      : introduced
+      ? {id:matches.length===1?matches[0].id:null,ambiguous:matches.length!==1}
+      : speaker ?? suggestHomePerson(input.text, people);
+    if (target.ambiguous || (correction.kind!=="assertions"&&speaker?.newPersonLabel) || (target.id && target.id !== pageContext.id) ||
+        (chosenId && chosenId !== pageContext.id)) {
+      const apparent=target.id&&target.id!==pageContext.id
+        ? known.find(person=>person.id===target.id)?.personLabel
+        : speaker?.newPersonLabel??(chosenId&&chosenId!==pageContext.id?chosenPerson?.personLabel:undefined);
+      const message=apparent
+        ? "This record is for "+pageContext.personLabel+", but the pasted material appears to concern "+apparent+". Nothing was saved."
+        : "You're on "+pageContext.personLabel+"'s relationship. I couldn't confidently resolve the "+(introduced?"email correspondent":"people in the pasted material")+". Nothing was saved; your draft is still here.";
+      return { state:"answer" as const, message, evidence:[], offline:false, retainInput:true };
+    }
+    // Exact direct statements remain a zero-model fast path. Otherwise use
+    // the existing semantic interpretation call for a proposed update, with
+    // no write until the user explicitly accepts the actual field values.
+    const guard=scopedInputGuard(input.text);
+    const allowContactReview=!input.importedTextFile&&!introduced&&!parseMeetingExport(input.text)&&
+      !reviewedConversation&&!input.choices?.kind&&!!options.apiKey&&
+      guard!=="question"&&guard!=="uncertain"&&!looksLikePastedConversation(input.text)&&
+      mayProposeContactEdit(input.text);
+    if(correction.kind==="invalid"&&!allowContactReview)
+      return {state:"answer" as const,message:"I couldn't safely identify all the contact changes. Nothing was changed; your input is still here.",evidence:[],offline:false,retainInput:true};
+    if(correction.kind==="assertions"){
+        stage="save";
+        await saveContactAssertion(pageContext.id,input.text,input.submissionId,pageContext.personLabel);
+        stage="confirm";
+        revalidatePath("/relationships/"+encodeURIComponent(pageContext.id));
+        revalidatePath("/relationships");
+        revalidatePath("/");
+        return {state:"saved" as const,destination:contactAssertionDestination(pageContext.id,input.submissionId)};
+    }
+    if(reviewedConversation&&!introduced){
+      // A recognizable transcript's previously selected retention/source path
+      // does not need another paid classification just to accept its date.
+      interpretation={kind:"conversation" as const,source:reviewedSource,interactionDate:"",
+        dateEvidence:"unknown" as const,summary:"Pasted conversation",question:""};
+    }else{
+    const result = await interpretRelationshipEntry({
+      text:input.text,record:localCaptureEvidence(pageContext,await listCapturesForRelationship(pageContext.id)),today,
+      allowContactReview,contactReviewOnly:correction.kind==="invalid",
+      offlinePreview: !options.apiKey && process.env.NODE_ENV === "development" &&
+        (!process.env.RA_DATASET_MODE || process.env.RA_DATASET_MODE === "fictional") &&
+        (!process.env.RA_STORAGE_BACKEND || process.env.RA_STORAGE_BACKEND === "json"),
+    },options);
+    if (result.state === "answer"||result.state==="contact-review") return result;
+    interpretation = result.interpretation;
+    }
+  } else if(reviewedConversation&&!introduced){
+    interpretation={kind:"conversation" as const,source:reviewedSource,interactionDate:"",
+      dateEvidence:"unknown" as const,summary:"Pasted conversation",question:""};
+  } else {
+    interpretation = await interpretConversationalCapture({
+      text: input.text, personLabel: chosenPerson?.personLabel ?? "No existing person selected",
+      currentDate: today,
+    }, options);
+  }
+  stage="validate";
   const plan = planHomeCapture({
     text: input.text,
     interpretation,
     people: known.map((person) => ({ id: person.id, label: person.personLabel })),
     today,
-    choices: input.choices,
+    choices: introduced&&pageContext ? {...input.choices,relationshipId:pageContext.id} : input.choices,
     importedTextFile: input.importedTextFile === true,
     contextRelationshipId: input.contextRelationshipId,
   });
   if (plan.state === "clarify") return plan;
+  if (pageContext && plan.kind === "moment") {
+    return {state:"answer" as const,message:"Use Home to save a personal moment. Nothing was changed.",evidence:[],offline:false,retainInput:true};
+  }
+  if (pageContext && plan.relationshipId !== pageContext.id) {
+    return {state:"answer" as const,message:"You're on "+pageContext.personLabel+"'s relationship, but the capture could not be assigned to that record confidently. Nothing was saved; your draft is still here.",evidence:[],offline:false,retainInput:true};
+  }
+  stage="save";
   const saved = await saveHomeInput({
     text: input.text,
     kind: plan.kind,
@@ -190,6 +299,20 @@ export async function submitHomeText(input: {
     newPersonLabel: plan.kind === "conversation" && !plan.relationshipId ? plan.choices.newPersonLabel : undefined,
     interactionDate: plan.interactionDate,
     submissionId: input.submissionId,
+    fromRelationshipRecord: !!pageContext,
   });
   return { state: "saved" as const, destination: saved.destination };
+  }catch(cause){
+    const failure=cause instanceof CapturePipelineError?cause.stage:stage;
+    if(failure==="save"||failure==="confirm"){
+      try{
+        const savedPeople=await listRelationships();
+        const correction=priorContactAssertionReceipt(savedPeople,input);
+        if(correction.kind==="saved")return {state:"saved" as const,destination:contactAssertionDestination(correction.relationshipId,input.submissionId)};
+        const receipt=priorPastedReceipt(savedPeople,input);
+        if(receipt.kind==="saved")return {state:"saved" as const,destination:pastedCaptureDestination(receipt.relationshipId,receipt.sourceId)};
+      }catch{/* Cannot establish a receipt; never claim the write did not happen. */}
+    }
+    return {state:"failed" as const,stage:failure,message:captureFailureMessage(failure,cause instanceof CapturePipelineError?cause.modelFailure:captureModelFailure(cause))};
+  }
 }

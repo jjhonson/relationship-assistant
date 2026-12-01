@@ -6,8 +6,10 @@ Usage: scripts/dev-start.sh [--name CODESPACE] [--personal] [--dry-run]
 
 Wakes (or reuses) the repository's Codespace over SSH, starts the Next.js dev server inside it, and a
 Mac-local port forward so http://localhost:3000 works (Gmail OAuth callback unchanged).
-Never switches, pulls or merges branches; never touches .env.local.
+Development mode never switches, pulls or merges branches; neither mode writes .env.local.
 --personal starts the reviewed production build, forwards to localhost:3001, and opens it on the Mac.
+An already-running verified personal release is reused. When stopped, a clean detached earlier
+main release can advance to the latest fetched merged main; unexpected edits or branches are refused.
 If startup fails, the scripts attempt to clean up only resources this run launched; if ownership
 or termination cannot be verified, they retain metadata and report what needs inspection.
 Env: RA_CODESPACE, RA_REPO, RA_PORT, RA_REMOTE_DIR, RA_STATE_DIR, RA_DRY_RUN=1

@@ -32,6 +32,11 @@ jobs:
         run: npm run lint
       - name: Run tests
         run: npm test -- --no-file-parallelism
+      - name: Test geography reference compiler offline
+        run: npm run geography:test
+      - name: Public GeoNames reference smoke check
+        continue-on-error: true
+        run: npm run geography:install
       - name: Build
         run: npm run build
       - name: Typecheck

@@ -7,4 +7,10 @@ if [ "$(uname -s)" != Darwin ] && [ "${1:-}" != --dry-run ]; then
 fi
 # Finder Terminal normally inherits a login PATH. Include standard Homebrew locations.
 export PATH="/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin:$PATH"
-exec bash "$(dirname "$0")/dev-start.sh" --personal "$@"
+bash "$(dirname "$0")/dev-start.sh" --personal "$@"
+status=$?
+if [ "$status" -ne 0 ] && [ -t 0 ] && [ -t 1 ]; then
+  printf '\nStart did not complete. Review the message above. Press Return to close.\n' >&2
+  read -r _ || true
+fi
+exit "$status"

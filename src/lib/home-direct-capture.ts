@@ -1,7 +1,8 @@
 import type { CaptureInterpretation, CaptureKind, CaptureSource } from "./conversational-capture";
-import { looksLikePastedConversation } from "./conversational-capture";
+import { looksLikePastedConversation, introducedEmail } from "./conversational-capture";
+import { parseMeetingExport, meetingHeaderDay, recentAssumedMeetingDay } from "./meeting-export";
 import type { HomePersonChoice } from "./home-identity";
-import { suggestHomePerson } from "./home-identity";
+import { suggestHomePerson, transcriptParticipantHint } from "./home-identity";
 
 type KnownKind = Exclude<CaptureKind, "uncertain">;
 export type HomeCaptureChoices = {
@@ -9,6 +10,7 @@ export type HomeCaptureChoices = {
   relationshipId?: string;
   newPersonLabel?: string;
   interactionDate?: string;
+  reviewedConversationSource?: CaptureSource;
 };
 export type HomeCapturePlan =
   | { state: "clarify"; field: "kind" | "person" | "date"; question: string;
@@ -72,13 +74,16 @@ export function planHomeCapture(input: {
   contextRelationshipId?: string;
 }): HomeCapturePlan {
   const { text, interpretation, people, today } = input;
-  const choices = input.choices ?? {};
-  const type = choices.kind ?? interpretation.kind;
+  const initialChoices = input.choices ?? {};
+  const type = initialChoices.kind ?? interpretation.kind;
 
   // Even a mistaken model interpretation or an explicit choice cannot cause
   // recognizable pasted third-party dialogue to be retained as a user note.
   const pasted = looksLikePastedConversation(text);
   const kind = pasted ? "conversation" : type;
+  const choices:HomeCaptureChoices=kind==="conversation"&&pasted
+    ? {...initialChoices,kind:"conversation",reviewedConversationSource:interpretation.source}
+    : initialChoices;
   if (input.importedTextFile && !choices.kind && kind !== "conversation") {
     return {
       state: "clarify", field: "kind",
@@ -94,7 +99,7 @@ export function planHomeCapture(input: {
   // An explicit first-person memory conflicts with the model's "pasted
   // conversation" or "moment" category. Ask about authorship before choosing
   // whether to preserve the user's words or discard the pasted original.
-  if (!pasted && !choices.kind && kind !== "note" &&
+  if (!pasted && !initialChoices.kind && kind !== "note" &&
       reportedConversationDay(text, today)) {
     return {
       state: "clarify", field: "kind",
@@ -107,25 +112,31 @@ export function planHomeCapture(input: {
     relationshipId: "", interactionDate: "", choices,
   };
 
-  const hint = suggestHomePerson(text, people);
+  const speaker = kind === "conversation" ? transcriptParticipantHint(text, people) : null;
+  const hint = speaker ?? suggestHomePerson(text, people);
   const contextId = input.contextRelationshipId ?? "";
   if (contextId && !people.some((person) => person.id === contextId)) {
     throw new Error("The open relationship is no longer available.");
   }
   // An explicit mention of another saved person or multiple possible
   // people overrides the implicit context and must be clarified.
-  const conflictingPerson = Boolean(contextId && hint.id && hint.id !== contextId);
+  const conflictingPerson = Boolean(contextId && (hint.id && hint.id !== contextId ||
+    speaker?.newPersonLabel));
   const needsChoice = (hint.ambiguous || conflictingPerson) && !choices.relationshipId;
   const selected = choices.relationshipId ?? hint.id ?? contextId;
   if (!selected || needsChoice) {
     return {
       state: "clarify", field: "person", kind,
-      question: needsChoice
-        ? "Which saved person is this about?"
+      question: !contextId && !needsChoice && speaker?.newPersonLabel
+        ? "Is this a conversation with " + speaker.newPersonLabel + "?"
+        : needsChoice
+        ? "Which person is this about?"
         : kind === "conversation"
           ? "Who was this conversation with?"
           : "Who is this note about?",
-      choices,
+      choices: !contextId && !needsChoice && speaker?.newPersonLabel && !choices.relationshipId
+        ? { ...choices, relationshipId: "__new__", newPersonLabel: speaker.newPersonLabel }
+        : choices,
     };
   }
   if (selected !== "__new__" && !people.some((person) => person.id === selected)) {
@@ -139,21 +150,57 @@ export function planHomeCapture(input: {
     }
   }
 
-  const textDay = reportedConversationDay(text, today);
+  // A first-person statement inside an email is not the owner reporting an encounter.
+  const meeting=kind==="conversation"?parseMeetingExport(text):null;
+  const meetingInput=kind==="conversation"&&(!!meeting||interpretation.source==="meeting")&&!introducedEmail(text);
+  const headerDay=meetingInput?meetingHeaderDay(text,today):null;
+  const inferred=meetingInput?(headerDay?.assumedYear?headerDay.day:
+    !headerDay?suggestedSameYearMeetingDay(text,interpretation.question,today):""):"";
+  const automatic=inferred&&recentAssumedMeetingDay(inferred,today)?inferred:"";
+  const textDay = introducedEmail(text) || pasted || meeting ? "" : reportedConversationDay(text, today);
   const date = choices.interactionDate || (
-    kind === "conversation" ? interpretation.interactionDate || textDay : textDay
+    kind === "conversation"
+      ? (headerDay&&!headerDay.assumedYear?headerDay.day:automatic||(!meeting&&!headerDay?interpretation.interactionDate||textDay:""))
+      : textDay
   );
   if (date && !validDay(date, today)) throw new Error("Enter a valid past conversation date.");
-  if (kind === "conversation" && !date) return {
-    state: "clarify", field: "date", kind,
-    question: interpretation.question || "When did this conversation happen?",
-    choices,
-  };
+  if (kind === "conversation" && !date) {
+    const assumed = inferred;
+    return {
+      state: "clarify", field: "date", kind,
+      question: assumed ? "Meeting date (assumed this year). Confirm or adjust." :
+        (meeting ? "When did this meeting happen?" : interpretation.question || "When did this conversation happen?"),
+      choices: assumed ? { ...choices, interactionDate: assumed } : choices,
+    };
+  }
   return {
     state: "ready", kind,
-    source: kind === "conversation" ? interpretation.source : "unspecified",
+    source: kind === "conversation" ? meeting ? "meeting" : interpretation.source : "unspecified",
     relationshipId: selected === "__new__" ? "" : selected,
     interactionDate: date,
     choices,
   };
+}
+
+
+/** Evidence-bound fallback for a date clarification when no explicit
+ * meeting header was parsed. Never use a date from a spoken turn. */
+export function suggestedSameYearMeetingDay(text: string, question: string, today: string) {
+  if (!validDay(today, today)) return "";
+  const match = /^What year was (?:this|the) ([A-Za-z]+)\s+(\d{1,2})(?:st|nd|rd|th)? (?:meeting|call|conversation)\?$/i.exec(question.trim())??
+    /^What year did (?:this|the) ([A-Za-z]+)\s+(\d{1,2})(?:st|nd|rd|th)? (?:meeting|call|conversation) (?:take place|happen|occur)\?$/i.exec(question.trim());
+  if (!match) return "";
+  const months = ["january","february","march","april","may","june","july","august","september","october","november","december"];
+  const monthName = match[1].toLowerCase();
+  const month = months.findIndex(name => name === monthName || name.slice(0,3) === monthName);
+  if (month < 0) return "";
+  const header = text.slice(0, 800).split(/^\s*[\p{L}][\p{L}\p{M} .'-]{0,80}:\s*(?!\d)\S/mu)[0];
+  // A dedicated Date: line is also valid; include it when it precedes dialogue.
+  const dateLine = text.slice(0, 800).split(/\r?\n/).find(line => /^\s*(?:date|meeting date|call date)\s*:/i.test(line)) ?? "";
+  const evidence = header + "\n" + dateLine;
+  const monthPattern = months[month].slice(0,3) + "(?:" + months[month].slice(3) + ")?";
+  const occurrence = new RegExp("\\b"+monthPattern+"\\.?\\s+0?"+Number(match[2])+"(?:st|nd|rd|th)?\\b","i");
+  if (!occurrence.test(evidence) || /\b(?:19|20)\d{2}\b|\b(?:last year|previous year|years ago)\b/i.test(evidence)) return "";
+  const day = today.slice(0,4)+"-"+String(month+1).padStart(2,"0")+"-"+String(Number(match[2])).padStart(2,"0");
+  return validDay(day,today) ? day : "";
 }

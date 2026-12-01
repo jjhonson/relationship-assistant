@@ -954,6 +954,64 @@ esac`);
     expect(listening()).toBe(false);
   }, 30000);
 
+  it("reopens a running earlier approved release and updates only after stop", () => {
+    setupPersonalFixture();
+    const personal = (action: string, runId = "personal-fixture") => remote(action, { CODESPACES: "true" }, "0", runId, work, "personal");
+    const original = sh("git rev-parse HEAD").stdout.trim();
+    const profile = readFileSync(path.join(work, ".data/personal.env"));
+    const env = readFileSync(path.join(work, ".env.local"));
+    writeFileSync(path.join(work, ".data", "backup.fixture"), "keep backup");
+    const upstream = path.join(tmp, "upstream");
+    expect(sh('git switch --detach && git worktree add -q "' + upstream + '" main').status).toBe(0);
+    const first = personal("start");
+    expect(first.status, first.stdout + first.stderr).toBe(0);
+    const pid = Number(meta("pid"));
+    writeFileSync(path.join(upstream, "reviewed.txt"), "approved update");
+    expect(sh('git -C "' + upstream + '" add reviewed.txt && git -C "' + upstream + '" commit -qm update').status).toBe(0);
+    const target = sh("git rev-parse main").stdout.trim();
+    expect(target).not.toBe(original);
+    const repeat = personal("start", "personal-repeat");
+    expect(repeat.status, repeat.stdout + repeat.stderr).toBe(0);
+    expect(repeat.stdout).toContain("RA_STATUS=reused");
+    expect(repeat.stderr).toContain("A newer merged release is available");
+    expect(Number(meta("pid"))).toBe(pid);
+    expect(sh("git rev-parse HEAD").stdout.trim()).toBe(original);
+    expect(existsSync(path.join(work, "reviewed.txt"))).toBe(false);
+    expect(personal("stop").status).toBe(0);
+    const next = personal("start", "personal-next");
+    expect(next.status, next.stdout + next.stderr).toBe(0);
+    expect(next.stderr).toContain("Installing the latest merged release");
+    expect(sh("git rev-parse HEAD").stdout.trim()).toBe(target);
+    expect(readFileSync(path.join(work, "reviewed.txt"), "utf8")).toBe("approved update");
+    expect(readFileSync(path.join(work, ".env.local"))).toEqual(env);
+    expect(readFileSync(path.join(work, ".data/personal.env"))).toEqual(profile);
+    expect(statSync(path.join(work, ".data/personal.env")).mode & 0o777).toBe(0o600);
+    expect(readFileSync(path.join(work, ".data", "backup.fixture"), "utf8")).toBe("keep backup");
+    expect(readFileSync(path.join(tmp, "personal-npm.log"), "utf8")).toBe("ci\nbuild\nstart\nbuild\nstart\n");
+    expect(personal("stop").status).toBe(0);
+  }, 60000);
+
+  it("refuses an update into protected data, or a named branch", () => {
+    setupPersonalFixture();
+    const launch = () => remote("start", { CODESPACES: "true" }, "0", "personal-fixture", work, "personal");
+    const original = sh("git rev-parse HEAD").stdout.trim();
+    const profile = readFileSync(path.join(work, ".data/personal.env"));
+    const upstream = path.join(tmp, "upstream");
+    expect(sh('git switch -qc local-work && git worktree add -q "' + upstream + '" main').status).toBe(0);
+    mkdirSync(path.join(upstream, ".data"), { recursive: true });
+    writeFileSync(path.join(upstream, ".data/personal.env"), "invented tracked conflict");
+    expect(sh('git -C "' + upstream + '" add -f .data/personal.env && git -C "' + upstream + '" commit -qm unsafe').status).toBe(0);
+    expect(launch().stderr).toContain("not an earlier detached main release");
+    expect(sh("git rev-parse HEAD").stdout.trim()).toBe(original);
+    expect(sh("git switch --detach").status).toBe(0);
+    expect(launch().stderr).toContain("protected local data or configuration");
+    expect(sh("git rev-parse HEAD").stdout.trim()).toBe(original);
+    expect(readFileSync(path.join(work, ".data/personal.env"))).toEqual(profile);
+    expect(existsSync(pidFile)).toBe(false);
+    expect(existsSync(path.join(tmp, "personal-npm.log"))).toBe(false);
+    expect(listening()).toBe(false);
+  }, 30000);
+
   it("uses the actual npm CLI and a local Node server for start, reuse, and stop", () => {
     if (spawnSync("npm", ["--version"]).status !== 0) return;
     writeFileSync(path.join(work, "package.json"), JSON.stringify({ scripts: { dev: "node server.js" } }));

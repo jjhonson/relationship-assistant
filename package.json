@@ -3,7 +3,10 @@
   "version": "0.1.0",
   "scripts": {
     "dev": "next dev",
+    "prebuild": "node scripts/prepare-geography.mjs",
     "build": "next build",
+    "geography:install": "python3 -B scripts/geonames_install.py",
+    "geography:test": "python3 -B scripts/geonames_install_test.py",
     "start": "next start",
     "personal": "node --env-file=.env.local --env-file=.data/personal.env --import ./scripts/require-personal-profile.mjs node_modules/next/dist/bin/next start",
     "lint": "eslint .",

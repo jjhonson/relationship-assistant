@@ -1,9 +1,17 @@
 import { randomUUID } from "node:crypto";
+import { locationMeaning } from "./location-meaning";
+import { workContactField } from "./contact-normalization";
 import type {
   RelationshipContextValue,
   RelationshipInference,
   RelationshipRoleValue,
 } from "./inference-benchmark";
+
+export type ContactFieldAssertion = {
+  field: "Title" | "Company" | "Location" | "LinkedIn";
+  value: string;
+  confirmedAt: string;
+};
 
 export type RelationshipSource = {
   id: string;
@@ -12,6 +20,28 @@ export type RelationshipSource = {
   label: string;
   // Hash of unsaved pasted transcript + dated/source metadata, solely for retry identity.
   submissionDigest?: string;
+  /** The source supplied month/day but omitted the year. */
+  assumedMeetingYear?: true;
+  /** A transcript without reliable turn attribution cannot change commitments. */
+  speakerAttribution?: "uncertain";
+  /** Independent owner-authored field confirmation, not an interaction. */
+  contactAssertion?: ContactFieldAssertion;
+  /** A single atomic explicit update may confirm several different fields. */
+  contactAssertions?: ContactFieldAssertion[];
+  /** Only consented, body-backed, person-scoped imports use this provenance.
+   * observedAt above is the user's local calendar day, not the import date. */
+  gmailImport?: {
+    providerKey: string;
+    mailboxAddress: string;
+    messageId: string;
+    threadId: string;
+    observedInstant: string;
+    importedAt: string;
+    direction: "sent" | "received";
+    contactAddress: string;
+    // Structured conflicting observations, NOT current facts or raw email.
+    deferredFacts: Array<Pick<DurableRelationshipFact, "category" | "label" | "value">>;
+  };
 };
 
 export type RelationshipIdentity = {
@@ -115,11 +145,21 @@ export type RelationshipRecord = {
   createdAt: string;
   updatedAt: string;
   lastInteractionAt: string | null;
+  /** Independent contact date before the first retained Gmail import.
+   * Used only for source-aware removal, never as a new contact event. */
+  gmailBaselineContactDay?: string | null;
+  /** Changes on explicit Gmail-memory removal, invalidating older approvals. */
+  gmailMemoryRevision?: string;
   classification: RelationshipInference["classification"]["value"];
   relationshipContexts: RelationshipContextValue[];
   relationshipRoles: RelationshipRoleValue[];
   // Set only by the user. Older saved relationships legitimately have no intention yet.
   intention?: RelationshipIntention | null;
+  /** Undefined = use a working suggestion. Zero = no cadence-based prompts.
+   * Other values are explicitly chosen by the user, not an inference of closeness. */
+  contactCadenceDays?: number;
+  /** Dismiss one exact contact-date/interval cycle, not the relationship. */
+  dismissedCadenceCycle?: string;
   // Missing on older local records: their saved labels have unknown origin.
   labelAuthority?: RelationshipLabelAuthority;
   inferredRelationshipContexts?: RelationshipLabelSuggestion<RelationshipContextValue>[];
@@ -510,6 +550,8 @@ function mergeActiveOpenLoops(
 ): RelationshipRecord["openLoops"] {
   const confirmed = record.openLoops.filter((item) => item.userConfirmed === true);
   const earlierInferred = record.openLoops.filter((item) => !item.userConfirmed);
+  const knownSources = new Map(record.sources.map(item => [item.id,item]));
+  const newerInferred = earlierInferred.filter(item => item.sourceIds.some(id => (knownSources.get(id)?.observedAt ?? "") > source.observedAt));
   const inferred = reconcileOpenLoops(earlierInferred, incoming, source)
     .filter((item) => !wasActionableMemoryRetired(
       record, actionableKey("open-loop", item.commitment, item.owner), source.id))
@@ -526,7 +568,11 @@ function mergeActiveOpenLoops(
       actionableKey("open-loop", candidate.commitment, candidate.owner) ===
       actionableKey("open-loop", item.commitment, item.owner)));
 
-  return [...confirmed, ...reestablishedAfterCompletion, ...inferred];
+  // An older imported email may show fulfillment of an earlier promise, but
+  // it cannot remove or change a commitment established by later evidence.
+  const newerKeys = new Set(newerInferred.map(item => actionableKey("open-loop",item.commitment,item.owner)));
+  return [...confirmed, ...newerInferred,
+    ...[...reestablishedAfterCompletion,...inferred].filter(item=>!newerKeys.has(actionableKey("open-loop",item.commitment,item.owner)))];
 }
 
 export function mergeInteractionIntoRelationship(
@@ -550,11 +596,13 @@ export function mergeInteractionIntoRelationship(
     ),
     tags: unique([...record.tags, ...extraction.tags]),
     currentState: "Active",
-    openLoops: mergeActiveOpenLoops(record, extraction.openLoops, source),
+    openLoops: source.speakerAttribution==="uncertain"?record.openLoops:mergeActiveOpenLoops(record, extraction.openLoops, source),
     unknowns: unique([...record.unknowns, ...extraction.unknowns]),
-    durableFacts: mergeFacts(record.durableFacts, extraction.durableFacts, source),
+    durableFacts: mergeFacts(record.durableFacts, extraction.durableFacts, source, record.sources),
     activeThreads: mergeThreads(record.activeThreads, extraction.activeThreads, source),
-    stewardshipOpportunities: [
+    stewardshipOpportunities: source.speakerAttribution==="uncertain"||
+      (record.lastInteractionAt!==null&&source.observedAt<record.lastInteractionAt)
+      ?record.stewardshipOpportunities:[
       ...record.stewardshipOpportunities.filter((item) => item.userConfirmed === true),
       ...extraction.stewardshipOpportunities
         .filter((item) => !wasActionableMemoryRetired(
@@ -605,7 +653,7 @@ function mergeSuggestedLabels<T extends string>(
     const prior = result.find((item) => item.value === value);
     if (prior) {
       prior.sourceIds = unique([...prior.sourceIds, source.id]);
-      prior.lastSuggestedAt = source.observedAt;
+      if(source.observedAt>prior.lastSuggestedAt)prior.lastSuggestedAt=source.observedAt;
     } else {
       result.push({
         value, sourceIds: [source.id], lastSuggestedAt: source.observedAt,
@@ -643,15 +691,33 @@ function mergeFacts(
   existing: DurableRelationshipFact[],
   incoming: InteractionExtraction["durableFacts"],
   source: RelationshipSource,
+  priorSources: RelationshipSource[],
 ) {
   const result = [...existing];
+  const known = new Map([...priorSources, source].map(item => [item.id, item]));
   for (const fact of incoming) {
+    const meaning = locationMeaning({...fact,sourceIds:[source.id],lastObservedAt:source.observedAt},known);
+    const workField=workContactField(fact);
+    // Model-issued IDs are not authority to overwrite a different contact
+    // value. Retain distinct dated title, employer and location observations.
+    const compatible = (item: DurableRelationshipFact) => {
+      const prior = locationMeaning(item,known);
+      const priorWork=workContactField(item);
+      if(workField||priorWork)return workField===priorWork&&meaning===null&&prior===null&&item.value.trim()===fact.value.trim();
+      if(meaning!==null||prior!==null)
+        return meaning!==null&&prior===meaning&&normalize(item.value)===normalize(fact.value);
+      // A historical report may add earlier evidence, but cannot overwrite
+      // a later fact merely because the model returned its existing ID.
+      return item.category===fact.category&&
+        (source.observedAt>=item.lastObservedAt||
+          (normalize(item.label)===normalize(fact.label)&&normalize(item.value)===normalize(fact.value)));
+    };
     const existingIndex = fact.existingFactId
-      ? result.findIndex((item) => item.id === fact.existingFactId)
+      ? result.findIndex((item) => item.id === fact.existingFactId && compatible(item))
       : -1;
     const key = normalize(fact.label) + "|" + normalize(fact.value);
     const fallbackIndex = result.findIndex(
-      (item) => normalize(item.label) + "|" + normalize(item.value) === key,
+      (item) => normalize(item.label) + "|" + normalize(item.value) === key && compatible(item),
     );
     const index = existingIndex >= 0 ? existingIndex : fallbackIndex;
     const factValue = {
@@ -663,9 +729,10 @@ function mergeFacts(
       const current = result[index];
       result[index] = {
         ...current,
-        ...factValue,
+        ...(source.observedAt>=current.lastObservedAt?factValue:{}),
         sourceIds: unique([...current.sourceIds, source.id]),
-        lastObservedAt: source.observedAt,
+        firstObservedAt: source.observedAt<current.firstObservedAt?source.observedAt:current.firstObservedAt,
+        lastObservedAt: source.observedAt>current.lastObservedAt?source.observedAt:current.lastObservedAt,
       };
     } else {
       result.push({
@@ -703,9 +770,9 @@ function mergeThreads(
       const current = result[index];
       result[index] = {
         ...current,
-        ...threadValue,
+        ...(source.observedAt>=current.lastObservedAt?threadValue:{}),
         sourceIds: unique([...current.sourceIds, source.id]),
-        lastObservedAt: source.observedAt,
+        lastObservedAt: source.observedAt>current.lastObservedAt?source.observedAt:current.lastObservedAt,
       };
     } else {
       result.push({

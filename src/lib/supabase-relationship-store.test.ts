@@ -1,9 +1,12 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { createManualRelationshipRecord } from "./relationship-record";
+import { reviewPersonGmailMemory } from "./gmail/person-import-removal";
+import { relationshipContactFields } from "./relationship-overview";
 import {
   correctSavedActionableMemory, getRelationship, listConnectionJourneys,
+  saveRelationshipCadence, dismissSavedConnectionSuggestion,
   listPersonalMoments, saveConfirmedConnectionEvents,
-  savePersonalMoment, saveRelationship, startConnectionJourney,
+  savePersonalMoment, saveRelationship, startConnectionJourney, savePersonGmailMemory, removePersonGmailSources, saveContactAssertion, saveNewCapture,
 } from "./relationship-store";
 
 const owner = "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa";
@@ -81,4 +84,103 @@ describe("fictional Next.js domain operations with remote storage selected", () 
     expect(revision).toBeGreaterThan(3);
     expect(calls.every(url => url.includes("example.supabase.co/rest/v1/rpc/ra_store_"))).toBe(true);
   });
+  it("persists an optional cadence and exact-cycle dismissal without modifying existing memory or dates", async () => {
+    const p = createManualRelationshipRecord("Fictional Avery");
+    p.lastInteractionAt = "2025-01-01";
+    p.durableFacts.push({ id: "example", category: "Work", label: "Company", value: "Example Software",
+      sourceIds: [p.sources[0].id], firstObservedAt: "2025-01-01", lastObservedAt: "2025-01-01" });
+    await saveRelationship(p);
+    await saveRelationshipCadence(p.id, 180);
+    const chosen = (await getRelationship(p.id))!;
+    expect(chosen.contactCadenceDays).toBe(180);
+    expect(chosen.lastInteractionAt).toBe(p.lastInteractionAt);
+    expect(chosen.durableFacts).toEqual(p.durableFacts);
+    expect(chosen.sources).toEqual(p.sources);
+    await expect(dismissSavedConnectionSuggestion(p.id, "cadence:2025-01-02:180", "Jason")).rejects.toThrow("no longer current");
+    await dismissSavedConnectionSuggestion(p.id, "cadence:2025-01-01:180", "Jason");
+    expect((await getRelationship(p.id))?.dismissedCadenceCycle).toBe("cadence:2025-01-01:180");
+    await saveRelationshipCadence(p.id, 0);
+    expect((await getRelationship(p.id))?.contactCadenceDays).toBe(0);
+    await saveRelationshipCadence(p.id, undefined);
+    expect((await getRelationship(p.id))?.contactCadenceDays).toBeUndefined();
+    expect((await getRelationship(p.id))?.durableFacts).toEqual(p.durableFacts);
+  });
+
+  it("atomically saves structured Gmail provenance and skips a replay in the existing private document", async () => {
+    const person = createManualRelationshipRecord("Fictional Gmail contact");
+    await saveRelationship(person);
+    const input = {
+      scope: { personId: person.id, mailboxAddress: "owner@example.test", confirmedAddresses: ["alex@example.test"] },
+      candidate: { providerKey: "gmail:owner@example.test:message-fixture", messageId: "message-fixture",
+        threadId: "thread-fixture", observedAt: "2025-11-20T15:00:00.000Z",
+        direction: "received" as const, contactAddress: "alex@example.test" },
+      extraction: { durableFacts: [{ category: "Work" as const, label: "Company", value: "Example Software", existingFactId: "" }] },
+    };
+    expect(await savePersonGmailMemory(input)).toMatchObject({ kind: "saved", relationshipId: person.id, deferredFactCount: 0 });
+    expect(await savePersonGmailMemory(input)).toEqual({ kind: "duplicate", relationshipId: person.id });
+    const saved = (await getRelationship(person.id))!;
+    expect(saved.sources.filter((source) => source.gmailImport)).toHaveLength(1);
+    expect(saved.sources.at(-1)?.gmailImport?.providerKey).toBe(input.candidate.providerKey);
+    expect(saved.durableFacts.map((fact) => fact.value)).toEqual(["alex@example.test", "Example Software"]);
+    expect(saved.lastInteractionAt).toBe("2025-11-20");
+    expect(calls.every(url => url.includes("example.supabase.co/rest/v1/rpc/ra_store_"))).toBe(true);
+  });
+
+  it("removes reviewed Gmail sources atomically while retaining an independent person and manual facts", async () => {
+    const person = createManualRelationshipRecord("Fictional removal contact");
+    person.lastInteractionAt = "2025-10-01";
+    person.sources.push({ id: "pasted:manual-fixture", source: "transcript", observedAt: "2025-10-01", label: "Manual conversation" });
+    person.durableFacts.push({ id: "manual-fact", category: "Work", label: "Company", value: "Example Software",
+      firstObservedAt: "2025-10-01", lastObservedAt: "2025-10-01", sourceIds: ["pasted:manual-fixture"] });
+    const other = createManualRelationshipRecord("Fictional separate contact");
+    await saveRelationship(person);
+    await saveRelationship(other);
+    const input = {
+      scope: { personId: person.id, mailboxAddress: "owner@example.test", confirmedAddresses: ["alex@example.test"] },
+      candidate: { providerKey: "gmail:owner@example.test:message-removal", messageId: "message-removal",
+        threadId: "thread-fixture", observedAt: "2025-11-20T15:00:00.000Z",
+        direction: "received" as const, contactAddress: "alex@example.test" },
+      extraction: { durableFacts: [{ category: "Work" as const, label: "Company", value: "Example Software", existingFactId: "" }] },
+    };
+    await savePersonGmailMemory(input);
+    const saved = (await getRelationship(person.id))!;
+    const review = reviewPersonGmailMemory(saved);
+    expect(review.sources).toHaveLength(1);
+    const beforeRemoval = revision;
+    await expect(removePersonGmailSources(person.id, [review.sources[0].id], "stale-review")).rejects.toThrow("changed");
+    expect(revision).toBe(beforeRemoval);
+    expect(await removePersonGmailSources(person.id, [review.sources[0].id], review.version))
+      .toEqual({ removedMessages: 1, removedFacts: 1, preservedFacts: 1 });
+    const updated = (await getRelationship(person.id))!;
+    expect(updated.sources).toEqual(person.sources);
+    expect(updated.durableFacts).toEqual(person.durableFacts);
+    expect(updated.lastInteractionAt).toBe("2025-10-01");
+    expect(await getRelationship(other.id)).toMatchObject({ id: other.id, personLabel: other.personLabel, sources: other.sources });
+    expect(await savePersonGmailMemory(input)).toMatchObject({ kind: "needs-review", reason: "memory-removed" });
+    expect((await getRelationship(person.id))?.sources).toEqual(person.sources);
+  });
+
+  it("persists an owner-confirmed contact value atomically and refuses reused request IDs",async()=>{
+    const person=createManualRelationshipRecord("Fictional contact correction");
+    person.lastInteractionAt="2025-10-01";
+    person.sources.push({id:"fixture-title",source:"manual",label:"Original note",observedAt:"2025-10-01"});
+    person.durableFacts.push({id:"old-title",category:"Work",label:"Title",value:"VP Finance",
+      sourceIds:["fixture-title"],firstObservedAt:"2025-10-01",lastObservedAt:"2025-10-01"});
+    const other=createManualRelationshipRecord("Fictional unrelated contact");
+    await saveRelationship(person);await saveRelationship(other);
+    const requestId="eeeeeeee-eeee-4eee-8eee-eeeeeeeeeeee";
+    const text="Title: CFO";
+    expect(await saveContactAssertion(person.id,text,requestId,person.personLabel)).toMatchObject({duplicate:false});
+    expect(await saveContactAssertion(person.id,text,requestId,person.personLabel)).toMatchObject({duplicate:true});
+    await expect(saveContactAssertion(other.id,text,requestId,other.personLabel)).rejects.toThrow("different material");
+    await expect(saveContactAssertion(person.id,"Title: CEO",requestId,person.personLabel)).rejects.toThrow("different material");
+    await expect(saveNewCapture("Another note",person.id,{requestId})).rejects.toThrow("different material");
+    const saved=(await getRelationship(person.id))!;
+    expect(saved.lastInteractionAt).toBe(person.lastInteractionAt);
+    expect(saved.durableFacts).toEqual(person.durableFacts);
+    expect(saved.sources.filter(source=>source.contactAssertion)).toHaveLength(1);
+    expect(relationshipContactFields(saved,"2099-01-01").find(field=>field.label==="Title")?.primary?.value).toBe("Chief Financial Officer");
+    expect((await getRelationship(other.id))?.sources).toEqual(other.sources);
+  });
+
 });

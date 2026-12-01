@@ -54,9 +54,27 @@ personal_preflight() {
   personal_workspace_clean || die "uncommitted application changes detected; no branch or file changed"
   GIT_TERMINAL_PROMPT=0 git fetch --quiet --no-tags origin refs/heads/main </dev/null 2>/dev/null ||
     die "could not verify the current reviewed main tree"
+  PERSONAL_HEAD="$(git rev-parse --verify HEAD)" || die "could not identify checked-out commit"
+  PERSONAL_TARGET="$(git rev-parse --verify 'FETCH_HEAD^{commit}')" || die "could not identify reviewed main commit"
   PERSONAL_TREE="$(git rev-parse 'HEAD^{tree}')" || die "could not identify checked-out tree"
-  [ "$PERSONAL_TREE" = "$(git rev-parse 'FETCH_HEAD^{tree}')" ] ||
-    die "checkout differs from current merged main; synchronize deliberately before personal use"
+  PERSONAL_TARGET_TREE="$(git rev-parse "$PERSONAL_TARGET^{tree}")" || die "could not identify reviewed main tree"
+  if [ "$PERSONAL_TREE" != "$PERSONAL_TARGET_TREE" ]; then
+    # Only a deliberately detached release from main's first-parent history
+    # can be reused or advanced. Never switch a named branch, draft or fork.
+    if git symbolic-ref -q HEAD >/dev/null 2>&1 ||
+       ! git rev-list --first-parent "$PERSONAL_TARGET" | grep -Fx "$PERSONAL_HEAD" >/dev/null; then
+      die "checkout differs from current merged main and is not an earlier detached main release; synchronize deliberately"
+    fi
+  fi
+  personal_load_profile
+  if [ "$PERSONAL_TREE" = "$PERSONAL_TARGET_TREE" ]; then
+    personal_progress "Reviewed main tree and saved personal profile verified."
+  else
+    personal_progress "Earlier merged main release and saved personal profile verified."
+  fi
+}
+
+personal_load_profile() {
   [ -f .env.local ] && [ -f .data/personal.env ] && [ ! -L .data ] &&
     [ ! -L .data/personal.env ] && [ -O .data/personal.env ] &&
     [ "$(stat -c %a .data/personal.env)" = 600 ] &&
@@ -73,6 +91,30 @@ personal_preflight() {
   [[ "$PERSONAL_PROFILE" =~ ^[a-f0-9]{64}$ ]] || die "invalid private profile fingerprint"
   export RA_PERSONAL_LAUNCH_TREE="$PERSONAL_TREE"
   export RA_PERSONAL_LAUNCH_PROFILE="$PERSONAL_PROFILE"
+}
+
+# Called only after acquiring the lifecycle lock and verifying no owned or
+# unowned listener is active. The fetched target is pinned to a commit, not
+# a moving branch. Never force, reset, stash, or overwrite ignored files.
+personal_update_stopped_release() {
+  [ "$PERSONAL_TREE" != "$PERSONAL_TARGET_TREE" ] || return 0
+  [ ! -e "$PIDFILE" ] && [ ! -L "$PIDFILE" ] || die "process record remains; refusing to update"
+  port_listening && die "a server is listening; refusing to update"
+  personal_workspace_clean && [ "$(git rev-parse HEAD)" = "$PERSONAL_HEAD" ] ||
+    die "checkout changed since verification; refusing to update"
+  git symbolic-ref -q HEAD >/dev/null 2>&1 && die "named branch; refusing to update"
+  local protected_paths
+  protected_paths="$(git ls-tree -r --name-only "$PERSONAL_TARGET" -- .env.local .data)" ||
+    die "could not inspect protected paths"
+  [ -z "$protected_paths" ] || die "reviewed release would track protected local data or configuration; refusing to update"
+  personal_progress "Installing the latest merged release..."
+  git -c core.hooksPath=/dev/null switch --quiet --detach --no-overwrite-ignore --no-recurse-submodules "$PERSONAL_TARGET" </dev/null ||
+    die "safe release checkout failed; inspect local changes before retrying"
+  personal_workspace_clean && [ "$(git rev-parse HEAD)" = "$PERSONAL_TARGET" ] &&
+    [ "$(git rev-parse 'HEAD^{tree}')" = "$PERSONAL_TARGET_TREE" ] ||
+    die "updated release could not be verified; refusing to launch"
+  PERSONAL_TREE="$PERSONAL_TARGET_TREE"
+  personal_load_profile
   personal_progress "Reviewed main tree and saved personal profile verified."
 }
 
@@ -553,6 +595,9 @@ case "$ACTION" in
       port_listening || die "recorded dev server (pid $pid) is not listening on $PORT; run dev-stop.sh and retry"
       if [ "$RUN_MODE" = personal ]; then
         personal_listener_matches "$pid" || die "running personal server does not match the verified profile/build; stop it and restart"
+        if [ "$PERSONAL_TREE" != "$PERSONAL_TARGET_TREE" ]; then
+          personal_progress "A newer merged release is available. Save your work and use Stop, then Start, to update."
+        fi
         echo "Personal server already running (pid $pid); reusing."
       else
         echo "Dev server already running (pid $pid); reusing."
@@ -573,6 +618,7 @@ case "$ACTION" in
     fi
     port_listening && die "port $PORT already in use by a process this workflow did not start."
     if [ "$RUN_MODE" = personal ]; then
+      personal_update_stopped_release
       personal_prepare_build
       port_listening && die "port became occupied during build; refusing to launch"
     else

@@ -382,4 +382,66 @@ describe("relationship record interaction merge", () => {
     expect(second.stewardshipOpportunities).toHaveLength(1);
     expect(second.stewardshipOpportunities[0].reason).toContain("moved into construction");
   });
+  it("does not let an inferred existing fact ID conflate home, office, or ambiguous location observations",()=>{
+    const initial=mergeInteractionIntoRelationship(createManualRelationshipRecord("Fictional person"),{
+      ...extraction,
+      durableFacts:[{existingFactId:"",category:"Location",label:"City",value:"Home Town"}],
+      activeThreads:[],openLoops:[],stewardshipOpportunities:[],
+    },{id:"pasted:home",source:"manual",observedAt:"2026-11-20",label:"Conversation"});
+    const home=initial.durableFacts[0];
+    const updated=mergeInteractionIntoRelationship(initial,{
+      ...extraction,
+      durableFacts:[
+        {existingFactId:home.id,category:"Work",label:"Work location",value:"Office Town"},
+        {existingFactId:home.id,category:"Location",label:"Profile location",value:"Metro Area"},
+        {existingFactId:home.id,category:"Location",label:"Location (unspecified)",value:"Other Town"},
+      ],
+      activeThreads:[],openLoops:[],stewardshipOpportunities:[],
+    },{id:"pasted:later",source:"manual",observedAt:"2026-11-27",label:"Conversation"});
+    expect(updated.durableFacts.find(fact=>fact.id===home.id)).toEqual(home);
+    expect(updated.durableFacts.map(fact=>[fact.label,fact.value])).toEqual([
+      ["City","Home Town"],["Work location","Office Town"],["Profile location","Metro Area"],["Location (unspecified)","Other Town"],
+    ]);
+    const move=mergeInteractionIntoRelationship(updated,{
+      ...extraction,durableFacts:[{existingFactId:home.id,category:"Location",label:"City",value:"New Home Town"}],
+      activeThreads:[],openLoops:[],stewardshipOpportunities:[],
+    },{id:"pasted:move",source:"manual",observedAt:"2026-11-28",label:"Conversation"});
+    expect(move.durableFacts.find(fact=>fact.id===home.id)).toEqual(home);
+    expect(move.durableFacts).toEqual(expect.arrayContaining([expect.objectContaining({label:"City",value:"New Home Town"})]));
+  });
+
+  it("allows a fulfilled earlier inferred commitment to disappear without erasing a newer one on historical email import",()=>{
+    const p=createManualRelationshipRecord("Fictional Robin");
+    const early=mergeInteractionIntoRelationship(p,{...extraction,durableFacts:[],activeThreads:[],stewardshipOpportunities:[],
+      openLoops:[{commitment:"Send the project overview.",owner:"User",status:"Open"}]},
+      {id:"pasted:meeting",source:"manual",observedAt:"2026-11-18",label:"Manually pasted meeting or call"});
+    const recent=mergeInteractionIntoRelationship(early,{...extraction,durableFacts:[],activeThreads:[],stewardshipOpportunities:[],
+      openLoops:[...early.openLoops.map(({commitment,owner,status})=>({commitment,owner,status})),{commitment:"Review the next version.",owner:"User",status:"Open"}]},
+      {id:"pasted:later",source:"manual",observedAt:"2026-11-23",label:"Manually pasted email conversation"});
+    const reconciled=mergeInteractionIntoRelationship(recent,{...extraction,durableFacts:[],activeThreads:[],stewardshipOpportunities:[],openLoops:[]},
+      {id:"pasted:followup",source:"manual",observedAt:"2026-11-19",label:"Manually pasted sent email"});
+    expect(reconciled.openLoops.map(item=>item.commitment)).toEqual(["Review the next version."]);
+    expect(reconciled.lastInteractionAt).toBe("2026-11-23");
+  });
+
+});
+
+
+describe("contact observation chronology",()=>{
+  it("does not let a model-issued fact ID rewrite an older title or reverse observation dates",()=>{
+    const original=createManualRelationshipRecord("Fictional title history");
+    const learned=mergeInteractionIntoRelationship(original,{...extraction,durableFacts:[
+      {existingFactId:"",category:"Work",label:"Title",value:"Chief Financial Officer"}
+    ]},{id:"pasted:title-new",source:"manual",label:"Newer meeting",observedAt:"2026-11-20"});
+    const title=learned.durableFacts.find(f=>f.label==="Title")!;
+    const withOlder=mergeInteractionIntoRelationship(learned,{...extraction,durableFacts:[
+      {existingFactId:title.id,category:"Work",label:"Role",value:"VP Finance"}
+    ]},{id:"pasted:title-old",source:"manual",label:"Older meeting",observedAt:"2025-11-20"});
+    expect(withOlder.durableFacts.find(f=>f.id===title.id)).toEqual(title);
+    expect(withOlder.durableFacts.find(f=>f.value==="VP Finance")?.lastObservedAt).toBe("2025-11-20");
+    const repeated=mergeInteractionIntoRelationship(withOlder,{...extraction,durableFacts:[
+      {existingFactId:title.id,category:"Work",label:"Title",value:"Chief Financial Officer"}
+    ]},{id:"pasted:title-repeat",source:"manual",label:"Earlier confirmation",observedAt:"2026-01-01"});
+    expect(repeated.durableFacts.find(f=>f.id===title.id)).toMatchObject({firstObservedAt:"2026-01-01",lastObservedAt:"2026-11-20"});
+  });
 });
