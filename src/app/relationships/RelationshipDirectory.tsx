@@ -7,7 +7,7 @@ import { useRef,useState,type FormEvent } from "react";
 import { searchDirectoryQuestion } from "./directory-search-actions";
 import { addDirectoryCriterion,isDirectoryQuestionDraft,keywordCriterion } from "@/lib/directory-query-input";
 import InterfaceIcon from "@/app/InterfaceIcon";
-import { defaultDirectoryFilters,directoryFacets,filterNetworkDirectory,type DirectoryCriterion,type DirectoryFilters,type DirectoryPerson,type DirectorySort } from "@/lib/network-directory";
+import { defaultDirectoryFilters,directoryFacets,filterNetworkDirectory,radiusDistanceLabel,type DirectoryRadiusCriterion,type DirectoryCriterion,type DirectoryFilters,type DirectoryPerson,type DirectorySort } from "@/lib/network-directory";
 
 const selectClass="mt-1 w-full rounded-lg border border-stone-300 bg-white px-3 py-2 text-sm text-stone-800 focus-visible:outline-2 focus-visible:outline-stone-500";
 
@@ -25,6 +25,10 @@ export default function RelationshipDirectory({ people,cityPoints }: { people: D
   const questionDraft=isDirectoryQuestionDraft(filters.query);
   const rows=filterNetworkDirectory(people,{...filters,query:questionDraft?"":filters.query},criteria);
   const facets=directoryFacets(people);
+  const radii=criteria.filter((item):item is DirectoryRadiusCriterion=>item.kind==="radius");
+  const radiusUnknownIds=new Set(radii.flatMap(item=>item.unknownIds));
+  const unknownRadiusCount=radii.length?filterNetworkDirectory(people,{...filters,query:questionDraft?"":filters.query},
+    criteria.filter(item=>item.kind!=="radius")).filter(person=>radiusUnknownIds.has(person.id)).length:0;
   const selections=[
     {key:"title" as const,value:filters.title,label:facets.titles.find(o=>o.value===filters.title)?.label??(filters.title==="review"?"Title needs review":"Title not recorded")},
     {key:"location" as const,value:filters.location,label:[...facets.cities,...facets.regions,...facets.countries].find(o=>o.value===filters.location)?.label??(filters.location==="review"?"Home city needs review":"Home not recorded")},
@@ -147,10 +151,12 @@ export default function RelationshipDirectory({ people,cityPoints }: { people: D
         <p className="mt-3 text-xs text-stone-500">Filters use saved evidence, not verified current employment or residence. Suggested context is marked.</p>
       </div>
       {criteria.some(item=>item.kind==="recorded")&&<p className="px-1 text-xs text-stone-500">All criteria must match the same saved person. Latest recorded facts are not independently verified as current; historical criteria do not establish that a role and employer coincided.</p>}
+      {radii.length>0&&<p className="px-1 text-xs text-stone-500">Approximate straight-line distances between recorded home city centers and the destination, not driving distances or exact addresses.
+        {unknownRadiusCount>0?" "+unknownRadiusCount+" otherwise matching "+(unknownRadiusCount===1?"person has":"people have")+" no usable home city and cannot be assessed.":""}</p>}
       <p role="status" className="text-xs text-stone-500">
         {rows.length!==people.length||changed?rows.length+" of "+people.length:people.length} {people.length===1?"person":"people"}
       </p>
-      {view==="map"?<NetworkMap people={rows} cityPoints={cityPoints}/>:rows.length?(
+      {view==="map"?<NetworkMap people={rows} cityPoints={cityPoints} radii={radii}/>:rows.length?(
         <ul className="divide-y divide-stone-100 overflow-hidden rounded-xl border border-stone-200 bg-white">
           {rows.map(person=>{
             const initials=person.label.replace(/\s*\(fictional\)$/i,"").split(/\s+/).filter(Boolean).slice(0,2).map(part=>part[0].toUpperCase()).join("");
@@ -171,6 +177,7 @@ export default function RelationshipDirectory({ people,cityPoints }: { people: D
                     {secondary&&<p className="mt-0.5 break-words text-xs text-stone-500">{secondary}</p>}
                     {review&&<p className="mt-0.5 text-xs text-stone-600">{review}</p>}
                     {historical.map(match=><p key={match.key} className="mt-0.5 text-xs text-stone-600">{match.text}</p>)}
+                    {radii.map(radius=><p key={radius.key} className="mt-0.5 text-xs text-stone-600">{radiusDistanceLabel(radius,person.id)}</p>)}
                     <p className="mt-0.5 text-xs text-stone-500 sm:hidden">{person.lastContact}</p>
                   </div>
                   <span className="hidden shrink-0 text-xs text-stone-500 sm:inline">{person.lastContact}</span>

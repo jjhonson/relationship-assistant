@@ -2,22 +2,23 @@
 
 import Link from "next/link";
 import {useEffect,useRef,useState,type KeyboardEvent,type PointerEvent} from "react";
-import type {DirectoryPerson} from "@/lib/network-directory";
+import {radiusDistanceLabel,type DirectoryPerson,type DirectoryRadiusCriterion} from "@/lib/network-directory";
 import {networkBasemap} from "@/lib/network-map-basemap";
 import {clusterNetworkMap,fitNetworkMap,groupNetworkMap,panNetworkMap,zoomNetworkMap,MAP_WIDTH,MAP_HEIGHT,
   type DirectoryMapCity,type MapViewport} from "@/lib/network-map";
 
 const control="rounded-md border border-stone-300 bg-white px-3 py-1.5 text-xs font-medium text-stone-700 shadow-sm hover:bg-stone-50 disabled:opacity-40";
-function PersonLinks({people,showCity=false}:{people:DirectoryPerson[];showCity?:boolean}){
+function PersonLinks({people,showCity=false,radii=[]}:{people:DirectoryPerson[];showCity?:boolean;radii?:DirectoryRadiusCriterion[]}){
   return <ul className="divide-y divide-stone-100">{people.map(person=><li key={person.id} className="py-2">
     <Link className="text-sm font-medium text-stone-900 underline-offset-4 hover:underline"
       href={"/relationships/"+encodeURIComponent(person.id)}>{person.label}</Link>
     <p className="text-xs text-stone-500">{[person.title,person.company,showCity?person.home?.label:"",person.lastContact].filter(Boolean).join(" · ")}</p>
+    {radii.map(radius=><p key={radius.key} className="text-xs text-stone-500">{radiusDistanceLabel(radius,person.id)}</p>)}
     {(person.titleNeedsReview||person.companyNeedsReview)&&<p className="text-xs text-stone-500">Professional details need review</p>}
   </li>)}</ul>;
 }
 
-export default function NetworkMap({people,cityPoints}:{people:DirectoryPerson[];cityPoints:DirectoryMapCity[]}){
+export default function NetworkMap({people,cityPoints,radii=[]}:{people:DirectoryPerson[];cityPoints:DirectoryMapCity[];radii?:DirectoryRadiusCriterion[]}){
   const {cities,unmapped}=groupNetworkMap(people,cityPoints);
   const signature=cities.map(c=>c.id).join(":");
   const [manual,setManual]=useState<{signature:string;view:MapViewport}|null>(null);
@@ -119,7 +120,7 @@ export default function NetworkMap({people,cityPoints}:{people:DirectoryPerson[]
           <h2 className="text-sm font-semibold text-stone-900">{chosen.length===1?chosen[0].label:chosen.length+" selected cities"} · {chosenPeople.length} {chosenPeople.length===1?"person":"people"}</h2>
           <button type="button" className="text-xs text-stone-500 underline underline-offset-2" onClick={()=>setSelected([])}>Clear selection</button>
         </div>
-        <PersonLinks people={chosenPeople} showCity={chosen.length>1}/>
+        <PersonLinks people={chosenPeople} showCity={chosen.length>1} radii={radii}/>
       </div>:<p className="mt-2 text-xs text-stone-500">Select a marker or city to see the matching relationships.</p>}
     </div>}
     {!cities.length&&<p className="rounded-xl border border-stone-200 bg-white p-3 text-sm text-stone-600">{people.length?"None of these relationships has a uniquely resolved home city yet.":"No matching relationships."}</p>}

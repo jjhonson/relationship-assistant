@@ -5,7 +5,7 @@ import type {DirectoryCriterion} from "./network-directory";
  * This is only presentation intent; server-side parsing is authoritative. */
 export function isDirectoryQuestionDraft(text:string):boolean{
   const line=text.trim();
-  return isNetworkQuestion(line)||/^(?:(?:who|which|what|where|how)(?:\s|$)|do i(?:\s|$)|show me(?:\s|$)|find me(?:\s|$))/i.test(line)||line.endsWith("?");
+  return isNetworkQuestion(line)||/^(?:(?:who|which|what|where|how)(?:\s|$)|do i(?:\s|$)|show me(?:\s|$)|find me(?:\s|$)|within(?:\s|$)|in a \d)/i.test(line)||line.endsWith("?");
 }
 export function keywordCriterion(text:string):DirectoryCriterion{
   const query=text.trim().replace(/\s+/g," ");
