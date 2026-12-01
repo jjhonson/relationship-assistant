@@ -16,7 +16,11 @@ export const metadata: Metadata = {
 export default async function RootLayout({ children }: { children: React.ReactNode }) {
   const people = (await listRelationships()).map((person) => ({ id: person.id, label: person.personLabel }));
   const captureAvailable = Boolean(process.env.OPENAI_API_KEY);
-  const questionAvailable = captureAvailable || (process.env.NODE_ENV === "development" && getDatasetMode() === "fictional" && (!process.env.RA_STORAGE_BACKEND || process.env.RA_STORAGE_BACKEND === "json"));
+  const datasetMode = getDatasetMode();
+  const fictionalDevelopment = process.env.NODE_ENV === "development" && datasetMode === "fictional";
+  const questionAvailable = captureAvailable || (fictionalDevelopment && (!process.env.RA_STORAGE_BACKEND || process.env.RA_STORAGE_BACKEND === "json"));
+  const networkQuestionAvailable = fictionalDevelopment ||
+    (process.env.NODE_ENV === "production" && datasetMode === "personal" && process.env.CODESPACES === "true");
   return (
     <html lang="en">
       <body className="min-h-screen">
@@ -38,12 +42,12 @@ export default async function RootLayout({ children }: { children: React.ReactNo
               </Link>
             </nav>
             <span className="rounded-full border border-stone-200 bg-stone-50 px-3 py-1 text-xs text-stone-500">
-              {getDatasetMode() === "personal" ? "Personal alpha" : "Fictional development"}
+              {datasetMode === "personal" ? "Personal alpha" : "Fictional development"}
             </span>
           </div>
         </header>
         <main className="mx-auto max-w-5xl px-4 py-5 sm:px-6 sm:py-7">
-          <ConversationEntry people={people} captureAvailable={captureAvailable} questionAvailable={questionAvailable} />
+          <ConversationEntry people={people} captureAvailable={captureAvailable} questionAvailable={questionAvailable} networkQuestionAvailable={networkQuestionAvailable} />
           {children}
         </main>
         <footer className="mx-auto max-w-4xl px-4 pb-5 sm:px-6">

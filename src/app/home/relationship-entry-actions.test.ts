@@ -257,6 +257,19 @@ describe("read-only person entry routing",()=>{
     expect(fetchMock).not.toHaveBeenCalled();noWrites();
   });
 
+  it("answers employer queries and recognized unsupported network questions without model or write calls",async()=>{
+    const {p,other}=fixtures();
+    p.durableFacts.push({id:"company",category:"Work",label:"Company",value:"Example Labs",
+      sourceIds:["pasted:pet"],firstObservedAt:"2024-04-12",lastObservedAt:"2024-04-12"});
+    mocks.listRelationships.mockResolvedValue([p,other]);
+    const fetchMock=vi.fn();vi.stubGlobal("fetch",fetchMock);
+    expect(await submitHomeText({text:"Who do I know at Example Labs?",submissionId})).toMatchObject({
+      state:"answer",evidence:[{relationshipId:"rowan",label:"Rowan Taylor",value:"Example Labs"}]});
+    expect(await submitHomeText({text:"Who do I know who lives near Boston?",submissionId,choices:{kind:"note",relationshipId:"rowan"}})).toMatchObject({
+      state:"answer",evidence:[],message:expect.stringContaining("Nothing was saved")});
+    expect(fetchMock).not.toHaveBeenCalled();noWrites();
+  });
+
   it("captures a structured meeting export with Me/Them or no speakers in the selected record",async()=>{
     vi.stubEnv("OPENAI_API_KEY","fixture");
     vi.useFakeTimers({toFake:["Date"]});

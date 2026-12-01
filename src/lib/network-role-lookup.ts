@@ -1,40 +1,64 @@
+import {matchNetworkRoleQuestion} from "./network-query-intent";
 import type { RelationshipRecord } from "./relationship-record";
 import type { AnswerEvidence, PersonEntryAnswer } from "./relationship-entry";
 import { professionalRole,professionalRoles,type ProfessionalRole } from "./contact-normalization";
 import { relationshipContactFields } from "./relationship-overview";
 import { validPastDate } from "./connection-journey";
 
-type Query={role:ProfessionalRole;mode:"latest"|"former"|"ever"}|{message:string};
+type RecordedTitle={title:string;exactValues:string[]};
+type RoleQuery={role:ProfessionalRole|RecordedTitle;mode:"latest"|"former"|"ever"};
+type Query=RoleQuery|{message:string};
+
+const titleKey=(value:string)=>value.trim().toLowerCase().replace(/\s+/g," ").replace(/\.$/,"")
+  .replace(/^vp\b/,"vice president").replace(/\bco[ -]?founder\b/g,"co-founder");
+const formerPrefix=/^(?:former|previously|retired)\s+/i;
+function recordedTitleQuery(value:string):RecordedTitle|null{
+  const key=titleKey(value);
+  if(/^(?:founders?|co-founders?)$/.test(key))
+    return {title:key.startsWith("co-")?"Co-founder":"Founder or co-founder",exactValues:key.startsWith("co-")?["co-founder"]:["founder","co-founder"]};
+  // A title lookup, not semantic experience classification. Do not turn a
+  // geography, employer or general network question into a role prediction.
+  if(key.length<=90&&/^[\p{L}\p{M}\d &,'./()-]+$/u.test(key)&&
+      /^(?:vice president|director|head of|senior director|senior vice president|executive vice president|engineering manager|product manager|software engineer|recruiter|advisor|partner|managing partner|general counsel)(?:\b|$)/i.test(key))
+    return {title:value,exactValues:[key]};
+  return null;
+}
 
 /** An intentionally small local read-only question path. Do not send a
  * private directory to a model, and never route an unsupported recognized
  * network-role question into capture. */
 export function parseNetworkRoleQuery(text:string):Query|null{
-  const line=text.trim();
-  if(!line||line.length>180||/[\r\n]/.test(line))return null;
-  const which=/^(?:which|what)\s+(.+?)\s+(?:do i know|are in my (?:network|contacts|relationships)|are among my contacts|have i met)\??$/i.exec(line);
-  const who=/^who\s+(?:(?:in my (?:network|contacts|relationships))|(?:do i know who))\s+(is|are|was|were|has been|have been)\s+(?:(?:a|an|the)\s+)?(.+?)\??$/i.exec(line);
-  if(!which&&!who)return null;
-  let roleText=(which?.[1]??who?.[2]??"").trim();
+  const match=matchNetworkRoleQuestion(text);
+  if(!match)return null;
+  const {which,who,contracted,any}=match;
+  let roleText=(which?.[1]??who?.[2]??contracted?.[1]??any?.[1]??"").trim();
   let mode: "latest"|"former"|"ever"=who&&/^(?:was|were|has been|have been)$/i.test(who[1])?"ever":"latest";
   if(/^(?:former|past|previous)\s+/i.test(roleText)){mode="former";roleText=roleText.replace(/^(?:former|past|previous)\s+/i,"");}
   else if(/^current\s+/i.test(roleText)){mode="latest";roleText=roleText.replace(/^current\s+/i,"");}
-  roleText=roleText.replace(/^([a-z]{2,6})(?:['’]s|s)$/i,"$1").replace(/\bofficers$/i,"Officer");
+  roleText=roleText.replace(/^([a-z]{2,6})(?:['’]s|s)$/i,"$1")
+    .replace(/\b(officer|director|president|manager|engineer|recruiter|advisor|partner)s\b/gi,"$1");
   if(/^cro$/i.test(roleText))return {message:"Do you mean Chief Revenue Officer or Chief Risk Officer? Ask using the full title."};
   if(/^cco$/i.test(roleText))return {message:"Do you mean Chief Commercial, Customer, or Compliance Officer? Ask using the full title."};
   if(/^cio$/i.test(roleText))return {message:"Do you mean Chief Information Officer or Chief Investment Officer? Ask using the full title."};
-  const role=professionalRole(roleText);
-  return role?{role,mode}:{message:"I can currently search saved executive titles, such as CFO or Chief Executive Officer. Broader network questions aren't supported yet."};
+  const role=professionalRole(roleText)??recordedTitleQuery(roleText);
+  return role?{role,mode}:{message:"I can search saved job titles, such as CFO, co-founder or VP of Engineering. Broader network questions about expertise or experience are not supported yet."};
 }
 type Hit={personLabel:string;rank:number;evidence:AnswerEvidence};
 const formerLabel=/^(?:former|past|previous|earlier)\s+(?:job\s+)?(?:title|role|position)$/i;
 
-function matchPerson(person:RelationshipRecord,query:Extract<Query,{role:ProfessionalRole}>,today:string):Hit|null{
+function matchPerson(person:RelationshipRecord,query:RoleQuery,today:string):Hit|null{
   const {role,mode}=query;
   const field=relationshipContactFields(person,today).find(item=>item.label==="Title");
   const known=new Map(person.sources.map(source=>[source.id,source]));
   const hits:Hit[]=[];
-  const contains=(value:string)=>professionalRoles(value).some(item=>item.code===role.code);
+  const contains=(value:string)=>{
+    if("code" in role)return professionalRoles(value).some(item=>item.code===role.code);
+    const key=titleKey(value.replace(formerPrefix,""));
+    if(role.exactValues.includes(key))return true;
+    // Only the explicit founder facet permits matching a constituent role.
+    return role.exactValues.some(t=>t==="founder"||t==="co-founder")&&
+      key.split(/\s+(?:and|&|\/)\s+/i).some(part=>role.exactValues.includes(part));
+  };
   function add(value:string,day:string,status:string,rank:number,sources:AnswerEvidence["sources"]){
     if(!sources.length||!validPastDate(day,today))return;
     hits.push({personLabel:person.personLabel,rank,evidence:{
@@ -44,7 +68,7 @@ function matchPerson(person:RelationshipRecord,query:Extract<Query,{role:Profess
   }
   if(mode!=="former"&&field){
     for(const item of field.values){
-      if(!contains(item.value))continue;
+      if(formerPrefix.test(item.value)||!contains(item.value))continue;
       const primary=field.primary===item;
       const confirmed=primary&&!!field.userConfirmedOn;
       const sources=item.observations.filter(source=>source.attribution==="value"&&validPastDate(source.observedAt,today))
@@ -59,14 +83,14 @@ function matchPerson(person:RelationshipRecord,query:Extract<Query,{role:Profess
   for(const fact of person.durableFacts){
     if(fact.category!=="Work"||!contains(fact.value))continue;
     const isFormer=formerLabel.test(fact.label.trim())||
-      (professionalRole(fact.value)?.status==="former"&&/^(?:current |job )?(?:title|role|position)$/i.test(fact.label.trim()));
+      ((professionalRole(fact.value)?.status==="former"||formerPrefix.test(fact.value))&&/^(?:current |job )?(?:title|role|position)$/i.test(fact.label.trim()));
     if(!isFormer)continue;
     const sources=fact.sourceIds.flatMap(id=>{
       const s=known.get(id);
       return s&&s.observedAt===fact.lastObservedAt&&validPastDate(s.observedAt,today)?
         [{label:s.label,source:s.source,observedAt:s.observedAt}]:[];
     });
-    add(role.title,fact.lastObservedAt,"Explicitly recorded former role",1,sources);
+    add("code" in role?role.title:fact.value,fact.lastObservedAt,"Explicitly recorded former role",1,sources);
   }
   return hits.sort((a,b)=>a.rank-b.rank||b.evidence.observedAt.localeCompare(a.evidence.observedAt))[0]??null;
 }

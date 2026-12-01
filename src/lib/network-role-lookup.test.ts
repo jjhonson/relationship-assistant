@@ -34,6 +34,19 @@ describe("read-only saved-network role lookup",()=>{
     expect(answerNetworkRoleQuestion("Which CFOs do I know?",[corrected],today)?.evidence[0].status).toContain("Other or earlier");
     expect(answerNetworkRoleQuestion("Which former CFOs do I know?",[corrected],today)?.evidence).toEqual([]);
   });
+  it("understands common conversational phrasing and recorded titles without guessing expertise",()=>{
+    const cfo=fixture("Fictional Alex","CFO");
+    const founder=fixture("Fictional Blake","Co-founder & CEO");
+    const past=fixture("Fictional Jordan","Former co-founder");
+    const vp=fixture("Fictional Riley","Vice President of Engineering");
+    const people=[cfo,founder,past,vp];
+    for(const text of ["Who do I know that's a CFO?","Who do I know who is a CFO?","Do I know any CFOs?"])
+      expect(answerNetworkRoleQuestion(text,people,today)?.evidence.map(i=>i.label)).toEqual(["Fictional Alex"]);
+    expect(answerNetworkRoleQuestion("Which founders do I know?",people,today)?.evidence.map(i=>i.label)).toEqual(["Fictional Blake","Fictional Jordan"]);
+    expect(answerNetworkRoleQuestion("Which former founders do I know?",people,today)?.evidence.map(i=>i.label)).toEqual(["Fictional Jordan"]);
+    expect(answerNetworkRoleQuestion("Who in my network is a VP of Engineering?",people,today)?.evidence.map(i=>i.label)).toEqual(["Fictional Riley"]);
+    expect(answerNetworkRoleQuestion("Who do I know who is an expert in logistics?",people,today)?.evidence).toEqual([]);
+  });
   it("asks about ambiguous acronyms and does not interpret notes as searches",()=>{
     expect(parseNetworkRoleQuery("Which CROs do I know?")).toMatchObject({message:expect.stringContaining("Chief Revenue Officer")});
     expect(parseNetworkRoleQuery("I met a CFO yesterday.")).toBeNull();

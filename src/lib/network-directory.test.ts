@@ -11,7 +11,7 @@ const lookup=createGeoNamesLookup({version:1,provider:"GeoNames",dataset:"cities
   [3,"Sample City","Sample City","US","United States","USA","CO","Colorado","Colorado","Example County","Example County",39,-104,1000],
 ]});
 function person(id:string,label:string,contact:string|null,context?:"Former colleague"|"Recruiter"){
-  const p=createManualRelationshipRecord(label,context);p.id=id;p.lastInteractionAt=contact;return p;
+  const p=createManualRelationshipRecord(label,context,undefined,new Date(day+"T12:00:00Z"));p.id=id;p.lastInteractionAt=contact;return p;
 }
 function fact(p:RelationshipRecord,category:"Work"|"Location"|"Personal",label:string,value:string,date=day){
   const id="fixture:"+p.sources.length;
@@ -86,10 +86,16 @@ describe("source-backed network directory",()=>{
   it("marks inferred context and uses explicit labels instead when present",()=>{
     const p=person("p","Taylor Fictional",null);
     fact(p,"Work","Company","Example");
-    p.inferredRelationshipContexts=[{value:"Professional contact",sourceIds:[p.sources[0].id],lastSuggestedAt:day,verification:"Unverified"}];
+    p.inferredRelationshipContexts=[{value:"Professional contact",sourceIds:[p.durableFacts[0].sourceIds[0]],lastSuggestedAt:day,verification:"Unverified"}];
     expect(projectDirectoryPerson(p,today,lookup).contexts).toEqual([{value:"Professional contact",suggested:true}]);
     p.relationshipContexts=["Former colleague"];
     expect(projectDirectoryPerson(p,today,lookup).contexts).toEqual([{value:"Former colleague",suggested:false}]);
+  });
+  it("does not show suggestions backed only by future-dated sources",()=>{
+    const p=person("p","Taylor Fictional",null);
+    fact(p,"Work","Company","Example","2026-12-01");
+    p.inferredRelationshipContexts=[{value:"Professional contact",sourceIds:p.durableFacts[0].sourceIds,lastSuggestedAt:day,verification:"Unverified"}];
+    expect(projectDirectoryPerson(p,today,lookup).contexts).toEqual([]);
   });
   it("does not guess when reference is absent or residence has contradictory latest evidence",()=>{
     expect(projectDirectoryPerson(a,today,()=>({kind:"unavailable"})).homeStatus).toBe("review");

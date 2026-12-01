@@ -10,6 +10,7 @@ import { captureAttachmentAccept, classifyCaptureAttachment, clipboardPhoto, has
 import type { PersonEntryAnswer } from "@/lib/relationship-entry";
 import type { ContactEditReview } from "@/lib/contact-edit-review";
 import { shouldSubmitComposerKey } from "@/lib/composer-keyboard";
+import { composerSubmissionAvailable } from "@/lib/composer-availability";
 import { meetingHeaderDay, recentAssumedMeetingDay, parseMeetingExport } from "@/lib/meeting-export";
 
 type Clarify = Extract<HomeCapturePlan, { state: "clarify" }>;
@@ -41,13 +42,14 @@ const kinds: Array<{ value: "conversation" | "note" | "moment"; label: string }>
 
 /** One Save, one concrete question only if the meaning needs clarification. */
 export default function HomeCapture({
-  people, contextRelationshipId, compact = false, captureAvailable = true, questionAvailable = false, onDraftChange,
+  people, contextRelationshipId, compact = false, captureAvailable = true, questionAvailable = false, networkQuestionAvailable = false, onDraftChange,
 }: {
   people: HomePersonChoice[];
   contextRelationshipId?: string;
   compact?: boolean;
   captureAvailable?: boolean;
   questionAvailable?: boolean;
+  networkQuestionAvailable?: boolean;
   onDraftChange?: (active: boolean) => void;
 }) {
   const router = useRouter();
@@ -74,7 +76,12 @@ export default function HomeCapture({
   // Reuse this key after network uncertainty; never create another record on retry.
   const submissionRef = useRef<string | null>(null);
   const attachmentRef = useRef<HTMLInputElement>(null);
-  const canSubmit = captureAvailable || (!!contextRelationshipId && questionAvailable && !photo);
+  const canSubmit = composerSubmissionAvailable({text,captureAvailable,questionAvailable,networkQuestionAvailable,
+    hasContext:!!contextRelationshipId,hasPhoto:!!photo,importedTextFile});
+  const networkOnly = !captureAvailable && !contextRelationshipId && networkQuestionAvailable;
+  const unavailableMessage = networkOnly
+    ? "Ask about saved employers or job titles. Memory capture is unavailable in this environment."
+    : "This request is unavailable in the current environment.";
   // Optional browser-local preview only; the server independently validates
   // the submitted date against the configured user-local day.
   const localDay=new Intl.DateTimeFormat("sv-SE",{year:"numeric",month:"2-digit",day:"2-digit"}).format(new Date());
@@ -300,7 +307,7 @@ export default function HomeCapture({
         <p className="px-3 pt-1 text-xs font-medium text-stone-500">About {currentPersonLabel}</p>
       )}
       <form onSubmit={submit}>
-        <label className="sr-only" htmlFor="home-capture-input">What do you want to remember?</label>
+        <label className="sr-only" htmlFor="home-capture-input">Ask or remember something</label>
         <textarea
           id="home-capture-input" value={text}
           onChange={(event) => changeText(event.target.value)}
@@ -434,19 +441,20 @@ export default function HomeCapture({
             )}
           </div>
           <button type="submit" disabled={saving || importing || !canSubmit}
-            aria-label={contactReview?"Apply contact changes":contextRelationshipId ? clarification ? "Continue" : "Submit relationship request" : clarification ? "Continue" : "Save memory"}
-            title={!canSubmit ? "This request is unavailable in the current environment" : undefined}
-            aria-describedby={!canSubmit ? "capture-unavailable" : undefined}
-            className="rounded-xl bg-stone-900 px-4 py-2.5 text-sm font-medium text-white transition-colors hover:bg-stone-700 disabled:cursor-wait disabled:opacity-50">
-            {importing ? "Reading…" : saving ? (contextRelationshipId ? "Working…" : "Saving…") : contactReview?"Apply changes":clarification ? "Continue" : contextRelationshipId ? null : "Save"}
-            {contextRelationshipId && !saving && !importing && !clarification&&!contactReview
+            aria-label={contactReview?"Apply contact changes":clarification?"Continue":"Submit request"}
+            aria-busy={saving || importing}
+            title={!canSubmit ? unavailableMessage : undefined}
+            aria-describedby={networkOnly || !canSubmit ? "capture-unavailable" : undefined}
+            className="rounded-xl bg-stone-900 px-4 py-2.5 text-sm font-medium text-white transition-colors hover:bg-stone-700 disabled:cursor-not-allowed disabled:opacity-50">
+            {importing ? "Reading…" : saving ? "Working…" : contactReview?"Apply changes":clarification ? "Continue" : null}
+            {!saving && !importing && !clarification&&!contactReview
               ? <span aria-hidden="true" className="text-lg leading-none">↑</span>
               : <span aria-hidden="true" className="ml-2">↗</span>}
           </button>
         </div>
       </form>
 
-      {!canSubmit && <p id="capture-unavailable" className="sr-only">This request is unavailable in the current environment.</p>}
+      {(networkOnly || !canSubmit) && <p id="capture-unavailable" className={networkOnly?"mt-2 px-3 text-xs text-stone-500":"sr-only"}>{unavailableMessage}</p>}
       {reply && <div aria-live="polite" className="mt-3 space-y-2 border-t border-stone-100 px-3 pt-3 text-sm">
         <div className="flex items-start justify-between gap-2"><p className="font-medium text-stone-800">{reply.question || "Capture needs attention"}</p><button type="button" onClick={() => setReply(null)} aria-label="Close answer" className="text-stone-500 hover:text-stone-900">×</button></div>
         <p className="whitespace-pre-line leading-relaxed text-stone-900">{reply.result.message}</p>

@@ -9,7 +9,7 @@ import { priorPastedReceipt, pastedCaptureDestination } from "@/lib/pasted-submi
 import { parseContactAssertions, priorContactAssertionReceipt, contactAssertionDestination } from "@/lib/contact-assertions";
 import { mayProposeContactEdit } from "@/lib/contact-edit-review";
 import { parseMeetingExport, hasMultipleMeetingTranscriptSections } from "@/lib/meeting-export";
-import { answerNetworkRoleQuestion } from "@/lib/network-role-lookup";
+import { answerNetworkQuestion } from "@/lib/network-lookup";
 import { CapturePipelineError, captureFailureMessage, captureModelFailure, type CaptureFailureStage } from "@/lib/capture-failure";
 import { planHomeCapture, type HomeCaptureChoices } from "@/lib/home-direct-capture";
 import { getCapture, getRelationship, listRelationships, listCapturesForRelationship, savePersonalMoment, saveContactAssertion } from "@/lib/relationship-store";
@@ -173,8 +173,8 @@ export async function submitHomeText(input: {
   if(receipt.kind==="saved")return {state:"saved" as const,destination:pastedCaptureDestination(receipt.relationshipId,receipt.sourceId)};
   if(receipt.kind==="conflict")return {state:"failed" as const,stage:"validate" as const,
     message:"This save attempt is already associated with different saved material. Check the relationship before starting a new entry."};
-  if(!input.contextRelationshipId&&!input.importedTextFile&&!input.choices?.kind&&!looksLikePastedConversation(input.text)){
-    const networkAnswer=answerNetworkRoleQuestion(input.text,known,today);
+  if(!input.contextRelationshipId&&!input.importedTextFile&&!looksLikePastedConversation(input.text)){
+    const networkAnswer=answerNetworkQuestion(input.text,known,today);
     if(networkAnswer)return networkAnswer;
   }
   stage="validate";
