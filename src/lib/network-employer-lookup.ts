@@ -1,3 +1,4 @@
+import {matchNetworkEmployerQuestion} from "./network-query-intent";
 import type {RelationshipRecord} from "./relationship-record";
 import type {AnswerEvidence,PersonEntryAnswer} from "./relationship-entry";
 import {relationshipContactFields} from "./relationship-overview";
@@ -15,12 +16,7 @@ function companyKey(value:string){
     .replace(/(?:,\s*|\s+)(?:incorporated|inc\.?|llc\.?|ltd\.?|limited|corp\.?|corporation)$/i,"").trim();
 }
 export function parseNetworkEmployerQuery(text:string):Query|null{
-  const line=text.trim().replace(/\?$/,"").trim();
-  if(!line||line.length>180||/[\r\n]/.test(line))return null;
-  const direct=/^(?:who\s+do i know|who\s+in my (?:network|contacts|relationships)|which\s+(?:people|contacts|relationships)(?:\s+(?:do i know|in my (?:network|contacts|relationships)))?)\s+(?:(?:who|that)\s+)?(works?|worked|used to work|has worked|have worked|is|are|was|were)?\s*(?:at|for)\s+(.+)$/i.exec(line);
-  const plain=/^who\s+(works?|worked|used to work|has worked|have worked)\s+(?:at|for)\s+(.+)$/i.exec(line);
-  const any=/^do i know\s+(?:anyone|anybody|any people|any contacts)\s+(?:(?:who|that)\s+)?(works?|worked|used to work|has worked|have worked)?\s*(?:at|for)\s+(.+)$/i.exec(line);
-  const match=direct??plain??any;
+  const match=matchNetworkEmployerQuestion(text);
   if(!match)return null;
   const verb=(match[1]??"").toLowerCase();
   let company=match[2].trim();

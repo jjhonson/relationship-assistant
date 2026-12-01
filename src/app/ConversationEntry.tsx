@@ -10,10 +10,11 @@ import { conversationScope, personForPath, type ConversationDraft } from "@/lib/
 
 /** Keep a single capture instance mounted across navigation. The directory
  * handles lookup; only Home and the actual relationship record show input. */
-export default function ConversationEntry({ people, captureAvailable, questionAvailable }: {
+export default function ConversationEntry({ people, captureAvailable, questionAvailable, networkQuestionAvailable }: {
   people: HomePersonChoice[];
   captureAvailable: boolean;
   questionAvailable: boolean;
+  networkQuestionAvailable: boolean;
 }) {
   const pathname = usePathname();
   const isHome = pathname === "/";
@@ -28,7 +29,7 @@ export default function ConversationEntry({ people, captureAvailable, questionAv
   const resumeHref = scopedPerson ? "/relationships/" + encodeURIComponent(scopedPerson.id) : "/";
   return (
     <div className={visible ? "mx-auto w-full max-w-4xl " + (isHome ? "mb-12 pt-2 sm:mb-14 sm:pt-8" : "mb-6") : draft ? "mx-auto mb-4 max-w-4xl" : ""}>
-      {isHome && <h1 className="mb-5 text-center text-3xl font-semibold tracking-tight text-stone-950 sm:mb-7 sm:text-4xl">What would you like to remember?</h1>}
+      {isHome && <h1 className="mb-5 text-center text-3xl font-semibold tracking-tight text-stone-950 sm:mb-7 sm:text-4xl">What would you like to ask or remember?</h1>}
       {!visible && draft && (
         <div role="status" className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-stone-200 bg-white px-3 py-2 text-xs text-stone-600">
           <span>{scopeUnavailable ? "Unsaved draft for a person no longer available." : "Unsaved draft" + (scopedPerson ? " about " + scopedPerson.label : " on Home")}</span>
@@ -38,6 +39,7 @@ export default function ConversationEntry({ people, captureAvailable, questionAv
       <div hidden={!visible}>
         <HomeCapture key={scope ?? "all"} people={people} contextRelationshipId={scope} compact={!!scope}
           captureAvailable={captureAvailable && !scopeUnavailable} questionAvailable={questionAvailable && !scopeUnavailable}
+          networkQuestionAvailable={networkQuestionAvailable && !scopeUnavailable}
           onDraftChange={(active) => setDraft((previous) => active ? previous ?? { relationshipId: scope ?? null } : null)} />
       </div>
     </div>

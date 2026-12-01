@@ -1,3 +1,4 @@
+import {isNetworkQuestion} from "./network-query-intent";
 import type {RelationshipRecord} from "./relationship-record";
 import type {PersonEntryAnswer} from "./relationship-entry";
 import {answerNetworkEmployerQuestion} from "./network-employer-lookup";
@@ -10,9 +11,7 @@ export function answerNetworkQuestion(text:string,people:readonly RelationshipRe
   if(employer)return employer;
   const role=answerNetworkRoleQuestion(text,people,today);
   if(role)return role;
-  const line=text.trim();
-  if(!line||line.length>180||/[\r\n]/.test(line))return null;
-  if(!/^(?:who\s+(?:do i know|in my (?:network|contacts|relationships))\b|do i know\s+(?:anyone|anybody|any)\b|which\s+(?:people|contacts|relationships)\s+(?:do i know|in my (?:network|contacts|relationships))\b)/i.test(line))return null;
+  if(!isNetworkQuestion(text))return null;
   return {state:"answer",offline:false,retainInput:false,evidence:[],
     message:"I can currently search saved job titles and employers. Broader network questions and geographic radius searches are not supported yet. Nothing was saved."};
 }

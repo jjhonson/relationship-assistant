@@ -1,3 +1,4 @@
+import {matchNetworkRoleQuestion} from "./network-query-intent";
 import type { RelationshipRecord } from "./relationship-record";
 import type { AnswerEvidence, PersonEntryAnswer } from "./relationship-entry";
 import { professionalRole,professionalRoles,type ProfessionalRole } from "./contact-normalization";
@@ -27,13 +28,9 @@ function recordedTitleQuery(value:string):RecordedTitle|null{
  * private directory to a model, and never route an unsupported recognized
  * network-role question into capture. */
 export function parseNetworkRoleQuery(text:string):Query|null{
-  const line=text.trim();
-  if(!line||line.length>180||/[\r\n]/.test(line))return null;
-  const which=/^(?:which|what)\s+(.+?)\s+(?:do i know|are in my (?:network|contacts|relationships)|are among my contacts|have i met)\??$/i.exec(line);
-  const who=/^who\s+(?:(?:in my (?:network|contacts|relationships))|(?:do i know (?:who|that)))\s+(is|are|was|were|has been|have been)\s+(?:(?:a|an|the)\s+)?(.+?)\??$/i.exec(line);
-  const contracted=/^who\s+do i know\s+(?:who|that)['’]s\s+(?:(?:a|an|the)\s+)?(.+?)\??$/i.exec(line);
-  const any=/^do i know\s+(?:any|a|an)\s+(.+?)\??$/i.exec(line);
-  if(!which&&!who&&!contracted&&!any)return null;
+  const match=matchNetworkRoleQuestion(text);
+  if(!match)return null;
+  const {which,who,contracted,any}=match;
   let roleText=(which?.[1]??who?.[2]??contracted?.[1]??any?.[1]??"").trim();
   let mode: "latest"|"former"|"ever"=who&&/^(?:was|were|has been|have been)$/i.test(who[1])?"ever":"latest";
   if(/^(?:former|past|previous)\s+/i.test(roleText)){mode="former";roleText=roleText.replace(/^(?:former|past|previous)\s+/i,"");}
