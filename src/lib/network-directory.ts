@@ -14,15 +14,26 @@ export type DirectoryPerson={
   lastContact:string;
   daysSinceContact:number|null;
 };
+/** Distances are approximate public city-center great-circle distances.
+ * Unknown homes are tracked separately, never treated as outside the radius. */
+export type DirectoryRadiusCriterion={kind:"radius";key:string;label:string;
+  origin:{id:number;label:string};distance:number;unit:"mi"|"km";
+  matches:{id:string;distance:number}[];unknownIds:string[]};
+export function radiusDistanceLabel(criterion:DirectoryRadiusCriterion,personId:string){
+  const match=criterion.matches.find(item=>item.id===personId);
+  if(!match)return "";
+  return "About "+(match.distance===0?"0":Math.round(match.distance).toLocaleString("en-US"))+" "+criterion.unit+" from "+criterion.origin.label+" (city centers)";
+}
 /** Search criteria are transient UI state, not saved relationship facts.
  * Recorded matches contain only identity and the compact evidence explanation
  * required to avoid presenting historical observations as current employment. */
 export type DirectoryCriterion=
+  | DirectoryRadiusCriterion
   | {kind:"keyword";key:string;label:string;query:string}
   | {kind:"recorded";key:string;label:string;mode:"latest"|"former"|"ever";
       matches:{id:string;value:string;status:string;observedAt:string}[]};
 export type DirectoryQuestionResult=
-  | {state:"applied";criterion:Extract<DirectoryCriterion,{kind:"recorded"}>;note?:string}
+  | {state:"applied";criterion:Extract<DirectoryCriterion,{kind:"recorded"|"radius"}>;note?:string}
   | {state:"unsupported";message:string};
 export type DirectorySort="last-name"|"first-name"|"recent"|"oldest";
 export type DirectoryFilters={
@@ -101,7 +112,7 @@ function searchable(person:DirectoryPerson){
 export function filterNetworkDirectory(people:readonly DirectoryPerson[],filters:DirectoryFilters,criteria:readonly DirectoryCriterion[]=[]):DirectoryPerson[]{
   const keywordTexts=criteria.flatMap(c=>c.kind==="keyword"?[c.query]:[]);
   const tokens=fold([filters.query,...keywordTexts].join(" ")).split(/\s+/).filter(Boolean);
-  const matchSets=criteria.flatMap(c=>c.kind==="recorded"?[new Set(c.matches.map(m=>m.id))]:[]);
+  const matchSets=criteria.flatMap(c=>c.kind==="recorded"||c.kind==="radius"?[new Set(c.matches.map(m=>m.id))]:[]);
   return people.filter(person=>{
     if(matchSets.some(ids=>!ids.has(person.id)))return false;
     if(tokens.length&&!tokens.every(token=>searchable(person).includes(token)))return false;

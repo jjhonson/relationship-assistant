@@ -1,4 +1,6 @@
 import type {RelationshipRecord} from "./relationship-record";
+import type {CityLookup} from "./geonames-lookup";
+import {resolveNetworkRadiusQuery} from "./network-radius";
 import type {DirectoryQuestionResult} from "./network-directory";
 import type {AnswerEvidence} from "./relationship-entry";
 import {parseNetworkEmployerQuery,findNetworkEmployerMatches} from "./network-employer-lookup";
@@ -24,9 +26,11 @@ function applied(kind:"employer"|"title",subject:string,mode:Mode,hits:RankedEvi
 
 /** Share the Home matchers, without Home's 50-result answer-display limit.
  * Never send records, source labels or transcript contents to the client. */
-export function resolveDirectoryQuestion(text:string,people:readonly RelationshipRecord[],today:string):DirectoryQuestionResult{
+export function resolveDirectoryQuestion(text:string,people:readonly RelationshipRecord[],today:string,lookup?:CityLookup):DirectoryQuestionResult{
   if(typeof text!=="string"||!text.trim()||text.length>180||/[\r\n]/.test(text))
-    return unsupported("Ask one short question about a saved employer or job title.");
+    return unsupported("Ask one short question about a saved employer, job title or geographic radius.");
+  const radius=resolveNetworkRadiusQuery(text,people,today,lookup);
+  if(radius)return radius;
   const employer=parseNetworkEmployerQuery(text);
   if(employer){
     if("message" in employer)return unsupported(employer.message);
@@ -37,5 +41,5 @@ export function resolveDirectoryQuestion(text:string,people:readonly Relationshi
     if("message" in role)return unsupported(role.message);
     return applied("title",role.role.title,role.mode,findNetworkRoleMatches(role,people,today));
   }
-  return unsupported("I can currently filter by saved employers and job titles. Use the location and contact-date filters to refine your results. No criteria changed.");
+  return unsupported("I can currently filter by saved employers, job titles and a radius around a specified city. Use the location and contact-date filters to refine your results. No criteria changed.");
 }
