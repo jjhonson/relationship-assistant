@@ -294,10 +294,10 @@ export default function HomeCapture({
   return (
     <section aria-label={currentPersonLabel ? "Remember something about " + currentPersonLabel : "Remember something"}
       onDragEnter={enterDropArea} onDragOver={overDropArea} onDragLeave={leaveDropArea} onDrop={dropAttachment}
-      className={"relative rounded-3xl border bg-white p-3 shadow-[0_8px_32px_rgba(28,25,23,0.05)] sm:p-4 " +
+      className={"ra-composer relative border p-3 sm:p-4 " +
         (draggingFile ? "border-stone-500 ring-2 ring-stone-300" : "border-stone-300")}>
       {draggingFile && (
-        <div aria-hidden="true" className="pointer-events-none absolute inset-0 z-10 flex items-center justify-center rounded-3xl bg-white/85 p-4 text-center">
+        <div aria-hidden="true" className="pointer-events-none absolute inset-0 z-10 flex items-center justify-center rounded-xl bg-white/85 p-4 text-center">
           <span className="rounded-xl border border-stone-300 bg-white px-4 py-3 text-sm font-medium text-stone-700 shadow-sm">
             {saving || importing ? "Finish the current request first" : photo ? "Remove the attached image first" : "Drop an image or text file"}
           </span>
@@ -319,10 +319,10 @@ export default function HomeCapture({
             event.preventDefault();
             if (!saving && !importing && canSubmit && (text.trim() || photo)) event.currentTarget.form?.requestSubmit();
           }}
-          rows={compact ? 3 : 6} disabled={saving || importing}
+          rows={compact ? 3 : 4} disabled={saving || importing}
           placeholder={contextPersonLabel ? "Ask or add something about " + contextPersonLabel + "…" :
             PROMPTS[promptIndex]}
-          className={(compact ? "min-h-24 " : "min-h-44 sm:min-h-52 ") + "w-full resize-y rounded-2xl bg-white px-3 py-3 text-base leading-relaxed text-stone-900 outline-none placeholder:text-stone-400 focus-visible:ring-2 focus-visible:ring-stone-300 disabled:opacity-70 sm:px-4"}
+          className={(compact ? "min-h-24 " : "min-h-28 sm:min-h-32 ") + "ra-composer-input w-full resize-y px-3 py-3 text-base leading-relaxed outline-none disabled:opacity-70 sm:px-4"}
         />
 
         {!photo && text.length > 80_000 && (
@@ -445,7 +445,7 @@ export default function HomeCapture({
             aria-busy={saving || importing}
             title={!canSubmit ? unavailableMessage : undefined}
             aria-describedby={networkOnly || !canSubmit ? "capture-unavailable" : undefined}
-            className="rounded-xl bg-stone-900 px-4 py-2.5 text-sm font-medium text-white transition-colors hover:bg-stone-700 disabled:cursor-not-allowed disabled:opacity-50">
+            className="ra-primary-button px-4 py-2.5 text-sm font-medium disabled:cursor-not-allowed disabled:opacity-50">
             {importing ? "Reading…" : saving ? "Working…" : contactReview?"Apply changes":clarification ? "Continue" : null}
             {!saving && !importing && !clarification&&!contactReview
               ? <span aria-hidden="true" className="text-lg leading-none">↑</span>

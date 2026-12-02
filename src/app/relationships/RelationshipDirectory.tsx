@@ -99,7 +99,7 @@ export default function RelationshipDirectory({ people,cityPoints }: { people: D
         </label>
         <div role="group" aria-label="Relationship view" className="ml-auto inline-flex overflow-hidden rounded-lg border border-stone-300 bg-white text-sm">
           {(["list","map"] as const).map(mode=><button type="button" key={mode} aria-pressed={view===mode}
-            className={"px-3 py-2 font-medium "+(view===mode?"bg-stone-800 text-white":"text-stone-600 hover:bg-stone-50")}
+            className={"ra-focus-inset px-3 py-2 font-medium "+(view===mode?"bg-stone-800 text-white":"text-stone-600 hover:bg-stone-50")}
             onClick={()=>setView(mode)}>{mode==="list"?"List":"Map"}</button>)}
         </div>
         {changed&&<button type="button" disabled={searching} onClick={()=>{setFilters(defaultDirectoryFilters);setCriteria([]);setNotice("");}}
@@ -169,7 +169,7 @@ export default function RelationshipDirectory({ people,cityPoints }: { people: D
             return (
               <li key={person.id}>
                 <Link href={"/relationships/"+encodeURIComponent(person.id)}
-                  className="group flex items-center gap-3 px-4 py-3 hover:bg-stone-50 focus-visible:outline-2 focus-visible:outline-inset focus-visible:outline-stone-500">
+                  className="ra-focus-inset group flex items-center gap-3 px-4 py-3 hover:bg-stone-50">
                   <div aria-hidden="true" className="flex size-10 shrink-0 items-center justify-center rounded-full bg-stone-100 text-sm font-medium text-stone-600">{initials||"?"}</div>
                   <div className="min-w-0 flex-1">
                     <p className="break-words text-sm font-medium text-stone-900">{person.label}</p>
