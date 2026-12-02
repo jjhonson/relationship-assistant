@@ -1,137 +1,112 @@
 import Link from "next/link";
 import { dismissHomeOpportunity } from "./home/opportunity-actions";
 import {
-  homeInteractionDate, homeRelationshipDetail,
-  orderHomeRelationships, selectHomeOpportunities,
+  homeInteractionDate, homeRelationshipDetail, orderHomeRelationships, selectHomeOpportunities,
+  type HomeOpportunity,
 } from "@/lib/home-view";
 import { listRelationships } from "@/lib/relationship-store";
+import { personInitials, splitHomeOpportunities } from "@/lib/workspace-presentation";
 
 export const dynamic = "force-dynamic";
+
+function OpportunityTile({ item, featured = false }: { item: HomeOpportunity; featured?: boolean }) {
+  return (
+    <li className={featured ? "ra-tile ra-opportunity ra-feature" : "ra-tile ra-opportunity ra-context-tile"}>
+      <p className="ra-opportunity-label">{item.personLabel} · {item.kind === "commitment" ? "Your commitment" : "Catch up"}</p>
+      <h3 className="ra-opportunity-title">{item.topic}</h3>
+      <p className="ra-opportunity-context">{item.context}</p>
+      {item.evidence.length > 0 && <details className="ra-evidence">
+        <summary>Why this came to mind</summary>
+        <ul className="mt-2 space-y-1.5">
+          {item.evidence.map((source) => {
+            const captureId = source.id.startsWith("capture:") ?
+              source.id.slice("capture:".length) : null;
+            return (
+              <li key={source.id}>
+                <span>{source.label} · {source.observedAt || "Date not recorded"}</span>
+                {captureId && <>{" · "}<Link href={"/captures/" + encodeURIComponent(captureId)} className="ra-inline-link">Source</Link></>}
+              </li>
+            );
+          })}
+        </ul>
+      </details>}
+      <div className="ra-opportunity-actions">
+        <Link href={"/relationships/" + encodeURIComponent(item.relationshipId)} className="ra-action-link">
+          View relationship <span aria-hidden="true">↗</span>
+        </Link>
+        <form action={dismissHomeOpportunity.bind(null, item.relationshipId, item.basisId)}>
+          <button type="submit" className="ra-quiet-button">Not relevant</button>
+        </form>
+      </div>
+    </li>
+  );
+}
 
 export default async function HomePage() {
   const people = await listRelationships();
   const opportunities = selectHomeOpportunities(people, process.env.RELATIONSHIP_USER_LABEL ?? "Jason");
   const relationships = orderHomeRelationships(people);
+  const { featured, remaining } = splitHomeOpportunities(opportunities);
 
   return (
-    <div className="space-y-14 pb-16 sm:space-y-16">
-      <section aria-labelledby="opportunities-heading" className="mx-auto max-w-4xl space-y-5">
-        <h2 id="opportunities-heading"
-          className="text-lg font-semibold tracking-tight text-stone-900">
-          Opportunities to connect
-        </h2>
-
-        {opportunities.length ? (
-          <ul className="grid gap-3 sm:grid-cols-2">
-            {opportunities.map((item) => (
-              <li key={item.id} className="flex flex-col rounded-2xl border border-stone-200 bg-white p-4 shadow-sm sm:p-5">
-                <p className="text-xs font-medium text-stone-500">{item.personLabel} · {item.kind === "commitment" ? "Your commitment" : "Catch up"}</p>
-                <h3 className="mt-1 text-base font-medium leading-snug text-stone-900">
-                  {item.topic}
-                </h3>
-                <p className="mt-2 line-clamp-3 text-sm leading-relaxed text-stone-600">
-                  {item.context}
-                </p>
-                {item.evidence.length > 0 && <details className="mt-3 text-xs text-stone-500">
-                  <summary className="cursor-pointer font-medium hover:text-stone-800">
-                    Why this came to mind
-                  </summary>
-                  <ul className="mt-2 space-y-1.5">
-                    {item.evidence.map((source) => {
-                      const captureId = source.id.startsWith("capture:") ?
-                        source.id.slice("capture:".length) : null;
-                      return (
-                        <li key={source.id}>
-                          <span>{source.label} · {source.observedAt || "Date not recorded"}</span>
-                          {captureId && (
-                            <>
-                              {" · "}
-                              <Link href={"/captures/" + encodeURIComponent(captureId)}
-                                className="underline underline-offset-2 hover:text-stone-800">
-                                Source
-                              </Link>
-                            </>
-                          )}
-                        </li>
-                      );
-                    })}
-                  </ul>
-                </details>}
-                <div className="mt-auto flex items-center justify-between gap-3 pt-5 text-sm">
-                  <Link href={"/relationships/" + encodeURIComponent(item.relationshipId)}
-                    className="font-medium text-stone-800 underline-offset-4 hover:underline">
-                    View relationship <span aria-hidden="true">↗</span>
-                  </Link>
-                  <form action={dismissHomeOpportunity.bind(null, item.relationshipId, item.basisId)}>
-                    <button type="submit"
-                      className="text-xs text-stone-500 underline-offset-4 hover:text-stone-800 hover:underline">
-                      Not relevant
-                    </button>
-                  </form>
-                </div>
-              </li>
-            ))}
+    <div className="ra-home">
+      <section aria-labelledby="opportunities-heading" className="ra-home-section">
+        <h2 id="opportunities-heading" className="ra-section-title">Worth your attention</h2>
+        {featured ? (
+          <ul className="ra-opportunity-grid">
+            <OpportunityTile key={featured.id} item={featured} featured />
+            {remaining.map(item => <OpportunityTile key={item.id} item={item} />)}
           </ul>
         ) : (
-          <p className="text-sm text-stone-500">Nothing worth suggesting yet.</p>
+          <p className="ra-quiet-state">Nothing worth suggesting yet.</p>
         )}
       </section>
 
-      <section aria-labelledby="relationships-heading" className="mx-auto max-w-4xl space-y-5">
-        <div className="flex flex-wrap items-end justify-between gap-4">
-          <div>
-            <h2 id="relationships-heading"
-              className="text-lg font-semibold tracking-tight text-stone-900">
-              Your relationships
-            </h2>
-            <p className="mt-1 text-sm text-stone-500">
-              {relationships.length} {relationships.length === 1 ? "person" : "people"}
-            </p>
-          </div>
-          <Link href="/relationships"
-            className="text-sm font-medium text-stone-700 underline-offset-4 hover:underline">
-            Browse all <span aria-hidden="true">↗</span>
-          </Link>
+      <section aria-labelledby="relationships-heading" className="ra-home-section">
+        <div className="ra-section-heading">
+          <h2 id="relationships-heading" className="ra-section-title">Your people</h2>
+          <Link href="/relationships" className="ra-inline-link">Browse all <span aria-hidden="true">↗</span></Link>
         </div>
+        <Link href="/relationships" className="ra-tile ra-network-tile">
+          <span className="ra-network-count">{relationships.length}</span>
+          <span className="ra-network-copy">
+            <span className="ra-network-label">{relationships.length === 1 ? "Person" : "People"} in your network</span>
+            <span className="ra-network-detail">Explore your directory and map</span>
+          </span>
+          <span aria-hidden="true" className="ra-tile-arrow">↗</span>
+        </Link>
         {relationships.length ? (
-          <ul className="grid gap-3 sm:grid-cols-2">
+          <ul className="ra-people-grid">
             {relationships.map((person) => {
               const detail = homeRelationshipDetail(person);
+              const last = homeInteractionDate(person.lastInteractionAt);
               return (
                 <li key={person.id}>
-                  <Link href={"/relationships/" + encodeURIComponent(person.id)}
-                    className="group flex h-full items-center justify-between gap-4 rounded-xl border border-stone-200 bg-white px-4 py-3.5 transition-colors hover:border-stone-400 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-stone-700">
-                    <span className="min-w-0">
-                      <span className="block truncate text-sm font-medium text-stone-900">{person.personLabel}</span>
-                      {detail && (
-                        <span className="mt-0.5 block truncate text-xs text-stone-500">{detail}</span>
-                      )}
-                      {person.lastInteractionAt && (
-                        <span className="mt-1 block text-xs text-stone-400">
-                          Last spoke {homeInteractionDate(person.lastInteractionAt)}
-                        </span>
-                      )}
+                  <Link href={"/relationships/" + encodeURIComponent(person.id)} className="ra-tile ra-person-tile">
+                    <span aria-hidden="true" className="ra-avatar">{personInitials(person.personLabel)}</span>
+                    <span className="ra-person-copy">
+                      <span className="ra-person-name">{person.personLabel}</span>
+                      {detail && <span className="ra-person-detail">{detail}</span>}
+                      <span className="ra-person-recency">{last === "Not recorded" ? "Last contact not recorded" : "Last spoke " + last}</span>
                     </span>
-                    <span aria-hidden="true" className="shrink-0 text-stone-400 group-hover:text-stone-800">↗</span>
+                    <span aria-hidden="true" className="ra-tile-arrow">↗</span>
                   </Link>
                 </li>
               );
             })}
           </ul>
         ) : (
-          <p className="text-sm text-stone-500">
-            No relationships saved yet. You can start by remembering a conversation above.
-          </p>
+          <p className="ra-quiet-state">No relationships saved yet. Start by remembering a conversation above.</p>
         )}
       </section>
 
-      <details className="mx-auto max-w-4xl border-t border-stone-200 pt-4 text-xs text-stone-500">
-        <summary className="cursor-pointer hover:text-stone-800">Development tools</summary>
+      <details className="ra-development-tools">
+        <summary>Development tools</summary>
         <nav aria-label="Development experiments" className="mt-3 flex flex-wrap gap-x-6 gap-y-2">
-          <Link href="/discover" className="hover:underline">Gmail discovery</Link>
-          <Link href="/pilot" className="hover:underline">Fictional pilot</Link>
-          <Link href="/real-pilot" className="hover:underline">Real-data pilot (not ready)</Link>
-          <Link href="/gmail" className="hover:underline">Gmail proof of concept</Link>
+          <Link href="/discover" className="ra-inline-link">Gmail discovery</Link>
+          <Link href="/pilot" className="ra-inline-link">Fictional pilot</Link>
+          <Link href="/real-pilot" className="ra-inline-link">Real-data pilot (not ready)</Link>
+          <Link href="/gmail" className="ra-inline-link">Gmail proof of concept</Link>
         </nav>
       </details>
     </div>
