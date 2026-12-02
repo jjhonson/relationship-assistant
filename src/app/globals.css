@@ -11,6 +11,7 @@
   --ra-divider: #ded9d2;
   --ra-control-border: #8a8176;
   --ra-accent: #b43d22;
+  --ra-focus-on-dark: #ffb99f;
   --ra-on-accent: #ffffff;
   --ra-feature: #343332;
   --ra-on-feature: #ffffff;
@@ -57,6 +58,9 @@ body {
 .ra-skip-link { position: absolute; z-index: 100; left: 8px; top: 8px; padding: 10px 14px; background: var(--ra-surface); color: var(--ra-text); border: 2px solid var(--ra-control-border); border-radius: 8px; transform: translateY(-160%); }
 .ra-skip-link:focus { transform: none; }
 .ra-shell :where(a, button, summary, input, select, textarea):focus-visible { outline: 2px solid var(--ra-accent); outline-offset: 3px; }
+/* Keep keyboard focus visible inside clipped rows and segmented controls. */
+.ra-shell .ra-focus-inset:focus-visible { outline-offset: -3px; }
+.ra-shell .ra-focus-inset[aria-pressed="true"]:focus-visible { outline-color: var(--ra-focus-on-dark); }
 .ra-display { font-size: clamp(28px, 3.2vw, 40px); line-height: 1.15; font-weight: 700; letter-spacing: -.04em; overflow-wrap: anywhere; }
 .ra-composer-heading { margin-bottom: var(--ra-space-4); }
 .ra-composer { background: var(--ra-surface); border-color: var(--ra-control-border); border-radius: var(--ra-radius); box-shadow: none; }
@@ -88,7 +92,7 @@ body {
 .ra-quiet-button { color: var(--ra-secondary); min-height: 40px; cursor: pointer; }
 .ra-inline-link { font-weight: 600; }
 .ra-action-link:hover, .ra-quiet-button:hover, .ra-inline-link:hover { text-decoration: underline; }
-.ra-feature :where(a, button, summary):focus-visible { outline-color: #ffb99f; }
+.ra-feature :where(a, button, summary):focus-visible { outline-color: var(--ra-focus-on-dark); }
 .ra-network-tile { display: flex; align-items: center; gap: var(--ra-space-4); background: var(--ra-sage-tile); color: var(--ra-sage-ink); padding: var(--ra-space-4) var(--ra-space-6); }
 .ra-network-count { font-size: clamp(32px, 5vw, 48px); line-height: 1; font-weight: 700; letter-spacing: -.045em; font-variant-numeric: tabular-nums; }
 .ra-network-copy { display: grid; gap: var(--ra-space-1); min-width: 0; }
