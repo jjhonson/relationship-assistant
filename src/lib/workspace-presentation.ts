@@ -7,7 +7,7 @@ export function workspaceSection(pathname: string): "/" | "/relationships" | "/m
 }
 
 export function personInitials(label: string): string {
-  const words = label.replace(/\s*\(fictional\)$/i, "").trim().split(/\s+/).filter(Boolean);
+  const words = label.trim().replace(/\s*\(fictional\)$/i, "").trim().split(/\s+/).filter(Boolean);
   return words.slice(0, 2).map(word => Array.from(word)[0].toLocaleUpperCase()).join("") || "?";
 }
 

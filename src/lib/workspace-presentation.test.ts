@@ -13,6 +13,7 @@ describe("workspace presentation", () => {
   it("provides a stable, readable fallback without inventing a photo", () => {
     expect(personInitials(" Daniel Mercer (fictional) ")).toBe("DM");
     expect(personInitials("Maya")).toBe("M");
+    expect(personInitials(" Maya (fictional) ")).toBe("M");
     expect(personInitials(" ")).toBe("?");
     expect(personInitials("Éva Müller")).toBe("ÉM");
   });
