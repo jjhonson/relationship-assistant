@@ -108,6 +108,8 @@ export type ActionableMemoryFeedback = {
   sourceIds: string[];
   decidedAt: string;
   replacement?: { text: string; context: string };
+  /** A Home accuracy correction applies to the observed basis, not a future promise. */
+  observedBasisOnly?: true;
 };
 export type ActionableMemoryTarget =
   | { kind: "open-loop"; commitment: string; owner: string }
@@ -117,6 +119,9 @@ export type DismissedConnectionSubject = {
   description: string;
   sourceIds: string[];
   dismissedAt: string;
+  /** Older/general dismissals remain compatible; Home feedback is limited to Home. */
+  scope?: "home";
+  reason?: "not-important";
 };
 
 export type RelationshipLabelSuggestion<T extends string> = {
@@ -448,6 +453,7 @@ export function correctActionableMemory(
   disposition: ActionableMemoryDisposition,
   replacement: { text?: string; context?: string } = {},
   now = new Date(),
+  observedBasisOnly = false,
 ): RelationshipRecord {
   if (!["Done", "Not relevant", "Incorrect", "Edit"].includes(disposition)) {
     throw new Error("Unsupported memory correction.");
@@ -493,6 +499,7 @@ export function correctActionableMemory(
     originalText, originalContext, sourceIds,
     decidedAt: timestamp,
     ...(disposition === "Edit" ? { replacement: { text, context } } : {}),
+    ...(observedBasisOnly && disposition === "Incorrect" ? { observedBasisOnly: true as const } : {}),
   };
   const newSource: RelationshipSource | null = disposition === "Edit" ? {
     id: "manual-correction:" + randomUUID(),
@@ -535,7 +542,7 @@ function wasActionableMemoryRetired(
 ) {
   return (record.actionableMemoryFeedback ?? []).some((feedback) =>
     feedback.key === key &&
-    (feedback.disposition !== "Done" || feedback.sourceIds.includes(sourceId)));
+    ((feedback.disposition !== "Done" && !feedback.observedBasisOnly) || feedback.sourceIds.includes(sourceId)));
 }
 
 /**
@@ -561,7 +568,7 @@ function mergeActiveOpenLoops(
 
   const reestablishedAfterCompletion = earlierInferred.filter((item) =>
     (record.actionableMemoryFeedback ?? []).some((feedback) =>
-      feedback.disposition === "Done" &&
+      (feedback.disposition === "Done" || feedback.observedBasisOnly === true) &&
       feedback.key === actionableKey("open-loop", item.commitment, item.owner) &&
       item.sourceIds.some((id) => !feedback.sourceIds.includes(id))) &&
     !inferred.some((candidate) =>

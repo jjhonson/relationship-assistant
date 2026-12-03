@@ -21,6 +21,7 @@ import { createPersonalMoment, type PersonalMoment, type PersonalMomentInput } f
 import { randomUUID } from "node:crypto";
 import { buildConnectionCandidates, dismissConnectionCandidate } from "./connection-subjects";
 import { applyCadencePreference, dismissCadenceCycle, relationshipToday } from "./relationship-cadence";
+import { applyHomeOpportunityFeedback, applyHomeDismissalFollowup, homeDismissalReceipt, type HomeFeedbackDecision, type HomeDismissalReceipt, type HomeDismissalFollowup } from "./home-opportunity-feedback";
 import { looksLikePastedConversation } from "./conversational-capture";
 import { applyPersonImportMemory, assessPersonImportMemory, type PersonImportMemoryInput } from "./gmail/person-import-memory";
 import { planGmailMemoryRemoval } from "./gmail/person-import-removal";
@@ -687,6 +688,32 @@ export async function dismissSavedConnectionSuggestion(relationshipId: string, b
   });
 }
 
+
+/** Revalidate the exact presented attention basis inside the serialized mutation. */
+export async function respondToSavedHomeOpportunity(relationshipId: string, token: string, decision: HomeFeedbackDecision, userLabel: string) {
+  return mutateStore((store) => {
+    const index = store.relationships.findIndex((record) => record.id === relationshipId);
+    if (index < 0) throw new Error("This attention item is no longer available.");
+    const before = store.relationships[index];
+    const today = relationshipToday();
+    const updated = applyHomeOpportunityFeedback(before, token, decision, userLabel, today);
+    const receipt = decision === "dismiss" ? homeDismissalReceipt(before,updated,token,userLabel,today) : null;
+    store.relationships[index] = updated;
+    return {record:updated,receipt};
+  });
+}
+
+/** Follow-up feedback only on the exact neutral dismissal just saved. */
+export async function followUpSavedHomeDismissal(relationshipId:string,receipt:HomeDismissalReceipt,
+  followup:HomeDismissalFollowup,userLabel:string) {
+  return mutateStore(store=>{
+    const index=store.relationships.findIndex(record=>record.id===relationshipId);
+    if(index<0) throw new Error("This dismissal has changed.");
+    const updated=applyHomeDismissalFollowup(store.relationships[index],receipt,followup,userLabel,relationshipToday());
+    store.relationships[index]=updated;
+    return updated;
+  });
+}
 
 /** Explicit selected-person contact assertion; atomic and independent of inferred memory. */
 export async function saveContactAssertion(relationshipId:string,text:string,requestId:string,expectedPersonLabel:string) {

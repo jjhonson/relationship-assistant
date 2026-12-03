@@ -53,6 +53,7 @@ export type RelationshipHistoryEntry = {
   label: string;
   detail: string;
   captureId?: string;
+  sourceId?: string;
   countsAsContact?: boolean;
 };
 
@@ -319,7 +320,7 @@ export function relationshipInteractionHistory(record: RelationshipRecord, captu
     ].filter((topic) => topic.trim());
     const unique = [...new Set(topics)].slice(0, 4);
     entries.push({ id: source.id, date: source.observedAt, label: source.label+(source.assumedMeetingYear?" · Year inferred":""),
-      countsAsContact: true, detail: unique.length ? "Remembered topics: " + unique.join(" · ") : "Saved conversation context" });
+      sourceId: source.id, countsAsContact: true, detail: unique.length ? "Remembered topics: " + unique.join(" · ") : "Saved conversation context" });
   }
   for (const capture of captures) {
     if (!capture.people.some((person) => person.relationshipId === record.id) &&
@@ -340,6 +341,17 @@ export function relationshipInteractionHistory(record: RelationshipRecord, captu
         countsAsContact: event.kind === "reply_received" || event.kind === "interaction_occurred",
         label: connectionEventLabel(event.kind), detail: event.summary + (event.outcome ? " · " + event.outcome : "") });
     }
+  }
+  // A user-confirmed completion is meaningful history, but not proof of a new contact
+  // or the date on which the actual work was performed.
+  for (const [index, feedback] of (record.actionableMemoryFeedback ?? []).entries()) {
+    if (feedback.kind !== "open-loop" || feedback.disposition !== "Done") continue;
+    const day = captureLocalDay(feedback.decidedAt);
+    if (!dateLabel(day, today)) continue;
+    const sourceId = feedback.sourceIds.find(id => record.sources.some(source => source.id === id));
+    entries.push({ id: "completion:" + feedback.decidedAt + ":" + index, date: day,
+      label: "Commitment confirmed complete", detail: feedback.originalText + " · Actual completion date not recorded.",
+      countsAsContact: false, ...(sourceId ? { sourceId } : {}) });
   }
   return entries.sort((a, b) => b.date.localeCompare(a.date));
 }

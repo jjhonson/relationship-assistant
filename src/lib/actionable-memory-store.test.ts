@@ -4,11 +4,13 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import { createManualRelationshipRecord } from "./relationship-record";
 import {
-  correctSavedActionableMemory, dismissSavedConnectionSuggestion,
+  correctSavedActionableMemory, dismissSavedConnectionSuggestion, respondToSavedHomeOpportunity, followUpSavedHomeDismissal,
   getRelationship, listRelationships, saveRelationship,
 } from "./relationship-store";
 import { buildConnectionCandidates, reviewConnectionSubjects } from "./connection-subjects";
 import { selectHomeAttention } from "./home-attention";
+import { selectHomeOpportunities } from "./home-view";
+import { homeOpportunityToken } from "./home-opportunity-feedback";
 
 describe("persistent corrective memory actions on private JSON", () => {
   const cwd = process.cwd();
@@ -133,6 +135,42 @@ describe("persistent corrective memory actions on private JSON", () => {
     updated.durableFacts[0].sourceIds.push("new:trusted");
     updated.sources.push({ id: "new:trusted", source: "manual", label: "New observation", observedAt: "2027-01-01" });
     expect(buildConnectionCandidates(updated, "Jason").some((x) => x.id === candidate.id)).toBe(true);
+  });
+
+  it("persists exact Home feedback and refuses a stale response after completion", async () => {
+    const person=seed();
+    person.sources=person.sources.map(item=>item.id===source.id?{...item,observedAt:"2020-11-20"}:item);
+    await saveRelationship(person);
+    const item=selectHomeOpportunities([person],"Jason")[0]!;
+    const token=homeOpportunityToken(person,item);
+    await respondToSavedHomeOpportunity(person.id,token,"done","Jason");
+    const saved=(await getRelationship(person.id))!;
+    expect(saved.openLoops).toEqual([]);
+    expect(saved.actionableMemoryFeedback?.[0]).toMatchObject({disposition:"Done",sourceIds:[source.id]});
+    expect(saved.lastInteractionAt).toEqual(person.lastInteractionAt);
+    const disk=await onDisk();
+    await expect(respondToSavedHomeOpportunity(person.id,token,"incorrect","Jason")).rejects.toThrow(/changed|handled/);
+    expect(await onDisk()).toEqual(disk);
+  });
+
+  it("persists neutral dismissal and optional feedback on its exact saved receipt", async () => {
+    const person=seed();
+    person.sources=person.sources.map(item=>item.id===source.id?{...item,observedAt:"2020-11-20"}:item);
+    await saveRelationship(person);
+    const item=selectHomeOpportunities([person],"Jason")[0]!;
+    const token=homeOpportunityToken(person,item);
+    const {receipt}=await respondToSavedHomeOpportunity(person.id,token,"dismiss","Jason");
+    expect(receipt).not.toBeNull();
+    const neutral=(await getRelationship(person.id))!;
+    expect(neutral.openLoops).toEqual(person.openLoops);
+    expect(neutral.dismissedConnectionSubjects?.[0].reason).toBeUndefined();
+    await followUpSavedHomeDismissal(person.id,receipt!,"not-important","Jason");
+    const saved=(await getRelationship(person.id))!;
+    expect(saved.dismissedConnectionSubjects).toHaveLength(1);
+    expect(saved.dismissedConnectionSubjects?.[0].reason).toBe("not-important");
+    const disk=await onDisk();
+    await expect(followUpSavedHomeDismissal(person.id,receipt!,"incorrect","Jason")).rejects.toThrow(/changed/);
+    expect(await onDisk()).toEqual(disk);
   });
 
   it("rejects fabricated corrections and nonexistent suggestions without altering persistent data", async () => {
