@@ -58,7 +58,6 @@ export default function HomeAttentionSection({items}:{items:AttentionItem[]}) {
   const [receipt,setReceipt]=useState<Receipt|null>(null);
   const [notice,setNotice]=useState("");
   const [message,setMessage]=useState("");
-  const [handled,setHandled]=useState<string[]>([]);
   const inFlight=useRef(false);
   const receiptRegion=useRef<HTMLDivElement>(null);
   // Keep the acknowledgment outside the replaced list, so refresh cannot
@@ -72,7 +71,6 @@ export default function HomeAttentionSection({items}:{items:AttentionItem[]}) {
       try {
         const result=await respondToHomeOpportunity(item.personId,item.token,decision);
         if(!result.ok){setMessage(result.message);return;}
-        setHandled(previous=>previous.includes(item.token)?previous:[...previous,item.token]);
         if(decision==="dismiss"&&result.receipt) {
           setReceipt({personId:item.personId,personLabel:item.personLabel,value:result.receipt});
         } else {
@@ -93,7 +91,6 @@ export default function HomeAttentionSection({items}:{items:AttentionItem[]}) {
       try {
         const result=await followUpHomeDismissal(current.personId,current.value,decision);
         if(!result.ok){setMessage(result.message);return;}
-        if(decision==="undo")setHandled(previous=>previous.filter(token=>token!==current.value.token));
         setReceipt(null);
         setNotice(decision==="undo"?"Dismissal undone.":decision==="not-important"?"Importance feedback recorded.":"Incorrect commitment corrected.");
         router.refresh();
@@ -102,7 +99,8 @@ export default function HomeAttentionSection({items}:{items:AttentionItem[]}) {
       } finally {inFlight.current=false;}
     });
   }
-  const visible=items.filter(item=>!handled.includes(item.token));
+  // The server projection is authoritative, including changes from other tabs.
+  const visible=items;
   return (
     <div className="ra-attention-section" aria-busy={pending}>
       {visible.length>0?<ul className="ra-opportunity-grid">
