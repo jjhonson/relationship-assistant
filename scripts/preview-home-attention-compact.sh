@@ -30,7 +30,7 @@ cleanup() {
       gh codespace ssh -c "$CS" -- bash -s -- "$RUN" <<'STOP_REMOTE' || echo "Preview cleanup could not be verified. Personal server was not stopped." >&2
 set -eu
 dir=/workspaces/relationship-agent-attention-compact-preview-104
-if [ -d "$dir" ] && [ "$(git -C "$dir" rev-parse HEAD)" = 5852564f2e7d68c65c7119f7fc57faa6c4847c8d ]; then
+if [ -d "$dir" ] && [ "$(git -C "$dir" rev-parse HEAD)" = 664396c3acae2c60066b41451dbdf3c95092090f ]; then
   RA_PID_FILE=/tmp/relationship-agent-attention-compact-preview-104.pid \
     RA_LOG_FILE=/tmp/relationship-agent-attention-compact-preview-104.log \
     bash "$dir/scripts/remote-dev.sh" stop-start "$dir" 3002 0 "$1"
@@ -72,7 +72,7 @@ set -eu
 run="$1"
 repo=/workspaces/relationship-assistant
 dir=/workspaces/relationship-agent-attention-compact-preview-104
-head=5852564f2e7d68c65c7119f7fc57faa6c4847c8d
+head=664396c3acae2c60066b41451dbdf3c95092090f
 cd "$repo"
 GIT_TERMINAL_PROMPT=0 git fetch --quiet --no-tags origin refs/heads/feature/home-attention-feedback </dev/null
 git cat-file -e "$head^{commit}"
