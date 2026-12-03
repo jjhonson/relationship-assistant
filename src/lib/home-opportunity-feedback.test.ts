@@ -2,7 +2,7 @@ import {describe,expect,it} from "vitest";
 import {createManualRelationshipRecord, mergeInteractionIntoRelationship, type InteractionExtraction} from "./relationship-record";
 import {buildConnectionCandidates} from "./connection-subjects";
 import {selectHomeOpportunities} from "./home-view";
-import {applyHomeOpportunityFeedback,homeOpportunityToken} from "./home-opportunity-feedback";
+import {applyHomeOpportunityFeedback,homeOpportunityToken,homeDismissalReceipt,applyHomeDismissalFollowup} from "./home-opportunity-feedback";
 import {homeAttentionReason,inspectSavedEvidence,savedEvidenceHref} from "./attention-evidence";
 import {relationshipInteractionHistory} from "./relationship-overview";
 import {relationshipConnectionStats} from "./relationship-connection-stats";
@@ -90,5 +90,54 @@ describe("inspectable saved attention evidence",()=>{
     expect(inspectSavedEvidence(p,source.id)?.details).toEqual([{label:"Current recorded commitment · User · Open",value:"Share the research note"}]);
     expect(inspectSavedEvidence(p,"not-present")).toBeNull();
     expect(inspectSavedEvidence(respond(p,"done"),source.id)?.details).toContainEqual({label:"Reviewed memory · Done",value:"Share the research note"});
+  });
+});
+
+describe("optional feedback after one-click dismissal",()=>{
+  function dismissedFixture(p=seed()){
+    const token=homeOpportunityToken(p,selectHomeOpportunities([p],"User",1,today)[0]);
+    const saved=applyHomeOpportunityFeedback(p,token,"dismiss","User",today,now);
+    return {p,saved,receipt:homeDismissalReceipt(p,saved,token,"User",today)};
+  }
+  const later=new Date("2026-12-03T02:00:00Z");
+  it("undoes only the neutral dismissal, preserving commitments and sources",()=>{
+    const {p,saved,receipt}=dismissedFixture();
+    const restored=applyHomeDismissalFollowup(saved,receipt,"undo","User",today,later);
+    expect(restored.openLoops).toEqual(p.openLoops);
+    expect(restored.sources).toEqual(p.sources);
+    expect(restored.lastInteractionAt).toBe(p.lastInteractionAt);
+    expect(restored.dismissedConnectionSubjects).toEqual(p.dismissedConnectionSubjects ?? []);
+    expect(selectHomeOpportunities([restored],"User",1,today)).toHaveLength(1);
+    expect(()=>applyHomeDismissalFollowup(restored,receipt,"undo","User",today,later)).toThrow(/changed/);
+  });
+  it("upgrades the same neutral dismissal to salience or specific accuracy feedback",()=>{
+    const {p,saved,receipt}=dismissedFixture();
+    const low=applyHomeDismissalFollowup(saved,receipt,"not-important","User",today,later);
+    expect(low.openLoops).toEqual(p.openLoops);
+    expect(low.dismissedConnectionSubjects).toHaveLength(1);
+    expect(low.dismissedConnectionSubjects?.[0].reason).toBe("not-important");
+    expect(low.actionableMemoryFeedback).toEqual(p.actionableMemoryFeedback);
+    const inaccurate=applyHomeDismissalFollowup(saved,receipt,"incorrect","User",today,later);
+    expect(inaccurate.openLoops).toEqual([]);
+    expect(inaccurate.sources).toEqual(p.sources);
+    expect(inaccurate.actionableMemoryFeedback?.[0]).toMatchObject({disposition:"Incorrect",observedBasisOnly:true,sourceIds:[source.id]});
+    expect(()=>applyHomeDismissalFollowup(inaccurate,receipt,"incorrect","User",today,later)).toThrow(/changed/);
+  });
+  it("rejects changed records, wrong receipts and replay while allowing JSON key reordering",()=>{
+    const {saved,receipt}=dismissedFixture();
+    const changed={...saved,openLoops:[{...saved.openLoops[0],commitment:"Different promise"}]};
+    expect(()=>applyHomeDismissalFollowup(changed,receipt,"incorrect","User",today,later)).toThrow(/changed/);
+    expect(()=>applyHomeDismissalFollowup(saved,{...receipt,token:"0".repeat(64)},"undo","User",today,later)).toThrow(/changed/);
+    const reordered=Object.fromEntries(Object.entries(saved).reverse()) as typeof saved;
+    expect(applyHomeDismissalFollowup(reordered,receipt,"undo","User",today,later).openLoops).toEqual(saved.openLoops);
+  });
+  it("allows undo but no commitment feedback for a cadence suggestion",()=>{
+    const p=seed();p.openLoops=[];p.lastInteractionAt="2026-01-01";p.contactCadenceDays=30;
+    const {saved,receipt}=dismissedFixture(p);
+    expect(receipt.kind).toBe("cadence");
+    expect(()=>applyHomeDismissalFollowup(saved,receipt,"incorrect","User",today,later)).toThrow(/changed/);
+    const restored=applyHomeDismissalFollowup(saved,receipt,"undo","User",today,later);
+    expect(restored.dismissedCadenceCycle).toBeUndefined();
+    expect(selectHomeOpportunities([restored],"User",1,today)[0]?.kind).toBe("cadence");
   });
 });

@@ -7,11 +7,11 @@ export function savedEvidenceHref(personId: string, sourceId: string) {
 
 export function homeAttentionReason(item: HomeOpportunity): string {
   if (item.kind === "cadence") return item.context + " This is an optional suggestion, not an obligation.";
-  const first = item.evidence.map(source => source.observedAt).filter(Boolean).sort()[0];
-  return "Saved evidence" + (first ? " dated " + homeInteractionDate(first) : "") +
-    " records this as your commitment. It is still marked " +
-    (item.context === "Recorded as overdue" ? "overdue" : "open") +
-    " in the saved record; later activity may not yet be reflected. This is a saved interpretation, not a quotation.";
+  const first = [...item.evidence].filter(source=>source.observedAt)
+    .sort((a,b)=>a.observedAt.localeCompare(b.observedAt))[0];
+  return (first ? first.label + " · " + homeInteractionDate(first.observedAt) + ". " : "") +
+    "I recorded this as something you agreed to do: " + item.topic +
+    ". It is still in my saved commitments; later activity may not yet be reflected. Saved interpretation, not a quotation.";
 }
 
 /** Only exact linked observations; never reconstruct original dialogue or attribute

@@ -52,3 +52,73 @@ export function applyHomeOpportunityFeedback(
   return correctActionableMemory(person, {kind:"open-loop", commitment:loop.commitment, owner:loop.owner},
     decision === "done" ? "Done" : "Incorrect", {}, now, decision === "incorrect");
 }
+
+/** Ephemeral receipt, not a new stored task or learning event. The version
+ * includes the entire post-dismiss record and is stable across JSONB key order.
+ * A stale receipt is rejected, even if the change appears unrelated. */
+export type HomeDismissalReceipt = {
+  token: string;
+  version: string;
+  kind: "commitment" | "cadence";
+};
+export type HomeDismissalFollowup = "undo" | "not-important" | "incorrect";
+
+function canonical(value: unknown): string {
+  if (Array.isArray(value)) return "[" + value.map(canonical).join(",") + "]";
+  if (value !== null && typeof value === "object") {
+    const obj = value as Record<string, unknown>;
+    return "{" + Object.keys(obj).sort().filter(key => obj[key] !== undefined)
+      .map(key => JSON.stringify(key) + ":" + canonical(obj[key])).join(",") + "}";
+  }
+  return JSON.stringify(value) ?? "null";
+}
+
+function dismissalVersion(person: RelationshipRecord) {
+  return createHash("sha256").update(canonical(person)).digest("hex");
+}
+
+export function homeDismissalReceipt(before: RelationshipRecord, after: RelationshipRecord,
+  token: string, userLabel: string, today: string): HomeDismissalReceipt {
+  const current = selectHomeOpportunities([before], userLabel, 1, today)[0];
+  if (!current || token !== homeOpportunityToken(before,current) || before.id !== after.id) {
+    throw new Error("This attention item changed.");
+  }
+  return { token, version: dismissalVersion(after), kind: current.kind };
+}
+
+/** Remove only the just-created neutral suppression in a temporary projection,
+ * verify the original rendered basis, then apply the one selected follow-up.
+ * No rollback of a whole record, no new permission, and no inferred preference. */
+export function applyHomeDismissalFollowup(person: RelationshipRecord, receipt: HomeDismissalReceipt,
+  followup: HomeDismissalFollowup, userLabel: string, today: string, now = new Date()): RelationshipRecord {
+  if (!["undo","not-important","incorrect"].includes(followup) ||
+      receipt.version !== dismissalVersion(person)) throw new Error("This dismissal has changed.");
+  let restored: RelationshipRecord;
+  if (receipt.kind === "commitment") {
+    const dismissed = person.dismissedConnectionSubjects ?? [];
+    const last = dismissed.at(-1);
+    if (!last || last.scope !== "home" || last.kind !== "commitment" || last.reason !== undefined) {
+      throw new Error("This neutral dismissal is no longer available.");
+    }
+    restored = {...person, dismissedConnectionSubjects: dismissed.slice(0,-1)};
+  } else if (receipt.kind === "cadence") {
+    if (followup !== "undo" || !person.dismissedCadenceCycle) throw new Error("This catch-up dismissal has changed.");
+    restored = {...person};
+    delete restored.dismissedCadenceCycle;
+  } else throw new Error("Unsupported dismissal.");
+  const current = selectHomeOpportunities([restored],userLabel,1,today)[0];
+  if (!current || current.kind !== receipt.kind || homeOpportunityToken(restored,current) !== receipt.token ||
+      (receipt.kind === "cadence" && current.basisId !== person.dismissedCadenceCycle)) {
+    throw new Error("This attention item changed.");
+  }
+  if (receipt.kind === "commitment") {
+    // Verify that the removed suppression actually covered this candidate.
+    const candidate = buildConnectionCandidates(restored,userLabel,true).find(item=>item.id===current.basisId);
+    const last = person.dismissedConnectionSubjects!.at(-1)!;
+    if (!candidate || normalize(last.description)!==normalize(candidate.description) ||
+        candidate.evidence.length !== last.sourceIds.length ||
+        !candidate.evidence.every(source=>last.sourceIds.includes(source.id))) throw new Error("This dismissal has changed.");
+  }
+  if (followup === "undo") return {...restored,updatedAt:now.toISOString()};
+  return applyHomeOpportunityFeedback(restored,receipt.token,followup,userLabel,today,now);
+}
