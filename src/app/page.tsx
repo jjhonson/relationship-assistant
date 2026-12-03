@@ -1,44 +1,14 @@
 import Link from "next/link";
-import HomeAttentionActions from "./home/HomeAttentionActions";
+import HomeAttentionSection from "./home/HomeAttentionActions";
 import { homeOpportunityToken } from "@/lib/home-opportunity-feedback";
 import { homeAttentionReason, savedEvidenceHref } from "@/lib/attention-evidence";
 import {
   homeInteractionDate, homeRelationshipDetail, orderHomeRelationships, selectHomeOpportunities,
-  type HomeOpportunity,
 } from "@/lib/home-view";
 import { listRelationships } from "@/lib/relationship-store";
 import { personInitials } from "@/lib/workspace-presentation";
 
 export const dynamic = "force-dynamic";
-
-function OpportunityTile({ item, token }: { item: HomeOpportunity; token: string }) {
-  return (
-    <li className={"ra-tile ra-opportunity ra-attention-card " + (item.kind === "commitment" ? "ra-attention-commitment" : "ra-attention-cadence")}>
-      <p className="ra-opportunity-label">{item.personLabel} · {item.kind === "commitment" ? "Recorded commitment" : "Catch up"}</p>
-      <h3 className="ra-opportunity-title">{item.topic}</h3>
-      <p className="ra-opportunity-context">{item.context}</p>
-      <details className="ra-evidence">
-        <summary>Why this came to mind</summary>
-        <p className="mt-2 leading-relaxed">{homeAttentionReason(item)}</p>
-        {item.evidence.length > 0 && <ul className="mt-2 space-y-2">
-          {item.evidence.map(source => (
-            <li key={source.id}>
-              <Link href={savedEvidenceHref(item.relationshipId, source.id)} className="ra-inline-link underline">
-                {source.label} · {homeInteractionDate(source.observedAt)}
-              </Link>
-            </li>
-          ))}
-        </ul>}
-      </details>
-      <div className="mt-auto pt-3">
-        <Link href={"/relationships/" + encodeURIComponent(item.relationshipId)} className="ra-action-link">
-          View relationship <span aria-hidden="true">↗</span>
-        </Link>
-        <HomeAttentionActions personId={item.relationshipId} token={token} kind={item.kind} personLabel={item.personLabel} />
-      </div>
-    </li>
-  );
-}
 
 export default async function HomePage() {
   const people = await listRelationships();
@@ -50,18 +20,14 @@ export default async function HomePage() {
     <div className="ra-home">
       <section aria-labelledby="opportunities-heading" className="ra-home-section">
         <h2 id="opportunities-heading" className="ra-section-title">Worth your attention</h2>
-        {opportunities.length ? (
-          <ul className="ra-opportunity-grid">
-            {opportunities.map(item => {
-              const person = byId.get(item.relationshipId);
-              if (!person) return null;
-              const token = homeOpportunityToken(person, item);
-              return <OpportunityTile key={token} item={item} token={token} />;
-            })}
-          </ul>
-        ) : (
-          <p className="ra-quiet-state">Nothing worth suggesting yet.</p>
-        )}
+        <HomeAttentionSection items={opportunities.flatMap(item => {
+          const person = byId.get(item.relationshipId);
+          if (!person) return [];
+          return [{personId:item.relationshipId,personLabel:item.personLabel,token:homeOpportunityToken(person,item),
+            kind:item.kind,topic:item.topic,reason:homeAttentionReason(item),
+            sources:item.evidence.map(source=>({id:source.id,label:source.label+" · "+homeInteractionDate(source.observedAt),
+              href:savedEvidenceHref(item.relationshipId,source.id)}))}];
+        })} />
       </section>
 
       <section aria-labelledby="relationships-heading" className="ra-home-section">

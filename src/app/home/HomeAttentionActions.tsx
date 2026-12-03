@@ -1,55 +1,145 @@
 "use client";
 
-import { useRef, useState, useTransition } from "react";
+import Link from "next/link";
+import { useEffect, useId, useRef, useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
-import { respondToHomeOpportunity } from "./opportunity-actions";
-import type { HomeFeedbackDecision } from "@/lib/home-opportunity-feedback";
+import { respondToHomeOpportunity, followUpHomeDismissal } from "./opportunity-actions";
+import type { HomeDismissalReceipt, HomeDismissalFollowup } from "@/lib/home-opportunity-feedback";
 
-export default function HomeAttentionActions({personId,token,kind,personLabel}: {
-  personId:string; token:string; kind:"commitment"|"cadence"; personLabel:string;
-}) {
-  const router = useRouter();
-  const [pending,start] = useTransition();
-  const [message,setMessage] = useState("");
-  const [complete,setComplete] = useState(false);
-  const inFlight = useRef(false);
-  function respond(decision: HomeFeedbackDecision) {
-    if (inFlight.current || complete) return;
-    inFlight.current = true;
-    setMessage("");
-    start(async () => {
+type AttentionItem = {
+  personId:string; personLabel:string; token:string; kind:"commitment"|"cadence";
+  topic:string; reason:string; sources:{id:string;label:string;href:string}[];
+};
+type Receipt = {personId:string;personLabel:string;value:HomeDismissalReceipt};
+
+function Explanation({item}:{item:AttentionItem}) {
+  const id=useId();
+  const root=useRef<HTMLDivElement>(null);
+  const trigger=useRef<HTMLButtonElement>(null);
+  const [hovered,setHovered]=useState(false);
+  const [focused,setFocused]=useState(false);
+  const [pinned,setPinned]=useState(false);
+  const [closed,setClosed]=useState(false);
+  const open=!closed&&(hovered||focused||pinned);
+  useEffect(()=>{
+    if (!open) return;
+    const outside=(event:PointerEvent)=>{
+      if (event.target instanceof Node && !root.current?.contains(event.target)) {
+        setPinned(false);setClosed(true);
+      }
+    };
+    document.addEventListener("pointerdown",outside);
+    return ()=>document.removeEventListener("pointerdown",outside);
+  },[open]);
+  return (
+    <div ref={root} className="ra-attention-help"
+      onPointerEnter={event=>{if(event.pointerType==="mouse"){setHovered(true);setClosed(false);}}}
+      onPointerLeave={event=>{if(event.pointerType==="mouse")setHovered(false);}}
+      onFocusCapture={event=>{if(!event.currentTarget.contains(event.relatedTarget)){setFocused(true);setClosed(false);}}}
+      onBlurCapture={event=>{if(!event.currentTarget.contains(event.relatedTarget)){setFocused(false);setPinned(false);}}}
+      onKeyDown={event=>{if(event.key==="Escape"&&open){event.preventDefault();event.stopPropagation();trigger.current?.focus();setPinned(false);setClosed(true);}}}>
+      <button ref={trigger} type="button" className="ra-attention-icon" aria-label={"Why this came to mind for "+item.personLabel}
+        aria-expanded={open} aria-controls={id} onClick={()=>{if(pinned){setPinned(false);setClosed(true);}else{setPinned(true);setClosed(false);}}}>
+        <span aria-hidden="true" className="ra-attention-question">?</span>
+      </button>
+      <div id={id} hidden={!open} role="region" aria-label="Why this came to mind" className="ra-attention-explanation">
+        <p>{item.reason}</p>
+        {item.sources.length>0&&<ul className="mt-2 space-y-1">
+          {item.sources.map(source=><li key={source.id}><Link className="ra-inline-link underline" href={source.href}>{source.label}</Link></li>)}
+        </ul>}
+      </div>
+    </div>
+  );
+}
+
+export default function HomeAttentionSection({items}:{items:AttentionItem[]}) {
+  const router=useRouter();
+  const [pending,start]=useTransition();
+  const [receipt,setReceipt]=useState<Receipt|null>(null);
+  const [notice,setNotice]=useState("");
+  const [message,setMessage]=useState("");
+  const [handled,setHandled]=useState<string[]>([]);
+  const inFlight=useRef(false);
+  const receiptRegion=useRef<HTMLDivElement>(null);
+  // Keep the acknowledgment outside the replaced list, so refresh cannot
+  // unmount it before the optional feedback action is available.
+  useEffect(()=>{if(receipt)receiptRegion.current?.focus({preventScroll:true});},[receipt]);
+
+  function respond(item:AttentionItem,decision:"done"|"dismiss") {
+    if(inFlight.current) return;
+    inFlight.current=true;setMessage("");setNotice("");
+    start(async()=>{
       try {
-        const result = await respondToHomeOpportunity(personId,token,decision);
-        if (!result.ok) { setMessage(result.message); return; }
-        setComplete(true);
+        const result=await respondToHomeOpportunity(item.personId,item.token,decision);
+        if(!result.ok){setMessage(result.message);return;}
+        setHandled(previous=>previous.includes(item.token)?previous:[...previous,item.token]);
+        if(decision==="dismiss"&&result.receipt) {
+          setReceipt({personId:item.personId,personLabel:item.personLabel,value:result.receipt});
+        } else {
+          setReceipt(null);
+          setNotice(decision==="done"?"Completion recorded.":"Dismissed.");
+        }
         router.refresh();
       } catch {
         setMessage("The response could not be confirmed. Refresh Home before trying again.");
-      } finally { inFlight.current = false; }
+      } finally {inFlight.current=false;}
     });
   }
-  const disabled = pending || complete;
+  function followup(decision:HomeDismissalFollowup) {
+    if(!receipt||inFlight.current)return;
+    const current=receipt;
+    inFlight.current=true;setMessage("");setNotice("");
+    start(async()=>{
+      try {
+        const result=await followUpHomeDismissal(current.personId,current.value,decision);
+        if(!result.ok){setMessage(result.message);return;}
+        if(decision==="undo")setHandled(previous=>previous.filter(token=>token!==current.value.token));
+        setReceipt(null);
+        setNotice(decision==="undo"?"Dismissal undone.":decision==="not-important"?"Importance feedback recorded.":"Incorrect commitment corrected.");
+        router.refresh();
+      } catch {
+        setMessage("The feedback could not be confirmed. Refresh Home before trying again.");
+      } finally {inFlight.current=false;}
+    });
+  }
+  const visible=items.filter(item=>!handled.includes(item.token));
   return (
-    <div role="group" className="ra-attention-feedback" aria-label={"Respond to attention item for " + personLabel} aria-busy={pending}>
-      <div className="ra-attention-buttons">
-        {kind === "commitment" && <button type="button" className="ra-attention-done" disabled={disabled}
-          onClick={()=>respond("done")}>Done</button>}
-        <button type="button" className="ra-attention-secondary" disabled={disabled}
-          onClick={()=>respond("dismiss")}>Dismiss</button>
-      </div>
-      {kind === "commitment" && <details className="ra-attention-more">
-        <summary>More feedback</summary>
-        <div className="mt-2 space-y-2">
-          <button type="button" disabled={disabled} className="ra-attention-secondary"
-            onClick={()=>respond("not-important")}>Not important</button>
-          <p className="text-xs">Keep the memory; record that this reminder was not useful.</p>
-          <button type="button" disabled={disabled} className="ra-attention-secondary"
-            onClick={()=>respond("incorrect")}>Incorrect commitment</button>
-          <p className="text-xs">Retire this incorrect interpretation, preserving its source history.</p>
+    <div className="ra-attention-section" aria-busy={pending}>
+      {visible.length>0?<ul className="ra-opportunity-grid">
+        {visible.map(item=><li key={item.token} className={"ra-tile ra-attention-card "+(item.kind==="commitment"?"ra-attention-commitment":"ra-attention-cadence")}>
+          <div className="ra-attention-heading">
+            <Link className="ra-attention-person" href={"/relationships/"+encodeURIComponent(item.personId)}>{item.personLabel}</Link>
+            <div className="ra-attention-tools">
+              <Explanation item={item}/>
+              <button type="button" className="ra-attention-icon" aria-label={"Dismiss suggestion for "+item.personLabel}
+                title="Dismiss" disabled={pending} onClick={()=>respond(item,"dismiss")}><span aria-hidden="true">×</span></button>
+            </div>
+          </div>
+          <h3 className="ra-attention-title">{item.topic}</h3>
+          {item.kind==="commitment"&&<div className="ra-attention-primary">
+            <button type="button" className="ra-attention-done" disabled={pending} onClick={()=>respond(item,"done")}
+              aria-label={"Mark commitment for "+item.personLabel+" done"}><span aria-hidden="true">✓</span> Done</button>
+          </div>}
+        </li>)}
+      </ul>:<p className="ra-quiet-state">Nothing worth suggesting yet.</p>}
+      {receipt&&<div ref={receiptRegion} tabIndex={-1} role="region" aria-label="Dismissal receipt" className="ra-attention-receipt">
+        <div className="ra-attention-receipt-row">
+          <span role="status">Dismissed · {receipt.personLabel}</span>
+          <button type="button" className="ra-attention-receipt-link" disabled={pending} onClick={()=>followup("undo")}>Undo</button>
+          <button type="button" className="ra-attention-icon" disabled={pending} aria-label="Close dismissal receipt"
+            onClick={()=>{setReceipt(null);setMessage("");}}><span aria-hidden="true">×</span></button>
         </div>
-      </details>}
-      {pending && <p role="status" className="text-xs">Saving…</p>}
-      {message && <p role="alert" className="text-xs">{message}</p>}
+        {receipt.value.kind==="commitment"&&<div className="ra-attention-receipt-row ra-attention-optional">
+          <span>Optional feedback:</span>
+          <button type="button" className="ra-attention-receipt-link" disabled={pending} onClick={()=>followup("not-important")}
+            title="Accurate, but not worth this reminder">Not important</button>
+          <button type="button" className="ra-attention-receipt-link" disabled={pending} onClick={()=>followup("incorrect")}
+            title="This was not your commitment">Incorrect</button>
+        </div>}
+      </div>}
+      {pending&&<p role="status" className="ra-attention-notice">Saving…</p>}
+      {notice&&<p role="status" className="ra-attention-notice">{notice}</p>}
+      {message&&<p role="alert" className="ra-attention-notice">{message}</p>}
     </div>
   );
 }

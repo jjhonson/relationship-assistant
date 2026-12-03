@@ -4,7 +4,7 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import { createManualRelationshipRecord } from "./relationship-record";
 import {
-  correctSavedActionableMemory, dismissSavedConnectionSuggestion, respondToSavedHomeOpportunity,
+  correctSavedActionableMemory, dismissSavedConnectionSuggestion, respondToSavedHomeOpportunity, followUpSavedHomeDismissal,
   getRelationship, listRelationships, saveRelationship,
 } from "./relationship-store";
 import { buildConnectionCandidates, reviewConnectionSubjects } from "./connection-subjects";
@@ -150,6 +150,26 @@ describe("persistent corrective memory actions on private JSON", () => {
     expect(saved.lastInteractionAt).toEqual(person.lastInteractionAt);
     const disk=await onDisk();
     await expect(respondToSavedHomeOpportunity(person.id,token,"incorrect","Jason")).rejects.toThrow(/changed|handled/);
+    expect(await onDisk()).toEqual(disk);
+  });
+
+  it("persists neutral dismissal and optional feedback on its exact saved receipt", async () => {
+    const person=seed();
+    person.sources=person.sources.map(item=>item.id===source.id?{...item,observedAt:"2020-11-20"}:item);
+    await saveRelationship(person);
+    const item=selectHomeOpportunities([person],"Jason")[0]!;
+    const token=homeOpportunityToken(person,item);
+    const {receipt}=await respondToSavedHomeOpportunity(person.id,token,"dismiss","Jason");
+    expect(receipt).not.toBeNull();
+    const neutral=(await getRelationship(person.id))!;
+    expect(neutral.openLoops).toEqual(person.openLoops);
+    expect(neutral.dismissedConnectionSubjects?.[0].reason).toBeUndefined();
+    await followUpSavedHomeDismissal(person.id,receipt!,"not-important","Jason");
+    const saved=(await getRelationship(person.id))!;
+    expect(saved.dismissedConnectionSubjects).toHaveLength(1);
+    expect(saved.dismissedConnectionSubjects?.[0].reason).toBe("not-important");
+    const disk=await onDisk();
+    await expect(followUpSavedHomeDismissal(person.id,receipt!,"incorrect","Jason")).rejects.toThrow(/changed/);
     expect(await onDisk()).toEqual(disk);
   });
 

@@ -127,19 +127,30 @@ body {
   .ra-shell *, .ra-shell *::before, .ra-shell *::after { scroll-behavior: auto !important; transition-duration: .01ms !important; animation-duration: .01ms !important; }
 }
 
-/* Ordinary attention items do not automatically become a full-width hero. */
-.ra-attention-card { background: var(--ra-surface); border: 1px solid var(--ra-divider); }
-.ra-attention-commitment .ra-opportunity-label { color: var(--ra-clay-ink); }
-.ra-attention-cadence .ra-opportunity-label { color: var(--ra-sage-ink); }
-.ra-attention-card .ra-opportunity-title { font-size: 18px; line-height: 1.35; }
-.ra-attention-card .ra-evidence { color: var(--ra-secondary); }
-.ra-attention-card .ra-evidence a { color: var(--ra-text); }
-.ra-attention-feedback { display: grid; gap: 8px; margin-top: 4px; padding-top: 8px; border-top: 1px solid var(--ra-divider); }
-.ra-attention-buttons { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
-.ra-attention-done, .ra-attention-secondary { display: inline-flex; align-items: center; justify-content: center; min-height: 40px; padding: 8px 12px; border-radius: 8px; font-weight: 600; font-size: 13px; cursor: pointer; }
-.ra-attention-done { background: var(--ra-sage-tile); color: var(--ra-sage-ink); }
-.ra-attention-secondary { background: var(--ra-neutral-tile); color: var(--ra-neutral-ink); }
-.ra-attention-done:hover:not(:disabled), .ra-attention-secondary:hover:not(:disabled) { text-decoration: underline; text-underline-offset: 3px; }
-.ra-attention-feedback button:disabled { opacity: .55; cursor: default; }
-.ra-attention-more { font-size: 12px; color: var(--ra-secondary); }
-.ra-attention-more summary { cursor: pointer; min-height: 32px; padding-block: 6px; }
+/* Compact attention, not a task queue. A floating explanation never changes
+   the grid's height. Named controls are at least 44px for touch/keyboard use. */
+.ra-attention-section { container-type: inline-size; }
+.ra-attention-card { position: relative; display: flex; flex-direction: column; padding: 10px 14px 12px; gap: 4px; background: var(--ra-surface); border: 1px solid var(--ra-divider); }
+.ra-attention-card:focus-within, .ra-attention-card:hover { z-index: 2; }
+.ra-attention-commitment { background: color-mix(in srgb, var(--ra-clay-tile) 36%, var(--ra-surface)); }
+.ra-attention-cadence { background: color-mix(in srgb, var(--ra-sage-tile) 62%, var(--ra-surface)); }
+.ra-attention-heading { display: flex; justify-content: space-between; align-items: center; gap: 4px; min-width: 0; }
+.ra-attention-person { font-size: 13px; font-weight: 650; line-height: 1.35; text-decoration: underline; text-underline-offset: 3px; min-width: 0; overflow-wrap: anywhere; color: var(--ra-clay-ink); }
+.ra-attention-cadence .ra-attention-person { color: var(--ra-sage-ink); }
+.ra-attention-tools { display: flex; align-items: center; flex-shrink: 0; }
+.ra-attention-icon { width: 44px; height: 44px; display: inline-flex; align-items: center; justify-content: center; border-radius: 8px; font-size: 23px; line-height: 1; color: var(--ra-secondary); cursor: pointer; background: transparent; }
+.ra-attention-icon:hover:not(:disabled), .ra-attention-done:hover:not(:disabled) { background: var(--ra-neutral-tile); color: var(--ra-text); }
+.ra-attention-question { display: grid; place-items: center; width: 19px; height: 19px; border: 1px solid currentColor; border-radius: 50%; font-size: 13px; font-weight: 650; }
+.ra-attention-title { margin: 0; font-size: 17px; line-height: 1.4; font-weight: 650; letter-spacing: -.01em; overflow-wrap: anywhere; }
+.ra-attention-primary { display: flex; justify-content: flex-end; margin-top: auto; padding-top: 4px; }
+.ra-attention-done { display: inline-flex; align-items: center; gap: 6px; min-height: 44px; border-radius: 8px; padding: 4px 10px; font-size: 13px; font-weight: 650; cursor: pointer; color: var(--ra-sage-ink); }
+.ra-attention-section button:disabled { opacity: .55; cursor: default; }
+.ra-attention-explanation { position: absolute; z-index: 5; top: 52px; left: 10px; right: 10px; padding: 12px; background: var(--ra-surface); border: 1px solid var(--ra-control-border); border-radius: 10px; box-shadow: 0 6px 18px #26262418; max-height: min(50vh, 22rem); overflow: auto; font-size: 13px; line-height: 1.5; color: var(--ra-text); }
+.ra-attention-explanation[hidden] { display: none; }
+.ra-attention-receipt { margin-top: 10px; padding: 4px 12px; border-radius: 9px; background: var(--ra-neutral-tile); color: var(--ra-neutral-ink); font-size: 13px; }
+.ra-attention-receipt-row { display: flex; align-items: center; flex-wrap: wrap; column-gap: 12px; }
+.ra-attention-receipt-row > span:first-child { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+.ra-attention-optional > span:first-child { flex: 0 1 auto; }
+.ra-attention-receipt-link { text-decoration: underline; text-underline-offset: 3px; min-height: 44px; cursor: pointer; }
+.ra-attention-notice { font-size: 13px; color: var(--ra-secondary); padding: 6px 0; }
+@container (min-width: 900px) { .ra-attention-section .ra-opportunity-grid { grid-template-columns: repeat(3, minmax(0,1fr)); } }
