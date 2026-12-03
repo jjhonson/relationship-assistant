@@ -67,7 +67,7 @@ export function selectHomeOpportunities(
 ): HomeOpportunity[] {
   const opportunities: Array<HomeOpportunity & { priority: number; daysPast: number }> = [];
   for (const person of people) {
-    const commitments = buildConnectionCandidates(person, userLabel)
+    const commitments = buildConnectionCandidates(person, userLabel, true)
       .filter((item) => item.kind === "commitment")
       .map((item) => ({ ...item, evidence: item.evidence.filter((source) =>
         knownInteractionDate(source.observedAt) && source.observedAt <= today) }))
@@ -83,7 +83,7 @@ export function selectHomeOpportunities(
         id: person.id + ":" + commitment.id, relationshipId: person.id,
         personLabel: person.personLabel, basisId: commitment.id, kind: "commitment",
         topic: commitment.description,
-        context: "A commitment you made. " + commitment.timing + ".",
+        context: commitment.timing.includes("Overdue") ? "Recorded as overdue" : "Recorded as open",
         observedAt: evidence.map((s) => s.observedAt).sort().at(-1) ?? "",
         evidence, priority: commitment.timing.includes("Overdue") ? 0 : 1, daysPast: 0,
       });

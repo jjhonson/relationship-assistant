@@ -110,6 +110,7 @@ export function userOwnsCommitment(owner: string, userLabel: string) {
 export function buildConnectionCandidates(
   record: RelationshipRecord,
   userLabel: string,
+  includeHomeDismissals = false,
 ): ConnectionCandidate[] {
   const known = new Map(record.sources.map((source) => [source.id, source]));
   const candidates: ConnectionCandidate[] = [];
@@ -161,7 +162,7 @@ export function buildConnectionCandidates(
   }
   // Neither a bare manual contact nor an untraceable inference warrants AI advice.
   return candidates.filter((item) => item.description.trim() && item.evidence.length > 0)
-    .filter((item) => !isDismissedConnectionCandidate(record, item));
+    .filter((item) => !isDismissedConnectionCandidate(record, item, includeHomeDismissals));
 }
 
 function noSuggestion(reviewedAt: string, reason: string): ConnectionReview {
@@ -291,8 +292,9 @@ function normalizedSubject(value: string) {
   return value.trim().toLowerCase().replace(/\s+/g, " ");
 }
 
-function isDismissedConnectionCandidate(record: RelationshipRecord, candidate: ConnectionCandidate) {
+function isDismissedConnectionCandidate(record: RelationshipRecord, candidate: ConnectionCandidate, includeHomeDismissals = false) {
   return (record.dismissedConnectionSubjects ?? []).some((dismissed) =>
+    (includeHomeDismissals || dismissed.scope !== "home") &&
     dismissed.kind === candidate.kind &&
     normalizedSubject(dismissed.description) === normalizedSubject(candidate.description) &&
     candidate.evidence.every((source) => dismissed.sourceIds.includes(source.id)));
@@ -303,6 +305,7 @@ export function dismissConnectionCandidate(
   record: RelationshipRecord,
   candidate: ConnectionCandidate,
   now = new Date(),
+  feedback?: { scope: "home"; reason?: "not-important" },
 ): RelationshipRecord {
   if (!candidate.description.trim() || !candidate.evidence.length ||
       candidate.evidence.some((source) => !record.sources.some((known) => known.id === source.id))) {
@@ -318,6 +321,7 @@ export function dismissConnectionCandidate(
         description: candidate.description,
         sourceIds: candidate.evidence.map((source) => source.id),
         dismissedAt: now.toISOString(),
+        ...(feedback ? { scope: feedback.scope, ...(feedback.reason ? { reason: feedback.reason } : {}) } : {}),
       },
     ],
   };
