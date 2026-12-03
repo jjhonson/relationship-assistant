@@ -1,42 +1,40 @@
 import Link from "next/link";
-import { dismissHomeOpportunity } from "./home/opportunity-actions";
+import HomeAttentionActions from "./home/HomeAttentionActions";
+import { homeOpportunityToken } from "@/lib/home-opportunity-feedback";
+import { homeAttentionReason, savedEvidenceHref } from "@/lib/attention-evidence";
 import {
   homeInteractionDate, homeRelationshipDetail, orderHomeRelationships, selectHomeOpportunities,
   type HomeOpportunity,
 } from "@/lib/home-view";
 import { listRelationships } from "@/lib/relationship-store";
-import { personInitials, splitHomeOpportunities } from "@/lib/workspace-presentation";
+import { personInitials } from "@/lib/workspace-presentation";
 
 export const dynamic = "force-dynamic";
 
-function OpportunityTile({ item, featured = false }: { item: HomeOpportunity; featured?: boolean }) {
+function OpportunityTile({ item, token }: { item: HomeOpportunity; token: string }) {
   return (
-    <li className={featured ? "ra-tile ra-opportunity ra-feature" : "ra-tile ra-opportunity ra-context-tile"}>
-      <p className="ra-opportunity-label">{item.personLabel} · {item.kind === "commitment" ? "Your commitment" : "Catch up"}</p>
+    <li className={"ra-tile ra-opportunity ra-attention-card " + (item.kind === "commitment" ? "ra-attention-commitment" : "ra-attention-cadence")}>
+      <p className="ra-opportunity-label">{item.personLabel} · {item.kind === "commitment" ? "Recorded commitment" : "Catch up"}</p>
       <h3 className="ra-opportunity-title">{item.topic}</h3>
       <p className="ra-opportunity-context">{item.context}</p>
-      {item.evidence.length > 0 && <details className="ra-evidence">
+      <details className="ra-evidence">
         <summary>Why this came to mind</summary>
-        <ul className="mt-2 space-y-1.5">
-          {item.evidence.map((source) => {
-            const captureId = source.id.startsWith("capture:") ?
-              source.id.slice("capture:".length) : null;
-            return (
-              <li key={source.id}>
-                <span>{source.label} · {source.observedAt || "Date not recorded"}</span>
-                {captureId && <>{" · "}<Link href={"/captures/" + encodeURIComponent(captureId)} className="ra-inline-link">Source</Link></>}
-              </li>
-            );
-          })}
-        </ul>
-      </details>}
-      <div className="ra-opportunity-actions">
+        <p className="mt-2 leading-relaxed">{homeAttentionReason(item)}</p>
+        {item.evidence.length > 0 && <ul className="mt-2 space-y-2">
+          {item.evidence.map(source => (
+            <li key={source.id}>
+              <Link href={savedEvidenceHref(item.relationshipId, source.id)} className="ra-inline-link underline">
+                {source.label} · {homeInteractionDate(source.observedAt)}
+              </Link>
+            </li>
+          ))}
+        </ul>}
+      </details>
+      <div className="mt-auto pt-3">
         <Link href={"/relationships/" + encodeURIComponent(item.relationshipId)} className="ra-action-link">
           View relationship <span aria-hidden="true">↗</span>
         </Link>
-        <form action={dismissHomeOpportunity.bind(null, item.relationshipId, item.basisId)}>
-          <button type="submit" className="ra-quiet-button">Not relevant</button>
-        </form>
+        <HomeAttentionActions personId={item.relationshipId} token={token} kind={item.kind} personLabel={item.personLabel} />
       </div>
     </li>
   );
@@ -46,16 +44,20 @@ export default async function HomePage() {
   const people = await listRelationships();
   const opportunities = selectHomeOpportunities(people, process.env.RELATIONSHIP_USER_LABEL ?? "Jason");
   const relationships = orderHomeRelationships(people);
-  const { featured, remaining } = splitHomeOpportunities(opportunities);
+  const byId = new Map(people.map(person => [person.id, person]));
 
   return (
     <div className="ra-home">
       <section aria-labelledby="opportunities-heading" className="ra-home-section">
         <h2 id="opportunities-heading" className="ra-section-title">Worth your attention</h2>
-        {featured ? (
+        {opportunities.length ? (
           <ul className="ra-opportunity-grid">
-            <OpportunityTile key={featured.id} item={featured} featured />
-            {remaining.map(item => <OpportunityTile key={item.id} item={item} />)}
+            {opportunities.map(item => {
+              const person = byId.get(item.relationshipId);
+              if (!person) return null;
+              const token = homeOpportunityToken(person, item);
+              return <OpportunityTile key={token} item={item} token={token} />;
+            })}
           </ul>
         ) : (
           <p className="ra-quiet-state">Nothing worth suggesting yet.</p>

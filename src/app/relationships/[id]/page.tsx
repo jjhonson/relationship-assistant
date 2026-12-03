@@ -21,6 +21,7 @@ import { localCityLookup } from "@/lib/geonames-local";
 import { contactAssertionsOfSource } from "@/lib/contact-assertions";
 import PersonalPortrait from "./PersonalPortrait";
 import { homeInteractionDate } from "@/lib/home-view";
+import { inspectSavedEvidence, savedEvidenceHref } from "@/lib/attention-evidence";
 import { relationshipCadence } from "@/lib/relationship-cadence";
 import { relationshipConnectionStats } from "@/lib/relationship-connection-stats";
 import ConnectionStats from "./ConnectionStats";
@@ -55,14 +56,16 @@ export default async function RelationshipDetailPage({
   searchParams,
 }: {
   params: Promise<{ id: string }>;
-  searchParams: Promise<{ meetingSaved?: string; labels?: string; intention?: string; name?: string; memorySaved?: string; contactUpdated?: string }>;
+  searchParams: Promise<{ meetingSaved?: string; labels?: string; intention?: string; name?: string; memorySaved?: string; contactUpdated?: string; evidence?: string }>;
 }) {
   const { id } = await params;
-  const { meetingSaved, labels, intention, name, memorySaved, contactUpdated } = await searchParams;
+  const { meetingSaved, labels, intention, name, memorySaved, contactUpdated, evidence } = await searchParams;
   const storedRelationship = await getRelationship(id);
   if (!storedRelationship) notFound();
   const capturedNotes = await listCapturesForRelationship(id);
   const relationship = localCaptureEvidence(storedRelationship, capturedNotes);
+  const selectedEvidence = typeof evidence === "string" ? inspectSavedEvidence(relationship,evidence) : null;
+  const evidenceCapture = selectedEvidence?.captureId ? capturedNotes.find(capture=>capture.id===selectedEvidence.captureId) : undefined;
   // Never render a success receipt or link from an arbitrary query parameter.
   const savedMemory = capturedNotes.find((capture) => capture.id === memorySaved && captureAppliedToPerson(capture, id));
   const journeys = await listConnectionJourneys(id);
@@ -112,6 +115,24 @@ export default async function RelationshipDetailPage({
       <Link href="/relationships" className="text-sm font-medium text-stone-600 hover:underline">
         ← Saved relationships
       </Link>
+
+      {typeof evidence === "string" && (
+        <section id="saved-evidence" className="rounded-xl border border-stone-200 bg-white p-5 space-y-3 scroll-mt-4" aria-labelledby="saved-evidence-heading">
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <h2 id="saved-evidence-heading" className="text-lg font-semibold">Saved evidence</h2>
+            <Link href={"/relationships/" + encodeURIComponent(relationship.id)} className="text-sm underline">Close evidence</Link>
+          </div>
+          {selectedEvidence ? <>
+            <p className="text-sm font-medium">{selectedEvidence.label} · {homeInteractionDate(selectedEvidence.day)}{selectedEvidence.assumedYear ? " · Year inferred" : ""}</p>
+            <p className="text-sm text-stone-600">Structured memories associated with this saved source, not a verbatim reconstruction of the original material.</p>
+            {selectedEvidence.details.length ? <ul className="space-y-2 text-sm">
+              {selectedEvidence.details.map((item,index) => <li key={index}><span className="font-medium">{item.label}:</span> {item.value}</li>)}
+            </ul> : <p className="text-sm text-stone-600">No further attributable structured context is recorded for this source.</p>}
+            {evidenceCapture ? <Link href={"/captures/" + encodeURIComponent(evidenceCapture.id)} className="ra-inline-link underline">View saved memory</Link>
+              : <p className="text-xs text-stone-600">No linked original material is available here. Pasted transcripts, raw imported mail and images are not retained.</p>}
+          </> : <p className="text-sm text-stone-600">This saved source is no longer available for this relationship.</p>}
+        </section>
+      )}
 
       {savedMemory && (
         <p role="status" className="flex flex-wrap items-center gap-x-3 gap-y-1 text-sm text-stone-700">
@@ -191,7 +212,7 @@ export default async function RelationshipDetailPage({
                   <p className="text-sm font-medium text-stone-900">{homeInteractionDate(entry.date)}</p>
                   <p className="mt-0.5 text-xs text-stone-500">{entry.label}</p>
                   <p className="mt-1 text-sm text-stone-700">{entry.detail}</p>
-                  {entry.captureId && <Link href={"/captures/" + encodeURIComponent(entry.captureId)} className="text-xs text-stone-600 underline underline-offset-2">View saved memory</Link>}
+                  {entry.captureId ? <Link href={"/captures/" + encodeURIComponent(entry.captureId)} className="text-xs text-stone-600 underline underline-offset-2">View saved memory</Link> : entry.sourceId && <Link href={savedEvidenceHref(relationship.id,entry.sourceId)} className="text-xs text-stone-600 underline underline-offset-2">View supporting memory</Link>}
                 </li>
               ))}
             </ol>
@@ -203,7 +224,7 @@ export default async function RelationshipDetailPage({
                     <li key={entry.id} className="border-b border-stone-100 pb-3">
                       <p className="font-medium">{homeInteractionDate(entry.date)} · {entry.label}</p>
                       <p className="mt-1">{entry.detail}</p>
-                      {entry.captureId && <Link href={"/captures/" + encodeURIComponent(entry.captureId)} className="underline underline-offset-2">View saved memory</Link>}
+                      {entry.captureId ? <Link href={"/captures/" + encodeURIComponent(entry.captureId)} className="underline underline-offset-2">View saved memory</Link> : entry.sourceId && <Link href={savedEvidenceHref(relationship.id,entry.sourceId)} className="underline underline-offset-2">View supporting memory</Link>}
                     </li>
                   ))}
                 </ol>

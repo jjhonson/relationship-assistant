@@ -126,3 +126,20 @@ body {
 @media (prefers-reduced-motion: reduce) {
   .ra-shell *, .ra-shell *::before, .ra-shell *::after { scroll-behavior: auto !important; transition-duration: .01ms !important; animation-duration: .01ms !important; }
 }
+
+/* Ordinary attention items do not automatically become a full-width hero. */
+.ra-attention-card { background: var(--ra-surface); border: 1px solid var(--ra-divider); }
+.ra-attention-commitment .ra-opportunity-label { color: var(--ra-clay-ink); }
+.ra-attention-cadence .ra-opportunity-label { color: var(--ra-sage-ink); }
+.ra-attention-card .ra-opportunity-title { font-size: 18px; line-height: 1.35; }
+.ra-attention-card .ra-evidence { color: var(--ra-secondary); }
+.ra-attention-card .ra-evidence a { color: var(--ra-text); }
+.ra-attention-feedback { display: grid; gap: 8px; margin-top: 4px; padding-top: 8px; border-top: 1px solid var(--ra-divider); }
+.ra-attention-buttons { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.ra-attention-done, .ra-attention-secondary { display: inline-flex; align-items: center; justify-content: center; min-height: 40px; padding: 8px 12px; border-radius: 8px; font-weight: 600; font-size: 13px; cursor: pointer; }
+.ra-attention-done { background: var(--ra-sage-tile); color: var(--ra-sage-ink); }
+.ra-attention-secondary { background: var(--ra-neutral-tile); color: var(--ra-neutral-ink); }
+.ra-attention-done:hover:not(:disabled), .ra-attention-secondary:hover:not(:disabled) { text-decoration: underline; text-underline-offset: 3px; }
+.ra-attention-feedback button:disabled { opacity: .55; cursor: default; }
+.ra-attention-more { font-size: 12px; color: var(--ra-secondary); }
+.ra-attention-more summary { cursor: pointer; min-height: 32px; padding-block: 6px; }
