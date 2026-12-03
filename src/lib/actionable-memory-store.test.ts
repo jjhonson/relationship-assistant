@@ -139,7 +139,7 @@ describe("persistent corrective memory actions on private JSON", () => {
 
   it("persists exact Home feedback and refuses a stale response after completion", async () => {
     const person=seed();
-    person.sources.find(item=>item.id===source.id)!.observedAt="2020-11-20";
+    person.sources=person.sources.map(item=>item.id===source.id?{...item,observedAt:"2020-11-20"}:item);
     await saveRelationship(person);
     const item=selectHomeOpportunities([person],"Jason")[0]!;
     const token=homeOpportunityToken(person,item);

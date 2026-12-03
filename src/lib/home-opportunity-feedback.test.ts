@@ -67,9 +67,11 @@ describe("exact Home attention responses",()=>{
     const p=seed(),item=selectHomeOpportunities([p],"User",3,today)[0],token=homeOpportunityToken(p,item);
     p.openLoops.unshift({commitment:"Send a different report",owner:"User",status:"Open",sourceIds:[source.id]});
     expect(()=>applyHomeOpportunityFeedback(p,token,"done","User",today,now)).toThrow(/changed/);
-    const q=seed();q.sources.push({...source,id:"pasted:second",observedAt:"2026-11-18"});
+    const q=seed();
+    const previousToken=homeOpportunityToken(q,selectHomeOpportunities([q],"User",3,today)[0]);
+    q.sources.push({...source,id:"pasted:second",observedAt:"2026-11-18"});
     q.openLoops[0].sourceIds.push("pasted:second");
-    expect(()=>applyHomeOpportunityFeedback(q,homeOpportunityToken(seedWithId(q),selectHomeOpportunities([seedWithId(q)],"User",3,today)[0]),"done","User",today,now)).toThrow(/changed/);
+    expect(()=>applyHomeOpportunityFeedback(q,previousToken,"done","User",today,now)).toThrow(/changed/);
     const duplicate=seed();duplicate.openLoops.push({...duplicate.openLoops[0]});
     expect(()=>respond(duplicate,"done")).toThrow(/individual review/);
     const cadence=seed();cadence.openLoops=[];cadence.lastInteractionAt="2026-01-01";cadence.contactCadenceDays=30;
@@ -77,7 +79,6 @@ describe("exact Home attention responses",()=>{
     expect(respond(cadence,"dismiss").dismissedCadenceCycle).toBe("cadence:2026-01-01:30");
   });
 });
-function seedWithId(p:ReturnType<typeof seed>){return {...seed(),id:p.id};}
 describe("inspectable saved attention evidence",()=>{
   it("explains recorded status, uses exact source routing and does not invent quotes",()=>{
     const p=seed(),item=selectHomeOpportunities([p],"User",3,today)[0];
@@ -86,7 +87,7 @@ describe("inspectable saved attention evidence",()=>{
     expect(savedEvidenceHref("a/b","pasted:one")).toBe("/relationships/a%2Fb?evidence=pasted%3Aone#saved-evidence");
     p.durableFacts.push({id:"changed",label:"Title",category:"Work",value:"New title",firstObservedAt:source.observedAt,
       lastObservedAt:"2026-11-30",sourceIds:[source.id,"later"]});
-    expect(inspectSavedEvidence(p,source.id)?.details).toEqual([{label:"Recorded commitment · Open",value:"Share the research note"}]);
+    expect(inspectSavedEvidence(p,source.id)?.details).toEqual([{label:"Current recorded commitment · User · Open",value:"Share the research note"}]);
     expect(inspectSavedEvidence(p,"not-present")).toBeNull();
     expect(inspectSavedEvidence(respond(p,"done"),source.id)?.details).toContainEqual({label:"Reviewed memory · Done",value:"Share the research note"});
   });

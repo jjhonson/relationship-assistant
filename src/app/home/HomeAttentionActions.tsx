@@ -30,7 +30,7 @@ export default function HomeAttentionActions({personId,token,kind,personLabel}: 
   }
   const disabled = pending || complete;
   return (
-    <div className="ra-attention-feedback" aria-label={"Respond to attention item for " + personLabel} aria-busy={pending}>
+    <div role="group" className="ra-attention-feedback" aria-label={"Respond to attention item for " + personLabel} aria-busy={pending}>
       <div className="ra-attention-buttons">
         {kind === "commitment" && <button type="button" className="ra-attention-done" disabled={disabled}
           onClick={()=>respond("done")}>Done</button>}

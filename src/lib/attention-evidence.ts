@@ -21,7 +21,7 @@ export function inspectSavedEvidence(record: RelationshipRecord, id: string) {
   if (!source) return null;
   const details = [
     ...record.openLoops.filter(loop => loop.sourceIds.includes(id)).map(loop => ({
-      label: "Recorded commitment · " + loop.status, value: loop.commitment,
+      label: "Current recorded commitment · " + loop.owner + " · " + loop.status, value: loop.commitment,
     })),
     ...(record.actionableMemoryFeedback ?? []).filter(item => item.sourceIds.includes(id)).map(item => ({
       label: "Reviewed memory · " + item.disposition, value: item.originalText,
