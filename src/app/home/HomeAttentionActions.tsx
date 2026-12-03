@@ -28,16 +28,28 @@ function Explanation({item}:{item:AttentionItem}) {
         setPinned(false);setClosed(true);
       }
     };
+    const escape=(event:KeyboardEvent)=>{
+      if(event.key!=="Escape")return;
+      // Hover-only help must close without moving the user's keyboard focus.
+      if(root.current?.contains(document.activeElement)){
+        event.preventDefault();event.stopPropagation();
+        trigger.current?.focus({preventScroll:true});
+      }
+      setPinned(false);setClosed(true);
+    };
     document.addEventListener("pointerdown",outside);
-    return ()=>document.removeEventListener("pointerdown",outside);
+    document.addEventListener("keydown",escape);
+    return ()=>{
+      document.removeEventListener("pointerdown",outside);
+      document.removeEventListener("keydown",escape);
+    };
   },[open]);
   return (
     <div ref={root} className="ra-attention-help"
       onPointerEnter={event=>{if(event.pointerType==="mouse"){setHovered(true);setClosed(false);}}}
       onPointerLeave={event=>{if(event.pointerType==="mouse")setHovered(false);}}
       onFocusCapture={event=>{if(!event.currentTarget.contains(event.relatedTarget)){setFocused(true);setClosed(false);}}}
-      onBlurCapture={event=>{if(!event.currentTarget.contains(event.relatedTarget)){setFocused(false);setPinned(false);}}}
-      onKeyDown={event=>{if(event.key==="Escape"&&open){event.preventDefault();event.stopPropagation();trigger.current?.focus();setPinned(false);setClosed(true);}}}>
+      onBlurCapture={event=>{if(!event.currentTarget.contains(event.relatedTarget)){setFocused(false);setPinned(false);}}}>
       <button ref={trigger} type="button" className="ra-attention-icon" aria-label={"Why this came to mind for "+item.personLabel}
         aria-expanded={open} aria-controls={id} onClick={()=>{if(pinned){setPinned(false);setClosed(true);}else{setPinned(true);setClosed(false);}}}>
         <span aria-hidden="true" className="ra-attention-question">?</span>
