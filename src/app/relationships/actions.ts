@@ -322,7 +322,9 @@ async function learnConversation(record: RelationshipRecord, formData: FormData,
     interactionDate,
     transcript,
     sourceLabel,
-    completionCandidates: candidates.map(({ token, loop, latestPromiseDay }) => ({ token, ...loop, latestPromiseDay })),
+    // Withdrawn promises are matched locally. Only active loops below enter the model request.
+    completionCandidates: candidates.map(({ token, loop, latestPromiseDay, historyItem }) =>
+      ({ token, ...loop, latestPromiseDay, withdrawn: Boolean(historyItem) })),
     currentMemory: {
       confirmedContactValues: confirmedContactMemory(record,captureLocalDay(new Date().toISOString())),
       durableFacts: record.durableFacts.map(({ id, category, label, value }) => ({

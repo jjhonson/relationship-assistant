@@ -10,7 +10,8 @@ vi.mock("@/lib/gmail/personal-connection", () => ({
 
 import { preparePersonGmailReview, importPersonGmailReview } from "./actions";
 import { createManualRelationshipRecord } from "@/lib/relationship-record";
-import { getRelationship, saveRelationship } from "@/lib/relationship-store";
+import { reviewPersonGmailMemory } from "@/lib/gmail/person-import-removal";
+import { getRelationship, saveRelationship, removePersonGmailSources } from "@/lib/relationship-store";
 import { relationshipContactFields, relationshipInteractionHistory } from "@/lib/relationship-overview";
 
 const ownerId = "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa";
@@ -138,5 +139,24 @@ describe("fictional end-to-end Gmail review and memory import", () => {
     expect(await preparePersonGmailReview(person.id, [contact], true)).toMatchObject({ kind: "empty", previouslyImported: 4, reviewNeeded: 1 });
     expect(modelInputs).toHaveLength(4);
     expect(fullReads).toHaveLength(4);
+
+    const review = reviewPersonGmailMemory(updated);
+    const removedId = updated.sources.find(source => source.gmailImport?.messageId === "delivery")!.id;
+    await removePersonGmailSources(person.id, [removedId], review.version);
+    const withdrawn = (await getRelationship(person.id))!;
+    expect(withdrawn.actionableMemoryFeedback?.[0].disposition).toBe("Outcome unknown after source removal");
+    expect(withdrawn.openLoops).toEqual(updated.openLoops);
+    const fresh = await preparePersonGmailReview(person.id, [contact], true);
+    if (fresh.kind !== "review") throw Error("Expected fresh approval for removed message");
+    expect(fresh.review.messages).toEqual([{day:"2025-10-18", direction:"sent"}]);
+    expect(await importPersonGmailReview(person.id, fresh.review.token, true, true)).toMatchObject({saved:1});
+    const restored = (await getRelationship(person.id))!;
+    expect(restored.openLoops).toEqual(updated.openLoops);
+    expect(restored.actionableMemoryFeedback).toHaveLength(2);
+    expect(restored.actionableMemoryFeedback?.[0]).toMatchObject({disposition:"Done", sourceIds:["pasted:fixture"],
+      completionEvidence:{sourceId:removedId, observedAt:"2025-10-18"}});
+    expect(restored.actionableMemoryFeedback?.[1]).toEqual(updated.actionableMemoryFeedback?.[1]);
+    expect(modelInputs).toHaveLength(5);
+    expect(fullReads).toHaveLength(5);
   });
 });

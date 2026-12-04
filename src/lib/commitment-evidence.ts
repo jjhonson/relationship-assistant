@@ -6,7 +6,7 @@ import { unquotedMessageText } from "./message-text";
 type Actor = "user" | "contact";
 type Statement = { actor: Actor; text: string; line: string; directMail?: true };
 export type CompletionCandidate = {
-  token: string; commitment: string; owner: string; latestPromiseDay: string;
+  token: string; commitment: string; owner: string; latestPromiseDay: string; withdrawn?: boolean;
 };
 
 const normalize = (value: string) => value.trim().toLowerCase().replace(/\s+/g, " ");
@@ -113,16 +113,21 @@ function supportedTokens(statements: Statement[], person: string, day: string,
       ? new Date(Date.parse(day + "T00:00:00Z") - 86400000).toISOString().slice(0, 10) : day;
     if (candidate.latestPromiseDay >= actionDay) continue;
     const quotes = cited?.get(candidate.token);
-    if (!cited || quotes?.has(statement.text) || quotes?.has(statement.line)) accepted.add(candidate.token);
+    // Withdrawn outcomes stay out of the model request. For those, accept a
+    // standalone authored report or a speaker turn with only acknowledgments.
+    const supported = candidate.withdrawn
+      ? statements.every(other => other === statement || /^(?:thanks|thank you|ok|okay)[.!]?$/i.test(other.text))
+      : quotes?.has(statement.text) || quotes?.has(statement.line);
+    if (!cited || supported) accepted.add(candidate.token);
   }
   return [...accepted];
 }
 
 export function pastedCompletionTokens(raw: string, person: string, day: string,
   candidates: CompletionCandidate[], proposals: unknown) {
-  if (!Array.isArray(proposals) || !proposals.length || proposals.length > 50 || !candidates.length) return [];
+  if (!candidates.length) return [];
   const cited = new Map<string, Set<string>>();
-  for (const item of proposals) {
+  for (const item of Array.isArray(proposals) && proposals.length <= 50 ? proposals : []) {
     if (typeof item?.token !== "string" || typeof item.evidence !== "string" || item.evidence.length > 500) continue;
     const quotes = cited.get(item.token) ?? new Set<string>();
     quotes.add(item.evidence);
