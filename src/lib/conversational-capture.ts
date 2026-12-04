@@ -131,20 +131,23 @@ const months:Record<string,number>={
 };
 /** Only use the header date; infer a missing year for a recent same-year
  * date (<=90 days), otherwise use the existing date clarification. */
-export function introducedEmailDay(dateText:string,today:string):string {
+export function introducedEmailDate(dateText:string,today:string):{day:string;assumedYear:boolean}|null {
   const text=dateText.trim();
-  if(!validDate(today))return "";
+  if(!validDate(today))return null;
   const qualifier="(?:\\s+(?:following|after)\\s+(?:our|the)\\s+(?:meeting|call|conversation))?";
   const iso=new RegExp("^(\\d{4}-\\d{2}-\\d{2})"+qualifier+"$","i").exec(text);
-  if(iso)return validDate(iso[1])&&iso[1]<=today?iso[1]:"";
+  if(iso)return validDate(iso[1])&&iso[1]<=today?{day:iso[1],assumedYear:false}:null;
   const match=new RegExp("^([A-Za-z]+)\\.?\\s+(\\d{1,2})(?:st|nd|rd|th)?(?:,?\\s+(\\d{4}))?"+qualifier+"$","i").exec(text);
-  if(!match)return "";
+  if(!match)return null;
   const month=months[match[1].toLowerCase()];
-  if(!month)return "";
+  if(!month)return null;
   const day=(match[3]??today.slice(0,4))+"-"+String(month).padStart(2,"0")+"-"+match[2].padStart(2,"0");
-  if(!validDate(day)||day>today)return "";
-  if(!match[3]&&(Date.parse(today+"T00:00:00Z")-Date.parse(day+"T00:00:00Z"))/86400000>90)return "";
-  return day;
+  if(!validDate(day)||day>today)return null;
+  if(!match[3]&&(Date.parse(today+"T00:00:00Z")-Date.parse(day+"T00:00:00Z"))/86400000>90)return null;
+  return {day,assumedYear:!match[3]};
+}
+export function introducedEmailDay(dateText:string,today:string):string {
+  return introducedEmailDate(dateText,today)?.day ?? "";
 }
 export function introducedEmailInterpretation(value:string,today:string):CaptureInterpretation|null {
   const email=introducedEmail(value);

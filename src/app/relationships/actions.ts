@@ -4,6 +4,7 @@ import { requirePrivateAlphaRuntime } from "@/lib/private-alpha-runtime";
 
 import { randomUUID } from "node:crypto";
 import { pastedSubmissionDigest, exactPreviouslyPastedConversation, pastedCaptureDestination } from "@/lib/pasted-submission";
+import { introducedEmail, introducedEmailDate } from "@/lib/conversational-capture";
 import { hasUncertainMeetingSpeakers, meetingHeaderDay } from "@/lib/meeting-export";
 import { confirmedContactMemory } from "@/lib/contact-assertions";
 import { captureLocalDay } from "@/lib/capture-calendar";
@@ -281,7 +282,9 @@ async function learnConversation(record: RelationshipRecord, formData: FormData,
   if (requestId && !/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(requestId)) {
     throw new Error("Invalid private save request identifier.");
   }
-  const headerDay=sourceLabel==="Manually pasted meeting or call"?meetingHeaderDay(transcript,captureLocalDay(new Date().toISOString())):null;
+  const today = captureLocalDay(new Date().toISOString());
+  const email = introducedEmail(transcript);
+  const headerDay = email ? introducedEmailDate(email.dateText, today) : meetingHeaderDay(transcript, today);
   const source: RelationshipSource = {
     id: "pasted:" + (requestId ?? randomUUID()),
     source: "manual",
@@ -308,8 +311,9 @@ async function learnConversation(record: RelationshipRecord, formData: FormData,
   const apiKey = process.env.OPENAI_API_KEY ?? "";
   if (!apiKey) throw new CapturePipelineError("extract");
 
-  const candidateTokens=new Map((source.speakerAttribution==="uncertain"||source.assumedMeetingYear?[]:
-    commitmentCompletionCandidates(record,interactionDate)).map(({loop,token})=>[loop,token]));
+  const candidates = source.speakerAttribution === "uncertain" || source.assumedMeetingYear || interactionDate > today
+    ? [] : commitmentCompletionCandidates(record, interactionDate);
+  const candidateTokens = new Map(candidates.map(({ loop, token }) => [loop, token]));
   const result = await inferInteractionWithOpenAI({
     personLabel: record.personLabel,
     interactionDate,
@@ -329,8 +333,8 @@ async function learnConversation(record: RelationshipRecord, formData: FormData,
         state,
       })),
       openLoops: record.openLoops.map(loop => ({
-        commitment:loop.commitment,owner:loop.owner,status:loop.status,
-        ...(candidateTokens.has(loop)?{completionToken:candidateTokens.get(loop)!}:{}),
+        commitment: loop.commitment, owner: loop.owner, status: loop.status,
+        completionToken: candidateTokens.get(loop),
       })),
       // Only explicitly confirmed labels have authority in subsequent inference.
       confirmedLabels: {

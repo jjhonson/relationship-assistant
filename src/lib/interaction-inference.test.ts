@@ -126,21 +126,48 @@ describe("interaction inference", () => {
   });
 });
 
-describe("transient completion evidence",()=>{
-  it("accepts only a supplied token with an exact excerpt and discards raw evidence",async()=>{
-    const token="a".repeat(64),unknown="b".repeat(64),quote="I sent the requested research note yesterday.";
-    const fetchImpl=vi.fn(async()=>new Response(JSON.stringify({output:[{content:[{type:"output_text",text:JSON.stringify({
-      summary:"Completed exchange",relationshipContexts:[],relationshipRoles:[],tags:[],durableFacts:[],activeThreads:[],openLoops:[],
-      stewardshipOpportunities:[],unknowns:[],completedCommitments:[
-        {token,evidence:quote},{token:unknown,evidence:quote},{token,evidence:"fabricated text"}
-      ],completedCommitmentTokens:[unknown],
-    })}]}]})));
-    const result=await inferInteractionWithOpenAI({personLabel:"Fictional contact",interactionDate:"2026-11-22",
-      transcript:"Me: "+quote,currentMemory:{durableFacts:[],activeThreads:[],openLoops:[
-        {commitment:"Send research note",owner:"User",status:"Open",completionToken:token},
-      ]}}, {apiKey:"fixture",fetchImpl});
+describe("transient completion evidence", () => {
+  const token = "a".repeat(64);
+  const unknown = "b".repeat(64);
+  const quote = "I sent the requested research note yesterday.";
+
+  async function extract(transcript: string, proposals: {token: string; evidence: string}[]) {
+    const output = {
+      summary: "Fictional exchange", relationshipContexts: [], relationshipRoles: [], tags: [],
+      durableFacts: [], activeThreads: [], openLoops: [], stewardshipOpportunities: [], unknowns: [],
+      completedCommitments: proposals, completedCommitmentTokens: [unknown],
+    };
+    const fetchImpl = vi.fn(async () => Response.json({output: [{content: [{type: "output_text", text: JSON.stringify(output)}]}]}));
+    return inferInteractionWithOpenAI({
+      personLabel: "Fictional Rowan", interactionDate: "2026-11-22", transcript,
+      currentMemory: {durableFacts: [], activeThreads: [], openLoops: [
+        {commitment: "Send research note", owner: "User", status: "Open", completionToken: token},
+      ]},
+    }, {apiKey: "fixture", fetchImpl});
+  }
+
+  it("accepts a supplied token with a verbatim observation and discards the raw quote", async () => {
+    const result = await extract("Me: " + quote, [{token, evidence: quote}, {token: unknown, evidence: quote}]);
     expect(result.extraction.completedCommitmentTokens).toEqual([token]);
     expect(JSON.stringify(result)).not.toContain(quote);
     expect(JSON.stringify(result)).not.toContain(unknown);
+  });
+
+  it.each([
+    ["fabricated quote", "Me: Thanks for the update.", quote],
+    ["meeting summary", "## Summary\n" + quote + "\n## Transcript\nMe: Any news?\nThem: Still working.", quote],
+    ["meeting title", "Meeting Title: " + quote + "\nTranscript:\nMe: Any news?\nThem: Still working.", quote],
+    ["mail subject", "Subject: " + quote + "\nNo news today.", quote],
+    ["quoted reply", "Email from Fictional Rowan:\nAny news?\n> " + quote, quote],
+    ["forwarded message", "Any news?\n-----Original Message-----\n" + quote, quote],
+    ["selective quotation", "I wish I could say " + quote, quote],
+    ["plan", "Me: I plan to send the note tomorrow.", "I plan to send the note tomorrow."],
+    ["question", "Them: Did you send the note?", "Did you send the note?"],
+    ["negation", "Me: I haven't sent the note.", "I haven't sent the note."],
+    ["partial delivery", "Me: I sent a partial research note.", "I sent a partial research note."],
+  ])("ignores a proposed completion supported only by a %s", async (_label, transcript, evidence) => {
+    const result = await extract(transcript, [{token, evidence}]);
+    expect(result.extraction.completedCommitmentTokens).toEqual([]);
+    expect(result.extraction).not.toHaveProperty("completedCommitments");
   });
 });

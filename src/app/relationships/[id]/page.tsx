@@ -606,7 +606,7 @@ export default async function RelationshipDetailPage({
       {(relationship.actionableMemoryFeedback?.length ?? 0) > 0 && (
         <details className="rounded-2xl border border-stone-200 bg-white p-4">
           <summary className="cursor-pointer text-sm font-medium text-stone-800">
-            Memory corrections ({relationship.actionableMemoryFeedback?.length})
+            Memory changes ({relationship.actionableMemoryFeedback?.length})
           </summary>
           <p className="mt-2 text-xs text-stone-600">
             The original source remains recorded here. Retired memories no longer appear in active attention.
@@ -615,7 +615,13 @@ export default async function RelationshipDetailPage({
             {relationship.actionableMemoryFeedback?.map((item, index) => (
               <li key={item.key + ":" + item.decidedAt + ":" + index} className="rounded-lg bg-stone-50 p-3 text-sm">
                 <p className="font-medium text-stone-900">{item.originalText}</p>
-                <p className="mt-1 text-xs text-stone-600">{item.disposition} · {item.decidedAt.slice(0, 10)}</p>
+                <p className="mt-1 text-xs text-stone-600">
+                  {item.completionEvidence ? (
+                    <Link href={savedEvidenceHref(relationship.id, item.completionEvidence.sourceId)} className="underline underline-offset-2">
+                      Fulfillment inferred · {homeInteractionDate(item.completionEvidence.observedAt)}
+                    </Link>
+                  ) : <>{item.disposition} · {captureLocalDay(item.decidedAt)}</>}
+                </p>
                 {item.replacement && (
                   <p className="mt-1 text-sm text-stone-700">
                     User-confirmed replacement: {item.replacement.text}
@@ -623,8 +629,15 @@ export default async function RelationshipDetailPage({
                 )}
                 <p className="mt-1 text-xs text-stone-600">
                   Original source{item.sourceIds.length === 1 ? "" : "s"}:{" "}
-                  {item.sourceIds.map((id) => relationship.sources.find((source) => source.id === id)?.label ??
-                    "Source no longer available").join(", ")}
+                  {item.sourceIds.map((id, index) => {
+                    const source = relationship.sources.find(candidate => candidate.id === id);
+                    return <span key={id}>
+                      {index > 0 && ", "}
+                      {source ? <Link href={savedEvidenceHref(relationship.id, id)} className="underline underline-offset-2">
+                        {source.label} · {homeInteractionDate(source.observedAt)}
+                      </Link> : "Source no longer available"}
+                    </span>;
+                  })}
                 </p>
               </li>
             ))}

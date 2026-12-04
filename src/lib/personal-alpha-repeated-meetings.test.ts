@@ -12,6 +12,8 @@ const ids=[
   "11111111-1111-4111-8111-111111111111",
   "22222222-2222-4222-8222-222222222222",
   "33333333-3333-4333-8333-333333333333",
+  "55555555-5555-4555-8555-555555555555",
+  "66666666-6666-4666-8666-666666666666",
 ];
 const day="2026-11-29";
 const name="Fictional Rowan Taylor";
@@ -19,11 +21,14 @@ const nameOther="Fictional Avery Morgan";
 const meeting=(date:string,title:string,body:string,id:string)=>"Meeting Title: "+title+"\nDate: "+date+
   "\nMeeting participants: Fictional Recorder\nTranscript:\n"+body+
   "\n\n---\n\nChat with meeting transcript: https://notes.granola.ai/t/fictional-"+id;
+const delivered = "I sent the final report this morning.";
 const texts=[
   meeting("Nov 11","Fictional planning","Me: How is the project?\n"+name+": My dog is named Juniper. The project is being designed. I'll send the initial outline.\nMe: Thanks for the update.","one"),
   meeting("Nov 25, 2026","Fictional follow-up","Me: How did the work progress? Them: The project has launched. My child likes painting. "+nameOther+" suggested a venue. Me: I will send the final report. Them: Thanks.\n"+
     "Me: That is useful context. Them: We discussed an invented project milestone.\n".repeat(600),"two"),
-  meeting("Nov 4","Fictional earlier call","We discussed a project that was at the planning stage. The contact explicitly mentioned gardening. An unattributed speaker mentioned sending an old document. "+nameOther+" was mentioned in passing.","three")
+  meeting("Nov 4","Fictional earlier call","We discussed a project that was at the planning stage. The contact explicitly mentioned gardening. An unattributed speaker mentioned sending an old document. "+nameOther+" was mentioned in passing.","three"),
+  meeting("Nov 27, 2026", "Fictional delivery", "Me: " + delivered + "\nThem: Thanks for the report.", "four"),
+  "Email I sent to " + name + " on Nov 26:\n" + delivered,
 ];
 const response=(body:unknown,status=200)=>new Response(JSON.stringify(body),{status});
 const structured=(data:unknown)=>response({output:[{content:[{type:"output_text",text:JSON.stringify(data)}]}]});
@@ -69,6 +74,20 @@ describe("three copied meeting exports through private production capture and at
         expect(index).toBeGreaterThanOrEqual(0);
         if(extractionFailure)return response({},503);
         const record=document.relationships.find(person=>person.id===personId)!;
+        if (index >= 3) {
+          const memory = JSON.parse(payload.input.split("Current structured relationship memory:\n")[1].split("\n\n")[0]);
+          const outline = memory.openLoops.find((loop: {commitment: string}) => loop.commitment === "Send initial outline");
+          const report = memory.openLoops.find((loop: {commitment: string}) => loop.commitment === "Send final report");
+          expect(outline).toBeDefined();
+          expect(outline.completionToken).toBeUndefined(); // Its source omitted the year.
+          if (index === 3) expect(report.completionToken).toMatch(/^[a-f0-9]{64}$/);
+          else expect(report.completionToken).toBeUndefined(); // The completing email omitted the year.
+          return structured({
+            summary: "Fictional follow-up", relationshipContexts: [], relationshipRoles: [], tags: [],
+            durableFacts: [], activeThreads: [], openLoops: [], stewardshipOpportunities: [], unknowns: [],
+            completedCommitments: [{ token: report.completionToken ?? "unissued", evidence: delivered }],
+          });
+        }
         const priorThread=record.activeThreads.find(thread=>thread.topic==="Project progress");
         const priorFact=record.durableFacts.find(fact=>fact.label==="Project status");
         if(index!==0)expect(payload.input).toContain("Juniper");
@@ -89,7 +108,7 @@ describe("three copied meeting exports through private production capture and at
           stewardshipOpportunities:[{reason:index===1?"Ask about launch":index===0?"Ask about design":"Ask about early planning",trigger:"Next conversation"}],
           unknowns:[],
         };
-        return structured(result);
+        return structured({...result, completedCommitments: []});
       }
       throw Error("Unexpected fixture request");
     }));
@@ -131,7 +150,11 @@ describe("three copied meeting exports through private production capture and at
       expect.objectContaining({label:"Project status",value:"Planning",lastObservedAt:"2026-11-04"}),
     ]));
     expect(person.activeThreads[0]).toMatchObject({state:"Launched",lastObservedAt:"2026-11-25"});
-    expect(person.openLoops.map(loop=>loop.commitment)).toEqual(["Send final report"]);
+    expect(person.openLoops).toEqual([
+      {commitment:"Send initial outline",owner:name,status:"Open",sourceIds:["pasted:"+ids[0]]},
+      {commitment:"Send final report",owner:"User",status:"Open",sourceIds:["pasted:"+ids[1]]},
+    ]);
+    expect(person.actionableMemoryFeedback).toEqual([]);
     expect(person.stewardshipOpportunities.map(item=>item.reason)).toEqual(["Ask about launch"]);
     expect(person.sources.find(source=>source.id==="pasted:"+ids[2])?.speakerAttribution).toBe("uncertain");
     expect(modelCalls).toBe(3);
@@ -145,6 +168,26 @@ describe("three copied meeting exports through private production capture and at
     expect((await listRelationships()).find(p=>p.personLabel===nameOther)?.sources.some(s=>s.id.startsWith("pasted:"))).toBe(false);
     expect(await listRelationships()).toHaveLength(2);
     expect(document.captures).toEqual([]);
+  });
+  it("retires only the delivered report and records its evidence once across a lost write receipt", async () => {
+    expect(await capture(0)).toMatchObject({state:"saved"});
+    expect(await capture(1)).toMatchObject({state:"saved"});
+    const before = (await getRelationship(personId))!;
+    expect(await capture(4)).toMatchObject({state:"saved"});
+    const uncertain = (await getRelationship(personId))!;
+    expect(uncertain.openLoops).toEqual(before.openLoops);
+    expect(uncertain.sources.find(source => source.id === "pasted:" + ids[4])?.assumedMeetingYear).toBe(true);
+    loseWriteReceipt = true;
+    expect(await capture(3)).toMatchObject({state:"saved"});
+    expect(await capture(3)).toMatchObject({state:"saved"});
+    const saved = (await getRelationship(personId))!;
+    expect(saved.openLoops).toEqual([before.openLoops[0]]);
+    expect(saved.actionableMemoryFeedback).toEqual([expect.objectContaining({
+      originalText:"Send final report", sourceIds:["pasted:" + ids[1]],
+      completionEvidence:{sourceId:"pasted:" + ids[3], observedAt:"2026-11-27"},
+    })]);
+    expect(modelCalls).toBe(4);
+    expect(JSON.stringify(document)).not.toContain(delivered);
   });
   it("keeps the existing relationship intact when the next extraction fails, then saves on retry",async()=>{
     expect(await capture(0)).toMatchObject({state:"saved"});

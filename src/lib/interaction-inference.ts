@@ -1,3 +1,6 @@
+import { introducedEmail } from "./conversational-capture";
+import { hasMultipleMeetingTranscriptSections, parseMeetingExport } from "./meeting-export";
+import { unquotedMessageText } from "./message-text";
 import { CaptureModelError, readCaptureModelResponse } from "./capture-failure";
 import type { InteractionExtraction } from "./relationship-record";
 import type {
@@ -32,7 +35,7 @@ export const INTERACTION_INFERENCE_SYSTEM_PROMPT = [
   "- Open loops require a genuine, meaningful actionable commitment or unresolved promise. Routine courtesy (say hello, pass along greetings, give my regards, vague let's catch up, don't be a stranger) is relationship context, not a reminder. Preserve explicitly user-confirmed reminders and substantive promises.",
   "- Keep structured contact fields concise: job title alone, not a sentence, employer, employment status or dates. Preserve work history and tenure in separate attributed facts; distinguish an old position from a current one. For locations, preserve known city, region and country; do not invent a region or confuse workplace and home.",
   "- Return openLoops ONLY for genuine NEW or explicitly renewed promises supported by this source. Do not repeat prior unresolved commitments merely because they are in memory; they remain saved. Omission never establishes completion.",
-  "- Some earlier commitments have an opaque completionToken. For completedCommitments, copy that exact token only when the attributed newly supplied material establishes actual, complete fulfillment of that particular promise. Include a short exact verbatim evidence excerpt from the submitted interaction (not prior memory or a generated summary). A plan, question, partial delivery, quoted earlier material, ambiguity, conditional action or unrelated contact is not completion. Do not infer supersession merely from changed topics. If no token is available, leave the commitment unresolved. Empty array is valid and preferred to speculation.",
+  "- Some earlier commitments have an opaque completionToken. For completedCommitments, copy that exact token only when the attributed newly supplied material establishes actual, complete fulfillment of that particular promise. Quote a complete, short, affirmative sentence from the newly submitted dialogue or authored message. Include the action and its object. Never cite prior memory, headers, a generated summary or quoted mail history. A plan, question, partial delivery, quoted earlier material, ambiguity, conditional action or unrelated contact is not completion. Do not infer supersession merely from changed topics. If no token is available, leave the commitment unresolved. Empty array is valid and preferred to speculation.",
   "- A documented sent email can fulfill a prior commitment to send that follow-up or information. Match the specific action and timing to the existing commitment; do not close a separate obligation to deliver work or meet, or one created after the email. A suggested plan, question, aspiration, conditional next step or offer is not by itself a new commitment. Do not require a reply to establish that the user sent an email.",
   "- Stewardship opportunities are possible future reasons to engage. Do not manufacture a cadence. Prefer a concrete future change, milestone, or relevance trigger. An empty list is valid.",
   "- Return only the strongest stewardship opportunities. Three is usually enough; omit weak topical matches.",
@@ -211,27 +214,50 @@ export async function inferInteractionWithOpenAI(
     schemaName: "relationship_interaction_extraction",
     schema: interactionExtractionJsonSchema,
   }, options);
-  let extraction:InteractionExtraction;
-  try{
-    const parsed=JSON.parse(result.text) as InteractionExtraction & {completedCommitments?:unknown};
+  try {
+    const parsed = JSON.parse(result.text) as InteractionExtraction & { completedCommitments?: unknown };
     validateExtraction(parsed);
-    const {completedCommitments,completedCommitmentTokens:untrustedTokens,...structured}=parsed;
-    void untrustedTokens;
-    const eligible=new Set((input.currentMemory?.openLoops??[]).flatMap(loop=>loop.completionToken?[loop.completionToken]:[]));
-    const accepted=new Set<string>();
-    if(Array.isArray(completedCommitments)&&completedCommitments.length<=50){
-      for(const proposal of completedCommitments){
-        if(!proposal||typeof proposal!=="object"||typeof proposal.token!=="string"||
-           !eligible.has(proposal.token)||typeof proposal.evidence!=="string"||
-           proposal.evidence.trim().length<5||proposal.evidence.length>500||
-           !input.transcript.includes(proposal.evidence))continue;
-        accepted.add(proposal.token);
-      }
-    }
-    extraction={...structured,completedCommitmentTokens:[...accepted]};
+    const { completedCommitments, ...extraction } = parsed;
+    // Always overwrite any tokens returned directly by the model. Only tokens
+    // from this request with evidence in the new interaction can reach storage.
+    const eligible = new Set(input.currentMemory?.openLoops.flatMap(loop => loop.completionToken ? [loop.completionToken] : []));
+    extraction.completedCommitmentTokens = acceptedCompletionTokens(completedCommitments, eligible, input.transcript);
+    return { extraction, model: result.model, usage: result.usage };
+  } catch {
+    throw new CaptureModelError("invalid");
   }
-  catch{throw new CaptureModelError("invalid");}
-  return { extraction, model: result.model, usage: result.usage };
+}
+
+function acceptedCompletionTokens(proposals: unknown, eligible: Set<string>, transcript: string): string[] {
+  if (!Array.isArray(proposals) || !proposals.length || proposals.length > 50 ||
+      !eligible.size || hasMultipleMeetingTranscriptSections(transcript)) return [];
+
+  const meeting = parseMeetingExport(transcript);
+  const body = meeting?.body ?? (introducedEmail(transcript) ? transcript.slice(transcript.indexOf("\n") + 1) : transcript);
+  const { body: unquoted } = unquotedMessageText(body);
+  const sentences = new Set<string>();
+  const segmenter = new Intl.Segmenter(undefined, { granularity: "sentence" });
+  for (const line of unquoted.split("\n")) {
+    if (/^\s*(?:subject|from|to|cc|date|sent|meeting title|participants):/i.test(line)) continue;
+    for (const { segment } of segmenter.segment(line)) {
+      const sentence = segment.trim();
+      // Keep the complete statement, so a quote cannot drop a negation,
+      // condition or qualification. A speaker label may be included or omitted.
+      if (sentence.includes("?") ||
+          /\b(?:if|would|will|not|never|partial(?:ly)?|partly|plan(?:ning)? to|going to)\b|n['’]t\b|['’]ll\b/i.test(sentence)) continue;
+      sentences.add(sentence);
+      sentences.add(sentence.replace(/^[\p{L}][\p{L}\p{M}\d .'’-]{0,79}:[ \t]*/u, ""));
+    }
+  }
+  const accepted = new Set<string>();
+  for (const proposal of proposals) {
+    if (proposal && typeof proposal.token === "string" && eligible.has(proposal.token) &&
+        typeof proposal.evidence === "string" && proposal.evidence.length >= 5 && proposal.evidence.length <= 500 &&
+        sentences.has(proposal.evidence) && transcript.includes(proposal.evidence)) {
+      accepted.add(proposal.token);
+    }
+  }
+  return [...accepted];
 }
 
 /** Shared structured-response transport. Caller owns input minimization and
