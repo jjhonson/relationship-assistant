@@ -34,6 +34,7 @@ import {
   replaceRelationshipLabels,
   type RelationshipSource,
   type RelationshipRecord,
+  commitmentCompletionCandidates,
 } from "@/lib/relationship-record";
 import {
   findRelationshipByIdentity,
@@ -307,6 +308,8 @@ async function learnConversation(record: RelationshipRecord, formData: FormData,
   const apiKey = process.env.OPENAI_API_KEY ?? "";
   if (!apiKey) throw new CapturePipelineError("extract");
 
+  const candidateTokens=new Map((source.speakerAttribution==="uncertain"||source.assumedMeetingYear?[]:
+    commitmentCompletionCandidates(record,interactionDate)).map(({loop,token})=>[loop,token]));
   const result = await inferInteractionWithOpenAI({
     personLabel: record.personLabel,
     interactionDate,
@@ -325,10 +328,9 @@ async function learnConversation(record: RelationshipRecord, formData: FormData,
         topic,
         state,
       })),
-      openLoops: record.openLoops.map(({ commitment, owner, status }) => ({
-        commitment,
-        owner,
-        status,
+      openLoops: record.openLoops.map(loop => ({
+        commitment:loop.commitment,owner:loop.owner,status:loop.status,
+        ...(candidateTokens.has(loop)?{completionToken:candidateTokens.get(loop)!}:{}),
       })),
       // Only explicitly confirmed labels have authority in subsequent inference.
       confirmedLabels: {

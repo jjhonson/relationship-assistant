@@ -33,7 +33,10 @@ export function inspectSavedEvidence(record: RelationshipRecord, id: string) {
       label: "Current recorded commitment · " + loop.owner + " · " + loop.status, value: loop.commitment,
     })),
     ...(record.actionableMemoryFeedback ?? []).filter(item => item.sourceIds.includes(id)).map(item => ({
-      label: "Reviewed memory · " + item.disposition, value: item.originalText,
+      label: item.completionEvidence ? "Original commitment · Fulfillment inferred" : "Reviewed memory · " + item.disposition, value: item.originalText,
+    })),
+    ...(record.actionableMemoryFeedback??[]).filter(item=>item.completionEvidence?.sourceId===id).map(item=>({
+      label:"Fulfillment evidence · Saved interpretation",value:item.originalText,
     })),
     ...record.activeThreads.filter(item => item.sourceIds.includes(id) && item.lastObservedAt === source.observedAt)
       .map(item => ({label:item.topic, value:item.state})),

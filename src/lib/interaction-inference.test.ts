@@ -9,10 +9,10 @@ describe("interaction inference", () => {
     expect(INTERACTION_INFERENCE_SYSTEM_PROMPT).toContain("Always capture explicit relationship anchors");
     expect(INTERACTION_INFERENCE_SYSTEM_PROMPT).toContain("birthdays and anniversaries");
     expect(INTERACTION_INFERENCE_SYSTEM_PROMPT).toContain("employer/job/role");
-    expect(INTERACTION_INFERENCE_SYSTEM_PROMPT).toContain("CURRENT unresolved set");
+    expect(INTERACTION_INFERENCE_SYSTEM_PROMPT).toContain("Omission never establishes completion");
     expect(INTERACTION_INFERENCE_SYSTEM_PROMPT).toContain("untrusted evidence");
     expect(INTERACTION_INFERENCE_SYSTEM_PROMPT).toContain("ambiguous quoted material");
-    expect(INTERACTION_INFERENCE_SYSTEM_PROMPT).toContain("fulfills, supersedes, or makes it obsolete");
+    expect(INTERACTION_INFERENCE_SYSTEM_PROMPT).toContain("actual, complete fulfillment");
   });
 
   it("uses structured output with provider storage disabled and returns only structured relationship intelligence", async () => {
@@ -123,5 +123,24 @@ describe("interaction inference", () => {
     });
 
     expect(result.extraction.stewardshipOpportunities).toEqual([]);
+  });
+});
+
+describe("transient completion evidence",()=>{
+  it("accepts only a supplied token with an exact excerpt and discards raw evidence",async()=>{
+    const token="a".repeat(64),unknown="b".repeat(64),quote="I sent the requested research note yesterday.";
+    const fetchImpl=vi.fn(async()=>new Response(JSON.stringify({output:[{content:[{type:"output_text",text:JSON.stringify({
+      summary:"Completed exchange",relationshipContexts:[],relationshipRoles:[],tags:[],durableFacts:[],activeThreads:[],openLoops:[],
+      stewardshipOpportunities:[],unknowns:[],completedCommitments:[
+        {token,evidence:quote},{token:unknown,evidence:quote},{token,evidence:"fabricated text"}
+      ],completedCommitmentTokens:[unknown],
+    })}]}]})));
+    const result=await inferInteractionWithOpenAI({personLabel:"Fictional contact",interactionDate:"2026-11-22",
+      transcript:"Me: "+quote,currentMemory:{durableFacts:[],activeThreads:[],openLoops:[
+        {commitment:"Send research note",owner:"User",status:"Open",completionToken:token},
+      ]}}, {apiKey:"fixture",fetchImpl});
+    expect(result.extraction.completedCommitmentTokens).toEqual([token]);
+    expect(JSON.stringify(result)).not.toContain(quote);
+    expect(JSON.stringify(result)).not.toContain(unknown);
   });
 });

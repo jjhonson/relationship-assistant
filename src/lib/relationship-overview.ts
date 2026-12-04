@@ -346,6 +346,15 @@ export function relationshipInteractionHistory(record: RelationshipRecord, captu
   // or the date on which the actual work was performed.
   for (const [index, feedback] of (record.actionableMemoryFeedback ?? []).entries()) {
     if (feedback.kind !== "open-loop" || feedback.disposition !== "Done") continue;
+    if(feedback.completionEvidence){
+      const evidence=record.sources.find(source=>source.id===feedback.completionEvidence!.sourceId);
+      if(evidence&&dateLabel(evidence.observedAt,today))entries.push({
+        id:"observed-completion:"+feedback.decidedAt+":"+index,date:evidence.observedAt,
+        label:"Commitment fulfillment recorded",detail:feedback.originalText+" · Saved interpretation of later evidence.",
+        countsAsContact:false,sourceId:evidence.id,
+      });
+      continue;
+    }
     const day = captureLocalDay(feedback.decidedAt);
     if (!dateLabel(day, today)) continue;
     const sourceId = feedback.sourceIds.find(id => record.sources.some(source => source.id === id));

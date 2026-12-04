@@ -1,4 +1,6 @@
-import { randomUUID } from "node:crypto";
+import { createHash, randomUUID } from "node:crypto";
+import { validPastDate } from "./connection-journey";
+import { captureLocalDay } from "./capture-calendar";
 import { locationMeaning } from "./location-meaning";
 import { workContactField } from "./contact-normalization";
 import type {
@@ -110,6 +112,9 @@ export type ActionableMemoryFeedback = {
   replacement?: { text: string; context: string };
   /** A Home accuracy correction applies to the observed basis, not a future promise. */
   observedBasisOnly?: true;
+  /** Source-backed inference, not an explicit user Done decision. Day is
+   * when completion was observed, not necessarily when the action occurred. */
+  completionEvidence?: { sourceId: string; observedAt: string };
 };
 export type ActionableMemoryTarget =
   | { kind: "open-loop"; commitment: string; owner: string }
@@ -224,6 +229,8 @@ export type InteractionExtraction = {
     trigger: string;
   }>;
   unknowns: string[];
+  /** Only server-issued candidate tokens validated against transient evidence. */
+  completedCommitmentTokens?: string[];
 };
 
 export function createRelationshipRecord(
@@ -545,41 +552,71 @@ function wasActionableMemoryRetired(
     ((feedback.disposition !== "Done" && !feedback.observedBasisOnly) || feedback.sourceIds.includes(sourceId)));
 }
 
-/**
- * A Done decision retires the original observed commitment, but later
- * independent evidence may establish a genuinely new obligation. Replaying
- * the old source must not then discard that newer, still-active instance.
- */
-function mergeActiveOpenLoops(
-  record: RelationshipRecord,
-  incoming: InteractionExtraction["openLoops"],
-  source: RelationshipSource,
-): RelationshipRecord["openLoops"] {
-  const confirmed = record.openLoops.filter((item) => item.userConfirmed === true);
-  const earlierInferred = record.openLoops.filter((item) => !item.userConfirmed);
-  const knownSources = new Map(record.sources.map(item => [item.id,item]));
-  const newerInferred = earlierInferred.filter(item => item.sourceIds.some(id => (knownSources.get(id)?.observedAt ?? "") > source.observedAt));
-  const inferred = reconcileOpenLoops(earlierInferred, incoming, source)
-    .filter((item) => !wasActionableMemoryRetired(
-      record, actionableKey("open-loop", item.commitment, item.owner), source.id))
-    .filter((item) => !confirmed.some((saved) =>
-      actionableKey("open-loop", saved.commitment, saved.owner) ===
-      actionableKey("open-loop", item.commitment, item.owner)));
+/** Bind an eligible earlier promise to the person and exact observed basis.
+ * A same-day, ambiguous, confirmed, undated or concurrently changed promise
+ * is not safe for inferred retirement. */
+export function commitmentCompletionCandidates(record: RelationshipRecord, day: string) {
+  if (!validPastDate(day, day)) return [];
+  return record.openLoops.flatMap(loop => {
+    if (loop.userConfirmed || loop.status === "Unclear" || !loop.sourceIds.length) return [];
+    const key = actionableKey("open-loop",loop.commitment,loop.owner);
+    if (record.openLoops.filter(item=>actionableKey("open-loop",item.commitment,item.owner)===key).length!==1) return [];
+    const known = [...new Set(loop.sourceIds)].sort().map(id=>record.sources.find(source=>source.id===id));
+    if (known.some(source=>!source||source.assumedMeetingYear||source.speakerAttribution==="uncertain"||
+        !validPastDate(source.observedAt,day)||source.observedAt>=day)) return [];
+    const token = createHash("sha256").update(JSON.stringify([
+      record.id,loop.commitment,loop.owner,loop.status,known.map(source=>[source!.id,source!.observedAt]),
+    ])).digest("hex");
+    return [{token,loop}];
+  });
+}
 
-  const reestablishedAfterCompletion = earlierInferred.filter((item) =>
-    (record.actionableMemoryFeedback ?? []).some((feedback) =>
-      (feedback.disposition === "Done" || feedback.observedBasisOnly === true) &&
-      feedback.key === actionableKey("open-loop", item.commitment, item.owner) &&
-      item.sourceIds.some((id) => !feedback.sourceIds.includes(id))) &&
-    !inferred.some((candidate) =>
-      actionableKey("open-loop", candidate.commitment, candidate.owner) ===
-      actionableKey("open-loop", item.commitment, item.owner)));
+function applyObservedCommitmentCompletions(record:RelationshipRecord, extraction:InteractionExtraction,
+  source:RelationshipSource, now:Date):RelationshipRecord {
+  // Only this manual-capture path is approved here. Gmail import and source
+  // removal need their own reconciliation slice.
+  if (!["manual","transcript"].includes(source.source)||source.speakerAttribution==="uncertain"||
+      source.assumedMeetingYear||record.sources.some(item=>item.id===source.id)||
+      !validPastDate(source.observedAt,captureLocalDay(now.toISOString()))) return record;
+  const tokens=new Set(extraction.completedCommitmentTokens??[]);
+  const completedKeys=new Set<string>();
+  const feedback:ActionableMemoryFeedback[]=[];
+  for(const {token,loop} of commitmentCompletionCandidates(record,source.observedAt)){
+    if(!tokens.has(token))continue;
+    const key=actionableKey("open-loop",loop.commitment,loop.owner);
+    // Same-source renewal of the same description is ambiguous: keep it open.
+    if(extraction.openLoops.some(item=>actionableKey("open-loop",item.commitment,item.owner)===key))continue;
+    completedKeys.add(key);
+    feedback.push({kind:"open-loop",key,disposition:"Done",originalText:loop.commitment,
+      originalContext:loop.owner,sourceIds:[...loop.sourceIds],decidedAt:now.toISOString(),
+      completionEvidence:{sourceId:source.id,observedAt:source.observedAt}});
+  }
+  if(!feedback.length)return record;
+  return {...record,openLoops:record.openLoops.filter(loop=>!completedKeys.has(actionableKey("open-loop",loop.commitment,loop.owner))),
+    actionableMemoryFeedback:[...(record.actionableMemoryFeedback??[]),...feedback]};
+}
 
-  // An older imported email may show fulfillment of an earlier promise, but
-  // it cannot remove or change a commitment established by later evidence.
-  const newerKeys = new Set(newerInferred.map(item => actionableKey("open-loop",item.commitment,item.owner)));
-  return [...confirmed, ...newerInferred,
-    ...[...reestablishedAfterCompletion,...inferred].filter(item=>!newerKeys.has(actionableKey("open-loop",item.commitment,item.owner)))];
+/** New promises are additive. Omission is never completion; older evidence
+ * cannot overwrite a newer instance. Explicit owner decisions retain authority. */
+function mergeActiveOpenLoops(record:RelationshipRecord,incoming:InteractionExtraction["openLoops"],
+  source:RelationshipSource):RelationshipRecord["openLoops"] {
+  const result=[...record.openLoops];
+  const known=new Map(record.sources.map(item=>[item.id,item]));
+  for(const item of incoming){
+    if(!item.commitment.trim()||!item.owner.trim())continue;
+    const key=actionableKey("open-loop",item.commitment,item.owner);
+    if(wasActionableMemoryRetired(record,key,source.id))continue;
+    if((record.actionableMemoryFeedback??[]).some(feedback=>feedback.key===key&&
+        feedback.completionEvidence&&source.observedAt<=feedback.completionEvidence.observedAt))continue;
+    const matches=result.filter(saved=>actionableKey("open-loop",saved.commitment,saved.owner)===key);
+    if(matches.length>1)continue;
+    const prior=matches[0];
+    if(!prior){result.push({...item,sourceIds:[source.id]});continue;}
+    if(prior.userConfirmed||prior.sourceIds.includes(source.id)||
+        prior.sourceIds.some(id=>(known.get(id)?.observedAt??"")>source.observedAt))continue;
+    result[result.indexOf(prior)]={...prior,status:item.status,sourceIds:unique([...prior.sourceIds,source.id])};
+  }
+  return result;
 }
 
 export function mergeInteractionIntoRelationship(
@@ -588,8 +625,9 @@ export function mergeInteractionIntoRelationship(
   source: RelationshipSource,
   now = new Date(),
 ): RelationshipRecord {
+  const reconciled = applyObservedCommitmentCompletions(record,extraction,source,now);
   return {
-    ...record,
+    ...reconciled,
     updatedAt: now.toISOString(),
     lastInteractionAt: maxDate(record.lastInteractionAt, source.observedAt),
     // Model suggestions never modify user-selected or legacy saved labels.
@@ -603,7 +641,7 @@ export function mergeInteractionIntoRelationship(
     ),
     tags: unique([...record.tags, ...extraction.tags]),
     currentState: "Active",
-    openLoops: source.speakerAttribution==="uncertain"?record.openLoops:mergeActiveOpenLoops(record, extraction.openLoops, source),
+    openLoops: source.speakerAttribution==="uncertain"?record.openLoops:mergeActiveOpenLoops(reconciled, extraction.openLoops, source),
     unknowns: unique([...record.unknowns, ...extraction.unknowns]),
     durableFacts: mergeFacts(record.durableFacts, extraction.durableFacts, source, record.sources),
     activeThreads: mergeThreads(record.activeThreads, extraction.activeThreads, source),
@@ -669,29 +707,6 @@ function mergeSuggestedLabels<T extends string>(
     }
   }
   return result;
-}
-
-function reconcileOpenLoops(
-  existing: RelationshipRecord["openLoops"],
-  incoming: InteractionExtraction["openLoops"],
-  source: RelationshipSource,
-) {
-  return incoming.map((item) => {
-    const key = normalize(item.commitment) + "|" + normalize(item.owner);
-    const prior = existing.find(
-      (loop) => normalize(loop.commitment) + "|" + normalize(loop.owner) === key,
-    );
-    if (!prior) {
-      return { ...item, sourceIds: [source.id] };
-    }
-    return {
-      ...prior,
-      status: item.status,
-      sourceIds: item.status === prior.status
-        ? prior.sourceIds
-        : unique([...prior.sourceIds, source.id]),
-    };
-  });
 }
 
 function mergeFacts(

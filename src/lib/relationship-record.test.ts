@@ -284,7 +284,7 @@ describe("relationship record interaction merge", () => {
     expect(updated.sources.map((source) => source.id)).toContain("transcript:test");
   });
 
-  it("reconciles open commitments instead of accumulating fulfilled or superseded promises", () => {
+  it("preserves an unresolved earlier promise when a new promise is observed", () => {
     const record = createManualRelationshipRecord("Mike Curtis");
     const firstExtraction: InteractionExtraction = {
       ...extraction,
@@ -331,9 +331,10 @@ describe("relationship record interaction merge", () => {
     );
 
     expect(first.openLoops).toHaveLength(1);
-    expect(second.openLoops).toHaveLength(1);
-    expect(second.openLoops[0].commitment).toBe("Reach out to schedule the next product walkthrough.");
-    expect(second.openLoops[0].sourceIds).toEqual(["transcript:nov11"]);
+    expect(second.openLoops).toHaveLength(2);
+    expect(second.openLoops[0]).toEqual(first.openLoops[0]);
+    expect(second.openLoops[1].commitment).toBe("Reach out to schedule the next product walkthrough.");
+    expect(second.openLoops[1].sourceIds).toEqual(["transcript:nov11"]);
   });
 
   it("updates an existing active thread instead of duplicating it", () => {
@@ -410,7 +411,7 @@ describe("relationship record interaction merge", () => {
     expect(move.durableFacts).toEqual(expect.arrayContaining([expect.objectContaining({label:"City",value:"New Home Town"})]));
   });
 
-  it("allows a fulfilled earlier inferred commitment to disappear without erasing a newer one on historical email import",()=>{
+  it("keeps earlier and newer promises when historical material omits them",()=>{
     const p=createManualRelationshipRecord("Fictional Robin");
     const early=mergeInteractionIntoRelationship(p,{...extraction,durableFacts:[],activeThreads:[],stewardshipOpportunities:[],
       openLoops:[{commitment:"Send the project overview.",owner:"User",status:"Open"}]},
@@ -420,7 +421,7 @@ describe("relationship record interaction merge", () => {
       {id:"pasted:later",source:"manual",observedAt:"2026-11-23",label:"Manually pasted email conversation"});
     const reconciled=mergeInteractionIntoRelationship(recent,{...extraction,durableFacts:[],activeThreads:[],stewardshipOpportunities:[],openLoops:[]},
       {id:"pasted:followup",source:"manual",observedAt:"2026-11-19",label:"Manually pasted sent email"});
-    expect(reconciled.openLoops.map(item=>item.commitment)).toEqual(["Review the next version."]);
+    expect(reconciled.openLoops.map(item=>item.commitment)).toEqual(["Send the project overview.","Review the next version."]);
     expect(reconciled.lastInteractionAt).toBe("2026-11-23");
   });
 
