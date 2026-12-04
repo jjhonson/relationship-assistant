@@ -154,6 +154,30 @@ describe("transient completion evidence", () => {
     expect(JSON.stringify(result)).not.toContain(unknown);
   });
 
+  it("uses an archived promise only locally and discards a spurious renewal of the completed action", async () => {
+    const loop = { commitment: "Send the compass", owner: "User", status: "Open" as const };
+    const other = { ...loop, commitment: "Book the bus" };
+    const fetchImpl: typeof fetch = vi.fn(async (_url, request) => {
+      expect(request?.body).not.toContain(token);
+      expect(request?.body).not.toContain(loop.commitment);
+      const output = { summary: "", relationshipContexts: [], relationshipRoles: [], tags: [], durableFacts: [],
+        activeThreads: [], openLoops: [loop, other], stewardshipOpportunities: [], unknowns: [], completedCommitments: [] };
+      return Response.json({ output: [{content: [{type: "output_text", text: JSON.stringify(output)}]}] });
+    });
+    const infer = (transcript: string) => inferInteractionWithOpenAI({
+      personLabel: "Fictional Rowan", interactionDate: "2026-11-22", transcript,
+      completionCandidates: [{ ...loop, token, latestPromiseDay: "2026-11-18", withdrawn: true }],
+      currentMemory: {durableFacts: [], activeThreads: [], openLoops: []},
+    }, {apiKey: "fixture", fetchImpl});
+    expect((await infer("Me: I sent the compass.")).extraction).toMatchObject({
+      openLoops: [other], completedCommitmentTokens: [token],
+    });
+    expect((await infer("Me: I sent the compass.\nMe: I'll send the compass again.")).extraction).toMatchObject({
+      openLoops: [loop, other], completedCommitmentTokens: [],
+    });
+    expect(fetchImpl).toHaveBeenCalledTimes(2);
+  });
+
   it.each([
     ["standalone summary", "## AI Summary\nMe: " + quote, quote],
     ["action item", "Transcript:\nMe: Hi.\nThem: Hello.\nAction items:\nMe: " + quote, quote],

@@ -1,6 +1,6 @@
 import { pastedCompletionTokens, type CompletionCandidate } from "./commitment-evidence";
 import { CaptureModelError, readCaptureModelResponse } from "./capture-failure";
-import type { InteractionExtraction } from "./relationship-record";
+import { samePromiseKey, type InteractionExtraction } from "./relationship-record";
 import type {
   RelationshipContextValue,
   RelationshipRoleValue,
@@ -222,6 +222,11 @@ export async function inferInteractionWithOpenAI(
     // from this request with evidence in the new interaction can reach storage.
     extraction.completedCommitmentTokens = pastedCompletionTokens(input.transcript, input.personLabel,
       input.interactionDate, input.completionCandidates ?? [], completedCommitments);
+    // A withdrawn match requires a standalone report with at most an acknowledgment.
+    // The model may repeat that deliverable as an open loop despite the actual wording.
+    const resolved = new Set(input.completionCandidates?.filter(candidate => candidate.withdrawn &&
+      extraction.completedCommitmentTokens?.includes(candidate.token)).map(candidate => samePromiseKey(candidate, input.personLabel)));
+    if (resolved.size) extraction.openLoops = extraction.openLoops.filter(loop => !resolved.has(samePromiseKey(loop, input.personLabel)));
     return { extraction, model: result.model, usage: result.usage };
   } catch {
     throw new CaptureModelError("invalid");

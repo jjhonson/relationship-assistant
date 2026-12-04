@@ -561,7 +561,7 @@ function openLoopKey(loop: Pick<OpenLoop, "commitment" | "owner">) {
   return actionableKey("open-loop", loop.commitment, loop.owner);
 }
 
-function samePromiseKey(loop: Pick<OpenLoop, "commitment" | "owner">, person: string) {
+export function samePromiseKey(loop: Pick<OpenLoop, "commitment" | "owner">, person: string) {
   return JSON.stringify([promiseActor(loop.owner, person) ?? normalize(loop.owner),
     promiseActionKey(loop.commitment)?.replace(/^(email|share):/, "send:") ?? normalize(loop.commitment)]);
 }
