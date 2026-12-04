@@ -3,7 +3,7 @@ import {createManualRelationshipRecord, mergeInteractionIntoRelationship, type I
 import {buildConnectionCandidates} from "./connection-subjects";
 import {selectHomeOpportunities} from "./home-view";
 import {applyHomeOpportunityFeedback,homeOpportunityToken,homeDismissalReceipt,applyHomeDismissalFollowup} from "./home-opportunity-feedback";
-import {homeAttentionReason,inspectSavedEvidence,savedEvidenceHref} from "./attention-evidence";
+import {homeAttentionReason,homeAttentionSources,inspectSavedEvidence,savedEvidenceHref} from "./attention-evidence";
 import {relationshipInteractionHistory} from "./relationship-overview";
 import {relationshipConnectionStats} from "./relationship-connection-stats";
 
@@ -82,14 +82,57 @@ describe("exact Home attention responses",()=>{
 describe("inspectable saved attention evidence",()=>{
   it("explains recorded status, uses exact source routing and does not invent quotes",()=>{
     const p=seed(),item=selectHomeOpportunities([p],"User",3,today)[0];
-    expect(homeAttentionReason(item)).toContain("Nov 17, 2026");
-    expect(homeAttentionReason(item)).toContain("not a quotation");
+    expect(homeAttentionReason(item)).toBe("Saved interpretation");
+    expect(homeAttentionSources(item)).toEqual([{
+      id:source.id,label:"Fictional meeting · Nov 17, 2026",href:savedEvidenceHref(p.id,source.id),
+    }]);
     expect(savedEvidenceHref("a/b","pasted:one")).toBe("/relationships/a%2Fb?evidence=pasted%3Aone#saved-evidence");
     p.durableFacts.push({id:"changed",label:"Title",category:"Work",value:"New title",firstObservedAt:source.observedAt,
       lastObservedAt:"2026-11-30",sourceIds:[source.id,"later"]});
     expect(inspectSavedEvidence(p,source.id)?.details).toEqual([{label:"Current recorded commitment · User · Open",value:"Share the research note"}]);
     expect(inspectSavedEvidence(p,"not-present")).toBeNull();
     expect(inspectSavedEvidence(respond(p,"done"),source.id)?.details).toContainEqual({label:"Reviewed memory · Done",value:"Share the research note"});
+  });
+});
+
+describe("compact attention explanations",()=>{
+  it("does not repeat a punctuated commitment or pretend to know whether it was fulfilled",()=>{
+    const p=seed();
+    p.openLoops[0].commitment="Share the research note.";
+    const item=selectHomeOpportunities([p],"User",3,today)[0];
+    expect(item.topic).toBe("Share the research note.");
+    expect(homeAttentionReason(item)).toBe("Saved interpretation");
+    expect(homeAttentionSources(item)[0].label).toBe("Fictional meeting · Nov 17, 2026");
+    p.openLoops[0].status="Overdue";
+    expect(homeAttentionReason(selectHomeOpportunities([p],"User",3,today)[0])).toBe("Saved as overdue");
+  });
+  it("retains each dated commitment source and its exact destination",()=>{
+    const p=seed(),second={...source,id:"pasted:second",observedAt:"2026-11-18",label:"Fictional sent email"};
+    p.sources.push(second);
+    p.openLoops[0].sourceIds.push(second.id);
+    const item=selectHomeOpportunities([p],"User",3,today)[0];
+    expect(homeAttentionSources(item)).toEqual([
+      {id:source.id,label:"Fictional meeting · Nov 17, 2026",href:savedEvidenceHref(p.id,source.id)},
+      {id:second.id,label:"Fictional sent email · Nov 18, 2026",href:savedEvidenceHref(p.id,second.id)},
+    ]);
+  });
+  it("shows the last recorded contact date once and distinguishes selected cadence",()=>{
+    const p=seed();
+    p.openLoops=[];p.contactCadenceDays=30;
+    p.lastInteractionAt="2026-10-01";
+    p.sources=[{...source,observedAt:"2026-10-01"}];
+    const item=selectHomeOpportunities([p],"User",3,today)[0];
+    expect(item.kind).toBe("cadence");
+    expect(homeAttentionReason(item)).toBe("Last recorded contact: Oct 1, 2026. Your preferred cadence: about monthly.");
+    expect(homeAttentionSources(item)).toEqual([{id:source.id,label:"Fictional meeting",href:savedEvidenceHref(p.id,source.id)}]);
+    delete p.contactCadenceDays;
+    p.intention={mode:"Stay Close"} as typeof p.intention;
+    const suggested=selectHomeOpportunities([p],"User",3,today)[0];
+    expect(homeAttentionReason(suggested)).toContain("Suggested cadence: about monthly.");
+    p.sources=[];
+    const withoutSource=selectHomeOpportunities([p],"User",3,today)[0];
+    expect(homeAttentionReason(withoutSource)).toContain("Oct 1, 2026");
+    expect(homeAttentionSources(withoutSource)).toEqual([]);
   });
 });
 

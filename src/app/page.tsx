@@ -1,10 +1,8 @@
 import Link from "next/link";
 import HomeAttentionSection from "./home/HomeAttentionActions";
 import { homeOpportunityToken } from "@/lib/home-opportunity-feedback";
-import { homeAttentionReason, savedEvidenceHref } from "@/lib/attention-evidence";
-import {
-  homeInteractionDate, selectHomeOpportunities,
-} from "@/lib/home-view";
+import { homeAttentionReason, homeAttentionSources } from "@/lib/attention-evidence";
+import { selectHomeOpportunities } from "@/lib/home-view";
 import { listRelationships } from "@/lib/relationship-store";
 
 export const dynamic = "force-dynamic";
@@ -23,8 +21,7 @@ export default async function HomePage() {
           if (!person) return [];
           return [{personId:item.relationshipId,personLabel:item.personLabel,token:homeOpportunityToken(person,item),
             kind:item.kind,topic:item.topic,reason:homeAttentionReason(item),
-            sources:item.evidence.map(source=>({id:source.id,label:source.label+" · "+homeInteractionDate(source.observedAt),
-              href:savedEvidenceHref(item.relationshipId,source.id)}))}];
+            sources:homeAttentionSources(item)}];
         })} />
       </section>
 
