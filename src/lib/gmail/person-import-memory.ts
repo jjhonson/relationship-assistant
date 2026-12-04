@@ -6,6 +6,7 @@ import { validPastDate } from "../connection-journey";
 import { relationshipContactFieldForFact } from "../relationship-overview";
 import { locationMeaning } from "../location-meaning";
 import { contactAssertionsOfSource } from "../contact-assertions";
+import { applyObservedCommitmentCompletions } from "../relationship-record";
 import type { DurableRelationshipFact, InteractionExtraction, RelationshipRecord, RelationshipSource } from "../relationship-record";
 import { normalizePersonImportScope, isPersonImportProviderId, type PersonImportScope,
   type PersonImportCandidate } from "./person-import";
@@ -18,7 +19,7 @@ export type PersonImportMemoryInput = {
   candidate: PersonImportCandidate;
   expectedPersonLabel?: string;
   /** Extracted observations only. No message body, subject or raw transcript. */
-  extraction: Pick<InteractionExtraction, "durableFacts">;
+  extraction: Pick<InteractionExtraction, "durableFacts" | "completedCommitmentTokens">;
 };
 
 type ReviewReason = "identity-conflict" | "provider-conflict" | "possible-manual-overlap" | "person-changed" | "memory-removed";
@@ -236,7 +237,8 @@ export function applyPersonImportMemory(
     kind: "saved",
     deferredFactCount: deferred.length,
     record: {
-      ...record, updatedAt: now.toISOString(), lastInteractionAt: latest,
+      ...applyObservedCommitmentCompletions(record, { completedCommitmentTokens: input.extraction.completedCommitmentTokens, openLoops: [] }, source, now),
+      updatedAt: now.toISOString(), lastInteractionAt: latest,
       gmailBaselineContactDay: record.gmailBaselineContactDay !== undefined ? record.gmailBaselineContactDay :
         record.sources.some((item) => item.gmailImport) ? null : record.lastInteractionAt,
       durableFacts: facts, sources: [...record.sources, savedSource],

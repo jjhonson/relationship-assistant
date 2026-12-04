@@ -140,6 +140,7 @@ describe("transient completion evidence", () => {
     const fetchImpl = vi.fn(async () => Response.json({output: [{content: [{type: "output_text", text: JSON.stringify(output)}]}]}));
     return inferInteractionWithOpenAI({
       personLabel: "Fictional Rowan", interactionDate: "2026-11-22", transcript,
+      completionCandidates: [{token, commitment: "Send research note", owner: "User", latestPromiseDay: "2026-11-18"}],
       currentMemory: {durableFacts: [], activeThreads: [], openLoops: [
         {commitment: "Send research note", owner: "User", status: "Open", completionToken: token},
       ]},
@@ -154,6 +155,15 @@ describe("transient completion evidence", () => {
   });
 
   it.each([
+    ["standalone summary", "## AI Summary\nMe: " + quote, quote],
+    ["action item", "Transcript:\nMe: Hi.\nThem: Hello.\nAction items:\nMe: " + quote, quote],
+    ["ambiguous notes", quote, quote],
+    ["other speaker", "Me: Hello.\nThem: " + quote, quote],
+    ["other correspondent", "Email I sent to Fictional Blair:\n" + quote, quote],
+    ["wrong deliverable", "Me: I sent the agenda.", "I sent the agenda."],
+    ["different action", "Me: I finished the research note.", "I finished the research note."],
+    ["third participant", "Me: " + quote + "\nThem: Thanks.\nBlair: Thanks.", quote],
+    ["earlier action", "Me: I sent the research note last month.", "I sent the research note last month."],
     ["fabricated quote", "Me: Thanks for the update.", quote],
     ["meeting summary", "## Summary\n" + quote + "\n## Transcript\nMe: Any news?\nThem: Still working.", quote],
     ["meeting title", "Meeting Title: " + quote + "\nTranscript:\nMe: Any news?\nThem: Still working.", quote],

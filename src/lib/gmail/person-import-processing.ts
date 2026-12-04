@@ -1,4 +1,5 @@
 import "server-only";
+import { gmailCompletionTokens } from "../commitment-evidence";
 import { inspectPersonGmailMemory, savePersonGmailMemory } from "../relationship-store";
 import { inferPersonGmailMemory } from "./person-import-inference";
 import type { PersonImportMessage } from "./person-import-content";
@@ -20,5 +21,8 @@ export async function analyzeAndSavePersonGmailMessage(
   const prepared = await inferPersonGmailMemory({
     scope, personLabel: assessment.personLabel, message,
   }, options);
-  return savePersonGmailMemory({ ...prepared, expectedPersonLabel: options.expectedPersonLabel });
+  const completedCommitmentTokens = /^\s*(?:fwd?|forwarded):/i.test(message.subject) ? [] : gmailCompletionTokens(message.body, message.direction, assessment.personLabel,
+    assessment.day, assessment.candidates);
+  return savePersonGmailMemory({ ...prepared, expectedPersonLabel: assessment.personLabel,
+    extraction: { ...prepared.extraction, completedCommitmentTokens } });
 }

@@ -29,7 +29,7 @@ describe("internal authorized Gmail processing sequence", () => {
     expect(savePersonGmailMemory).not.toHaveBeenCalled();
   });
   it("only sends structured input to the atomic save and reports its final conflict result", async () => {
-    vi.mocked(inspectPersonGmailMemory).mockResolvedValue({ kind: "ready", personLabel: "Fictional Alex" });
+    vi.mocked(inspectPersonGmailMemory).mockResolvedValue({ kind: "ready", personLabel: "Fictional Alex", day: "2026-11-20", candidates: [] });
     vi.mocked(savePersonGmailMemory).mockResolvedValue({
       kind: "needs-review", relationshipId: scope.personId, reason: "identity-conflict",
     });
@@ -47,7 +47,7 @@ describe("internal authorized Gmail processing sequence", () => {
     expect(JSON.stringify(savedInput)).not.toContain("you joined Fictional Software");
   });
   it("never invokes storage when the model fails", async () => {
-    vi.mocked(inspectPersonGmailMemory).mockResolvedValue({ kind: "ready", personLabel: "Fictional Alex" });
+    vi.mocked(inspectPersonGmailMemory).mockResolvedValue({ kind: "ready", personLabel: "Fictional Alex", day: "2026-11-20", candidates: [] });
     const fetchImpl = vi.fn(async () => new Response("provider unavailable", { status: 503 }));
     await expect(analyzeAndSavePersonGmailMessage(scope, message, { apiKey: "fixture", fetchImpl })).rejects.toThrow("503");
     expect(savePersonGmailMemory).not.toHaveBeenCalled();

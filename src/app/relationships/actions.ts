@@ -290,7 +290,8 @@ async function learnConversation(record: RelationshipRecord, formData: FormData,
     source: "manual",
     observedAt: interactionDate,
     label: sourceLabel,
-    ...(headerDay?.assumedYear&&headerDay.day===interactionDate?{assumedMeetingYear:true as const}:{}),
+    ...(headerDay?.assumedYear?{assumedMeetingYear:true as const}:{}),
+    ...(headerDay && headerDay.day !== interactionDate ? { uncertainInteractionDate: true as const } : {}),
     ...(hasUncertainMeetingSpeakers(transcript)?{speakerAttribution:"uncertain" as const}:{}),
     ...(requestId ? { submissionDigest: pastedSubmissionDigest({ interactionDate, sourceLabel, transcript,
         ...(createNew ? { newPersonLabel: record.personLabel } : {}) }) } : {}),
@@ -311,7 +312,7 @@ async function learnConversation(record: RelationshipRecord, formData: FormData,
   const apiKey = process.env.OPENAI_API_KEY ?? "";
   if (!apiKey) throw new CapturePipelineError("extract");
 
-  const candidates = source.speakerAttribution === "uncertain" || source.assumedMeetingYear || interactionDate > today
+  const candidates = source.speakerAttribution === "uncertain" || source.assumedMeetingYear || source.uncertainInteractionDate || interactionDate > today
     ? [] : commitmentCompletionCandidates(record, interactionDate);
   const candidateTokens = new Map(candidates.map(({ loop, token }) => [loop, token]));
   const result = await inferInteractionWithOpenAI({
@@ -319,6 +320,7 @@ async function learnConversation(record: RelationshipRecord, formData: FormData,
     interactionDate,
     transcript,
     sourceLabel,
+    completionCandidates: candidates.map(({ token, loop, latestPromiseDay }) => ({ token, ...loop, latestPromiseDay })),
     currentMemory: {
       confirmedContactValues: confirmedContactMemory(record,captureLocalDay(new Date().toISOString())),
       durableFacts: record.durableFacts.map(({ id, category, label, value }) => ({

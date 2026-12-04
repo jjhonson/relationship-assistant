@@ -26,6 +26,7 @@ export type GmailMemoryReview = {
   sources: {
     id: string; day: string; direction: "sent" | "received"; mailbox: string;
     facts: { label: string; value: string; otherEvidence: boolean }[];
+    commitments: string[];
     deferredFacts: { label: string; value: string }[];
   }[];
 };
@@ -39,6 +40,8 @@ export function reviewPersonGmailMemory(record: RelationshipRecord): GmailMemory
       mailbox: source.gmailImport!.mailboxAddress,
       facts: record.durableFacts.filter((fact) => fact.sourceIds.includes(source.id))
         .map(({ label, value, sourceIds }) => ({ label, value, otherEvidence: sourceIds.some((id) => id !== source.id) })),
+      commitments: (record.actionableMemoryFeedback ?? []).filter(item => item.completionEvidence?.sourceId === source.id)
+        .map(item => item.originalText),
       deferredFacts: source.gmailImport!.deferredFacts.map(({ label, value }) => ({ label, value })),
     })).sort((a, b) => b.day.localeCompare(a.day) || a.id.localeCompare(b.id)),
   };
@@ -92,7 +95,7 @@ export function planGmailMemoryRemoval(
   if (removed.length !== selected.size || removed.some((source) => !isImportedSource(source))) {
     throw new Error("A selected source is not an imported Gmail message.");
   }
-  // The current Gmail path produces only sources and durable observations.
+  // The supported dependencies are durable observations and completing evidence.
   // If a future path adds independently mutable dependent memory types, fail
   // closed rather than delete commitments/confirmed identity or corrupt them.
   const unexpected = [
@@ -144,8 +147,17 @@ export function planGmailMemoryRemoval(
     ].filter((day): day is string => typeof day === "string" && validPastDate(day, today));
     lastInteractionAt = possible.sort().at(-1) ?? null;
   }
+  // Removing the sole evidence withdraws the inferred outcome. Keep only
+  // the independently sourced original promise, outside active reminders.
+  const feedback = record.actionableMemoryFeedback?.map(item => {
+    if (!item.completionEvidence || !selected.has(item.completionEvidence.sourceId)) return item;
+    return {
+      kind: item.kind, key: item.key, originalText: item.originalText, originalContext: item.originalContext,
+      sourceIds: item.sourceIds, disposition: "Outcome unknown after source removal" as const, decidedAt: now.toISOString(),
+    };
+  });
   const next: RelationshipRecord = {
-    ...record, sources, durableFacts, lastInteractionAt, dismissedConnectionSubjects,
+    ...record, sources, durableFacts, lastInteractionAt, dismissedConnectionSubjects, actionableMemoryFeedback: feedback,
     updatedAt: now.toISOString(), gmailMemoryRevision: randomUUID(),
   };
   if (!sources.some(isImportedSource)) delete next.gmailBaselineContactDay;

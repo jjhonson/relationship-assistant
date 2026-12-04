@@ -1,3 +1,4 @@
+import { commitmentCompletionCandidates } from "./relationship-record";
 import "server-only";
 import { isSupabaseStorageEnabled, readSupabaseDocument, mutateSupabaseDocument } from "./supabase-document-store";
 import { mkdir, readFile, rename, writeFile } from "node:fs/promises";
@@ -569,7 +570,9 @@ export async function inspectPersonGmailMemory(input: Pick<PersonImportMemoryInp
   const store = await readStore();
   const assessment = assessPersonImportMemory(store.relationships, store.captures, store.connectionJourneys, input);
   return assessment.kind === "ready"
-    ? { kind: "ready" as const, personLabel: assessment.record.personLabel }
+    ? { kind: "ready" as const, personLabel: assessment.record.personLabel, day: assessment.day,
+      candidates: commitmentCompletionCandidates(assessment.record, assessment.day)
+        .map(({ token, loop, latestPromiseDay }) => ({ token, commitment: loop.commitment, owner: loop.owner, latestPromiseDay })) }
     : assessment;
 }
 

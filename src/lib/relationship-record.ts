@@ -1,3 +1,4 @@
+import { promiseActionKey, promiseActor } from "./commitment-evidence";
 import { createHash, randomUUID } from "node:crypto";
 import { validPastDate } from "./connection-journey";
 import { captureLocalDay } from "./capture-calendar";
@@ -24,6 +25,7 @@ export type RelationshipSource = {
   submissionDigest?: string;
   /** The source supplied month/day but omitted the year. */
   assumedMeetingYear?: true;
+  uncertainInteractionDate?: true;
   /** A transcript without reliable turn attribution cannot change commitments. */
   speakerAttribution?: "uncertain";
   /** Independent owner-authored field confirmation, not an interaction. */
@@ -104,7 +106,7 @@ export type ActionableMemoryKind = "open-loop" | "opportunity";
 export type ActionableMemoryFeedback = {
   kind: ActionableMemoryKind;
   key: string;
-  disposition: ActionableMemoryDisposition;
+  disposition: ActionableMemoryDisposition | "Outcome unknown after source removal";
   originalText: string;
   originalContext: string;
   sourceIds: string[];
@@ -549,13 +551,18 @@ function wasActionableMemoryRetired(
 ) {
   return (record.actionableMemoryFeedback ?? []).some((feedback) =>
     feedback.key === key &&
-    ((feedback.disposition !== "Done" && !feedback.observedBasisOnly) || feedback.sourceIds.includes(sourceId)));
+    ((feedback.disposition !== "Done" && feedback.disposition !== "Outcome unknown after source removal" && !feedback.observedBasisOnly) || feedback.sourceIds.includes(sourceId)));
 }
 
 type OpenLoop = RelationshipRecord["openLoops"][number];
 
 function openLoopKey(loop: Pick<OpenLoop, "commitment" | "owner">) {
   return actionableKey("open-loop", loop.commitment, loop.owner);
+}
+
+function samePromiseKey(loop: Pick<OpenLoop, "commitment" | "owner">, person: string) {
+  return JSON.stringify([promiseActor(loop.owner, person) ?? normalize(loop.owner),
+    promiseActionKey(loop.commitment) ?? normalize(loop.commitment)]);
 }
 
 /** Bind an eligible earlier promise to the person and its dated evidence.
@@ -565,43 +572,44 @@ export function commitmentCompletionCandidates(record: RelationshipRecord, day: 
   const sources = new Map(record.sources.map(source => [source.id, source]));
   const keyCounts = new Map<string, number>();
   for (const loop of record.openLoops) {
-    const key = openLoopKey(loop);
+    const key = samePromiseKey(loop, record.personLabel);
     keyCounts.set(key, (keyCounts.get(key) ?? 0) + 1);
   }
 
   return record.openLoops.flatMap(loop => {
     if (loop.userConfirmed || loop.status === "Unclear" || !loop.sourceIds.length ||
-        !loop.commitment.trim() || !loop.owner.trim() || keyCounts.get(openLoopKey(loop)) !== 1) return [];
+        !loop.commitment.trim() || !loop.owner.trim() || keyCounts.get(samePromiseKey(loop, record.personLabel)) !== 1) return [];
     const basis = [];
     for (const id of [...new Set(loop.sourceIds)].sort()) {
       const source = sources.get(id);
-      if (!source || source.assumedMeetingYear || source.speakerAttribution === "uncertain" ||
+      if (!source || source.assumedMeetingYear || source.uncertainInteractionDate || source.speakerAttribution === "uncertain" ||
           !validPastDate(source.observedAt, day) || source.observedAt >= day) return [];
       basis.push([id, source.observedAt]);
     }
     const token = createHash("sha256").update(JSON.stringify([
-      record.id, loop.commitment, loop.owner, loop.status, basis,
+      record.id, record.personLabel, loop.commitment, loop.owner, loop.status, basis,
     ])).digest("hex");
-    return [{ token, loop }];
+    return [{ token, loop, latestPromiseDay: basis.map(([, date]) => date).sort().at(-1)! }];
   });
 }
 
-function applyObservedCommitmentCompletions(
-  record: RelationshipRecord, extraction: InteractionExtraction, source: RelationshipSource, now: Date,
+export function applyObservedCommitmentCompletions(
+  record: RelationshipRecord, extraction: Pick<InteractionExtraction, "completedCommitmentTokens" | "openLoops">,
+  source: RelationshipSource, now: Date,
 ): RelationshipRecord {
   const tokens = new Set(extraction.completedCommitmentTokens);
-  if (!tokens.size || !["manual", "transcript"].includes(source.source) ||
-      source.speakerAttribution === "uncertain" || source.assumedMeetingYear ||
+  if (!tokens.size || (!["manual", "transcript"].includes(source.source) && !(source.source === "gmail" && source.gmailImport)) ||
+      source.speakerAttribution === "uncertain" || source.assumedMeetingYear || source.uncertainInteractionDate ||
       record.sources.some(item => item.id === source.id) ||
       !validPastDate(source.observedAt, captureLocalDay(now.toISOString()))) return record;
 
   // A renewal in the completing interaction leaves the promise open.
-  const renewed = new Set(extraction.openLoops.map(openLoopKey));
+  const renewed = new Set(extraction.openLoops.map(loop => samePromiseKey(loop, record.personLabel)));
   const completed = new Set<OpenLoop>();
   const feedback: ActionableMemoryFeedback[] = [];
   for (const { token, loop } of commitmentCompletionCandidates(record, source.observedAt)) {
     const key = openLoopKey(loop);
-    if (!tokens.has(token) || renewed.has(key)) continue;
+    if (!tokens.has(token) || renewed.has(samePromiseKey(loop, record.personLabel))) continue;
     completed.add(loop);
     feedback.push({
       kind: "open-loop", key, disposition: "Done",
@@ -621,9 +629,9 @@ function applyObservedCommitmentCompletions(
 /** A distinct source can backfill an old promise. After Done, only a
  * demonstrably later observation can establish another matching obligation. */
 function predatesCompletion(feedback: ActionableMemoryFeedback, source: RelationshipSource) {
-  if (feedback.disposition !== "Done") return false;
+  if (feedback.disposition !== "Done" && feedback.disposition !== "Outcome unknown after source removal") return false;
   const closedOn = feedback.completionEvidence?.observedAt ?? captureLocalDay(feedback.decidedAt);
-  return source.assumedMeetingYear || !validPastDate(closedOn, closedOn) ||
+  return source.assumedMeetingYear || source.uncertainInteractionDate || !validPastDate(closedOn, closedOn) ||
     !validPastDate(source.observedAt, source.observedAt) || source.observedAt <= closedOn;
 }
 
@@ -636,7 +644,9 @@ function mergeActiveOpenLoops(
     if (!item.commitment.trim() || !item.owner.trim()) continue;
     const key = openLoopKey(item);
     if (wasActionableMemoryRetired(record, key, source.id) ||
-        record.actionableMemoryFeedback?.some(feedback => feedback.key === key && predatesCompletion(feedback, source))) continue;
+        record.actionableMemoryFeedback?.some(feedback => feedback.kind === "open-loop" &&
+          samePromiseKey({ commitment: feedback.originalText, owner: feedback.originalContext }, record.personLabel) ===
+            samePromiseKey(item, record.personLabel) && predatesCompletion(feedback, source))) continue;
 
     const matches = result.filter(saved => openLoopKey(saved) === key);
     if (matches.length > 1) continue;

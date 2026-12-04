@@ -26,6 +26,8 @@ const fixture = (id: string, day: number, from: string, to: string, sent: boolea
 });
 const fixtures = [
   fixture("older", 3, contact, mailbox, false, "I live in Fictional City. I work at Former Software."),
+  fixture("delivery", 18, mailbox, contact, true, "I sent the field guide."),
+  fixture("returned", 19, contact, mailbox, false, "I returned the projector."),
   fixture("overlap", 15, contact, mailbox, false, "Already reported manually."),
   fixture("later", 20, mailbox, contact, true, "I enjoyed hearing that you started guitar.\n\nOn Friday, Alex wrote:\n> Old private quoted text."),
   fixture("unrelated", 21, "other@example.test", mailbox, false, "Unrelated content."),
@@ -81,7 +83,9 @@ describe("fictional end-to-end Gmail review and memory import", () => {
         expect(request.store).toBe(false);
         const input = JSON.parse(request.input);
         modelInputs.push(input.untrustedMessageBody);
-        const observations = input.direction === "received" ? [
+        expect(request.input).not.toContain("Send the field guide");
+        expect(request.input).not.toContain("Return the projector");
+        const observations = /^(I sent|I returned)/.test(input.untrustedMessageBody) ? [] : input.direction === "received" ? [
           { category: "Location", label: "Home location", value: "Fictional City", evidence: "I live in Fictional City." },
           { category: "Work", label: "Company", value: "Former Software", evidence: "I work at Former Software." },
         ] : [{ category: "Interest", label: "Interest", value: "Guitar", evidence: "you started guitar" }];
@@ -98,31 +102,41 @@ describe("fictional end-to-end Gmail review and memory import", () => {
     person.sources.push({ id: "pasted:fixture", source: "transcript", observedAt: "2025-10-15", label: "Manually pasted meeting or call" });
     person.durableFacts.push({ id: "manual-company", category: "Work", label: "Company", value: "Current Software",
       sourceIds: ["pasted:fixture"], firstObservedAt: "2025-10-15", lastObservedAt: "2025-10-15" });
+    person.openLoops.push(
+      { owner: "User", commitment: "Send the field guide", status: "Open", sourceIds: ["pasted:fixture"] },
+      { owner: person.personLabel, commitment: "Return the projector", status: "Open", sourceIds: ["pasted:fixture"] },
+      { owner: "User", commitment: "Book the venue", status: "Open", sourceIds: ["pasted:fixture"] },
+    );
     await saveRelationship(person);
     const plan = await preparePersonGmailReview(person.id, [contact], true);
     expect(plan.kind).toBe("review");
     if (plan.kind !== "review") throw new Error("Expected review");
-    expect(plan.review.messages).toEqual([{ day: "2025-10-03", direction: "received" }, { day: "2025-10-20", direction: "sent" }]);
+    expect(plan.review.messages).toEqual([{ day: "2025-10-03", direction: "received" }, { day: "2025-10-18", direction: "sent" }, { day: "2025-10-19", direction: "received" }, { day: "2025-10-20", direction: "sent" }]);
     expect(plan.review.reviewNeeded).toBe(1);
     expect(plan.review.excluded).toBe(1);
     expect(fullReads).toEqual([]);
     expect(modelInputs).toEqual([]);
     const receipt = await importPersonGmailReview(person.id, plan.review.token, true, true);
-    expect(receipt).toMatchObject({ kind: "complete", saved: 2, deferredFacts: 1, unconfirmed: 0 });
-    expect(fullReads).toEqual(["older", "later"]);
-    expect(modelInputs).toEqual([fixtures[0].body, "I enjoyed hearing that you started guitar."]);
+    expect(receipt).toMatchObject({ kind: "complete", saved: 4, deferredFacts: 1, unconfirmed: 0 });
+    expect(fullReads).toEqual(["older", "delivery", "returned", "later"]);
+    expect(modelInputs).toEqual([fixtures[0].body, fixtures[1].body, fixtures[2].body, "I enjoyed hearing that you started guitar."]);
     const updated = (await getRelationship(person.id))!;
+    expect(updated.openLoops).toEqual([person.openLoops[2]]);
+    expect(updated.actionableMemoryFeedback?.map(entry => [entry.originalText, entry.completionEvidence?.observedAt,
+      entry.sourceIds])).toEqual([["Send the field guide", "2025-10-18", ["pasted:fixture"]],
+      ["Return the projector", "2025-10-19", ["pasted:fixture"]]]);
+    expect(JSON.stringify(stored)).not.toContain("I sent the field guide.");
     expect(updated.lastInteractionAt).toBe("2025-10-20");
-    expect(updated.sources.filter((source) => source.gmailImport)).toHaveLength(2);
+    expect(updated.sources.filter((source) => source.gmailImport)).toHaveLength(4);
     expect(updated.durableFacts.some((fact) => fact.value === "Guitar")).toBe(true);
     expect(relationshipContactFields(updated, "2026-11-28").find((field) => field.label === "Company")?.primary?.value).toBe("Current Software");
     expect(relationshipContactFields(updated, "2026-11-28").find((field) => field.label === "Location")?.primary?.value).toBe("Fictional City");
-    expect(relationshipInteractionHistory(updated, [], [], "2026-11-28")).toHaveLength(3);
+    expect(relationshipInteractionHistory(updated, [], [], "2026-11-28")).toHaveLength(7);
     expect(JSON.stringify(stored)).not.toContain("Old private quoted text");
     expect(JSON.stringify(stored)).not.toContain("I live in Fictional City.");
     expect((await importPersonGmailReview(person.id, plan.review.token, true, true)).kind).toBe("error");
-    expect(await preparePersonGmailReview(person.id, [contact], true)).toMatchObject({ kind: "empty", previouslyImported: 2, reviewNeeded: 1 });
-    expect(modelInputs).toHaveLength(2);
-    expect(fullReads).toHaveLength(2);
+    expect(await preparePersonGmailReview(person.id, [contact], true)).toMatchObject({ kind: "empty", previouslyImported: 4, reviewNeeded: 1 });
+    expect(modelInputs).toHaveLength(4);
+    expect(fullReads).toHaveLength(4);
   });
 });

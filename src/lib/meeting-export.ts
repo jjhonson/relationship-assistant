@@ -18,13 +18,13 @@ function normalizeMeetingHeaderSyntax(text:string){
 }
 // Section boundaries are provider-neutral. They are an optional shortcut for
 // clearly labelled documents, not a requirement for model interpretation.
-const sectionPattern=/^[ \t]*(?:#{1,6}[ \t]+)?(?:\*\*|__)?(Meeting Transcript|Call Transcript|Transcript|Meeting Summary|Call Summary|AI[- ]generated Summary|AI Summary|Summary|Meeting Notes|Notes)(?:\*\*|__)?[ \t]*:?[ \t]*(?:\*\*|__)?[ \t]*$/gim;
+const sectionPattern=/^[ \t]*(?:#{1,6}[ \t]+)?(?:\*\*|__)?(Meeting Transcript|Call Transcript|Transcript|Meeting Summary|Call Summary|AI[- ]generated Summary|AI Summary|Summary|Meeting Notes|Notes|Action Items|Next Steps)(?:\*\*|__)?[ \t]*:?[ \t]*(?:\*\*|__)?[ \t]*$/gim;
 function meetingSections(text:string){
   return [...text.matchAll(sectionPattern)].map(match=>({index:match.index!,end:match.index!+match[0].length,
     transcript:/transcript$/i.test(match[1])}));
 }
 function explicitDocumentStart(text:string){
-  return /^(?:(?:#{1,6}[ \t]+)?(?:\*\*|__)?(?:Meeting Title|Meeting Date|Date|Meeting Participants|Participants|Meeting Transcript|Call Transcript|Transcript|Meeting Summary|Call Summary|AI[- ]generated Summary|AI Summary|Summary|Meeting Notes|Notes)(?:\*\*|__)?(?:[ \t]*:|[ \t]*(?:\r?\n|$)))/i.test(text.trim());
+  return /^(?:(?:#{1,6}[ \t]+)?(?:\*\*|__)?(?:Meeting Title|Meeting Date|Date|Meeting Participants|Participants|Meeting Transcript|Call Transcript|Transcript|Meeting Summary|Call Summary|AI[- ]generated Summary|AI Summary|Summary|Meeting Notes|Notes|Action Items|Next Steps)(?:\*\*|__)?(?:[ \t]*:|[ \t]*(?:\r?\n|$)))/i.test(text.trim());
 }
 export function hasMultipleMeetingTranscriptSections(text:string):boolean{
   return explicitDocumentStart(text)&&meetingSections(text).filter(section=>section.transcript).length>1;
@@ -135,9 +135,9 @@ export function speakerLabels(text:string):string[]{
 }
 export function hasUncertainMeetingSpeakers(text:string):boolean{
   const meeting=parseMeetingExport(text);
-  if(!meeting)return false;
+  if(!meeting)return explicitDocumentStart(text) || meetingSections(text).length > 0;
   const labels=speakerLabels(meeting.body);
   // Two distinct actual labels are required before extracting actionable
   // commitments; anonymous diarization alone is not owner attribution.
-  return labels.length<2||labels.every(label=>/^(?:speaker|participant)\s*\d+$/i.test(label));
+  return labels.length!==2||meeting.participants.length>2||labels.some(label=>/^(?:speaker|participant)\s*\d+$/i.test(label));
 }

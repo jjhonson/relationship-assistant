@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { createManualRelationshipRecord, type RelationshipRecord } from "../relationship-record";
+import { commitmentCompletionCandidates, mergeInteractionIntoRelationship, createManualRelationshipRecord, type RelationshipRecord } from "../relationship-record";
 import { applyPersonImportMemory, type PersonImportMemoryInput } from "./person-import-memory";
 import { planGmailMemoryRemoval, reviewPersonGmailMemory } from "./person-import-removal";
 import { relationshipInteractionHistory } from "../relationship-overview";
@@ -92,6 +92,31 @@ describe("explicit source-aware Gmail memory removal", () => {
     expect(applyPersonImportMemory([removed], [], [], old, now)).toMatchObject({ kind: "needs-review", reason: "memory-removed" });
     const fresh = evidence(removed, "first", 10);
     expect(learn(removed, fresh).sources.filter((source) => source.gmailImport)).toHaveLength(1);
+  });
+
+  it("withdraws only the deleted outcome and keeps a renewed promise and owner decision intact", () => {
+    const record = fixture();
+    const promise = { owner: "User", commitment: "Send the field guide", status: "Open" as const };
+    record.openLoops.push({ ...promise, sourceIds: ["pasted:fixture"] });
+    const input = evidence(record, "delivery", 10);
+    input.extraction.completedCommitmentTokens = commitmentCompletionCandidates(record, "2026-11-10").map(c => c.token);
+    const saved = learn(record, input);
+    const source = reviewPersonGmailMemory(saved).sources[0];
+    expect(source.commitments).toEqual([promise.commitment]);
+    const extract = {summary: "", relationshipContexts: [], relationshipRoles: [], tags: [], durableFacts: [],
+      activeThreads: [], openLoops: [promise], stewardshipOpportunities: [], unknowns: []};
+    const renewed = mergeInteractionIntoRelationship(saved, extract, {id: "renewed", source: "manual",
+      label: "Later meeting", observedAt: "2026-11-12"}, now);
+    const removed = planGmailMemoryRemoval(renewed, [], [], [source.id], reviewPersonGmailMemory(renewed).version, now).record;
+    expect(removed.openLoops).toEqual(renewed.openLoops);
+    expect(removed.actionableMemoryFeedback?.at(-1)).toMatchObject({ disposition: "Outcome unknown after source removal",
+      originalText: promise.commitment, sourceIds: ["pasted:fixture"] });
+    expect(JSON.stringify(removed)).not.toContain(source.id);
+    expect(relationshipInteractionHistory(removed, [], [], "2026-11-29").some(e => e.label.includes("fulfillment"))).toBe(false);
+    expect(applyPersonImportMemory([removed], [], [], input, now)).toMatchObject({kind:"needs-review", reason:"memory-removed"});
+    const backfill = mergeInteractionIntoRelationship(removed, extract, {id: "backfill", source: "manual",
+      label: "Earlier note", observedAt: "2026-11-05"}, now);
+    expect(backfill.openLoops).toEqual(renewed.openLoops);
   });
 
   it("does not silently discard unexpected dependent memory", () => {

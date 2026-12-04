@@ -1,6 +1,4 @@
-import { introducedEmail } from "./conversational-capture";
-import { hasMultipleMeetingTranscriptSections, parseMeetingExport } from "./meeting-export";
-import { unquotedMessageText } from "./message-text";
+import { pastedCompletionTokens, type CompletionCandidate } from "./commitment-evidence";
 import { CaptureModelError, readCaptureModelResponse } from "./capture-failure";
 import type { InteractionExtraction } from "./relationship-record";
 import type {
@@ -178,6 +176,8 @@ export async function inferInteractionWithOpenAI(
     interactionDate: string;
     transcript: string;
     sourceLabel?: string;
+    /** Server-local chronology. Never serialize these candidates into the provider input. */
+    completionCandidates?: CompletionCandidate[];
     currentMemory?: {
       durableFacts: Array<{ id: string; category: string; label: string; value: string }>;
       activeThreads: Array<{ id: string; topic: string; state: string }>;
@@ -220,44 +220,12 @@ export async function inferInteractionWithOpenAI(
     const { completedCommitments, ...extraction } = parsed;
     // Always overwrite any tokens returned directly by the model. Only tokens
     // from this request with evidence in the new interaction can reach storage.
-    const eligible = new Set(input.currentMemory?.openLoops.flatMap(loop => loop.completionToken ? [loop.completionToken] : []));
-    extraction.completedCommitmentTokens = acceptedCompletionTokens(completedCommitments, eligible, input.transcript);
+    extraction.completedCommitmentTokens = pastedCompletionTokens(input.transcript, input.personLabel,
+      input.interactionDate, input.completionCandidates ?? [], completedCommitments);
     return { extraction, model: result.model, usage: result.usage };
   } catch {
     throw new CaptureModelError("invalid");
   }
-}
-
-function acceptedCompletionTokens(proposals: unknown, eligible: Set<string>, transcript: string): string[] {
-  if (!Array.isArray(proposals) || !proposals.length || proposals.length > 50 ||
-      !eligible.size || hasMultipleMeetingTranscriptSections(transcript)) return [];
-
-  const meeting = parseMeetingExport(transcript);
-  const body = meeting?.body ?? (introducedEmail(transcript) ? transcript.slice(transcript.indexOf("\n") + 1) : transcript);
-  const { body: unquoted } = unquotedMessageText(body);
-  const sentences = new Set<string>();
-  const segmenter = new Intl.Segmenter(undefined, { granularity: "sentence" });
-  for (const line of unquoted.split("\n")) {
-    if (/^\s*(?:subject|from|to|cc|date|sent|meeting title|participants):/i.test(line)) continue;
-    for (const { segment } of segmenter.segment(line)) {
-      const sentence = segment.trim();
-      // Keep the complete statement, so a quote cannot drop a negation,
-      // condition or qualification. A speaker label may be included or omitted.
-      if (sentence.includes("?") ||
-          /\b(?:if|would|will|not|never|partial(?:ly)?|partly|plan(?:ning)? to|going to)\b|n['’]t\b|['’]ll\b/i.test(sentence)) continue;
-      sentences.add(sentence);
-      sentences.add(sentence.replace(/^[\p{L}][\p{L}\p{M}\d .'’-]{0,79}:[ \t]*/u, ""));
-    }
-  }
-  const accepted = new Set<string>();
-  for (const proposal of proposals) {
-    if (proposal && typeof proposal.token === "string" && eligible.has(proposal.token) &&
-        typeof proposal.evidence === "string" && proposal.evidence.length >= 5 && proposal.evidence.length <= 500 &&
-        sentences.has(proposal.evidence) && transcript.includes(proposal.evidence)) {
-      accepted.add(proposal.token);
-    }
-  }
-  return [...accepted];
 }
 
 /** Shared structured-response transport. Caller owns input minimization and
