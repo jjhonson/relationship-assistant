@@ -96,9 +96,9 @@ export function selectHomeOpportunities(
       id: person.id + ":" + due.basisId, relationshipId: person.id,
       personLabel: person.personLabel, basisId: due.basisId, kind: "cadence",
       topic: "Time to catch up?",
-      context: "Last recorded contact " + homeInteractionDate(last) + ". " +
+      context: "Last recorded contact: " + homeInteractionDate(last) + ". " +
         (due.userSelected ? "Your preferred cadence: " : "Suggested cadence: ") +
-        due.label.toLowerCase() + ". Revisit your saved context if it feels natural.",
+        due.label.toLowerCase() + ".",
       observedAt: last,
       evidence: person.sources.filter((source) => source.observedAt === last &&
         (source.id.startsWith("pasted:") || source.source === "transcript" ||

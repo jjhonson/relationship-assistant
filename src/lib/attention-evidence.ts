@@ -6,12 +6,21 @@ export function savedEvidenceHref(personId: string, sourceId: string) {
 }
 
 export function homeAttentionReason(item: HomeOpportunity): string {
-  if (item.kind === "cadence") return item.context + " This is an optional suggestion, not an obligation.";
-  const first = [...item.evidence].filter(source=>source.observedAt)
-    .sort((a,b)=>a.observedAt.localeCompare(b.observedAt))[0];
-  return (first ? first.label + " · " + homeInteractionDate(first.observedAt) + ". " : "") +
-    "I recorded this as something you agreed to do: " + item.topic +
-    ". It is still in my saved commitments; later activity may not yet be reflected. Saved interpretation, not a quotation.";
+  // The card already displays the commitment. Do not reconstruct dialogue,
+  // assert that the work is unfinished, or repeat the reminder.
+  if (item.kind === "cadence") return item.context;
+  return item.context === "Recorded as overdue" ? "Saved as overdue" : "Saved interpretation";
+}
+
+/** A cadence explanation already identifies the recorded contact date. A
+ * commitment has no separate date line: its dated source links are sufficient. */
+export function homeAttentionSources(item: HomeOpportunity) {
+  return item.evidence.map(source => ({
+    id: source.id,
+    label: source.label + (item.kind === "cadence" && source.observedAt === item.observedAt
+      ? "" : " · " + homeInteractionDate(source.observedAt)),
+    href: savedEvidenceHref(item.relationshipId, source.id),
+  }));
 }
 
 /** Only exact linked observations; never reconstruct original dialogue or attribute
