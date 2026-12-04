@@ -7,7 +7,7 @@ export type ContactAssertion = Pick<ContactFieldAssertion,"field"|"value">;
 type Assertion = ContactAssertion;
 export type ContactAssertionInput={kind:"none"}|{kind:"invalid"}|({kind:"assertion"}&Assertion);
 const requestPattern=/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
-const fields="(?:current title|job title|title|current company|company name|company|employer|home location|home city|residence|linkedin(?: (?:profile(?: url)?|page(?: url)?|url))?)";
+const fields="(?:current title|job title|title|current company|company name|company|employer|home location|home city|residence|(?:work |personal )?email(?: address)?|linkedin(?: (?:profile(?: url)?|page(?: url)?|url))?)";
 const subject="(?:(?:his|her|their|the)\\s+)?";
 const prefix="(?:(?:actually|correction)[:,]?\\s+)?";
 const direct=new RegExp("^"+prefix+subject+"("+fields+")\\s*(?::\\s*|\\s+(?:is|should be)\\s+)(.*)$","i");
@@ -21,6 +21,24 @@ function safeProfileUrl(value:string):boolean{
       !url.username&&!url.password&&!url.port&&!url.search&&!url.hash&&/^\/in\/[A-Za-z0-9_%.-]+\/?$/.test(url.pathname);
   }catch{return false;}
 }
+/** A single ordinary mailbox address, never a mailto URL, display name,
+ * list, or quoted/ambiguous value. Syntax is not mailbox ownership proof. */
+export function safeContactEmail(value:string):boolean {
+  if(value.length>254||/[\s\x00-\x1f\x7f]/.test(value))return false;
+  const parts=value.split("@");
+  if(parts.length!==2)return false;
+  const [local,domain]=parts;
+  if(!local||local.length>64||!/^[A-Z0-9._%+-]+$/i.test(local)||
+     local.startsWith(".")||local.endsWith(".")||local.includes(".."))return false;
+  const labels=domain.split(".");
+  return labels.length>=2&&/^[A-Z]{2,63}$/i.test(labels.at(-1)!)&&
+    labels.every(label=>label.length<=63&&/^[A-Z0-9](?:[A-Z0-9-]*[A-Z0-9])?$/i.test(label));
+}
+
+export class ContactAssertionEmailConflictError extends Error {
+  constructor(){super("This email address is already associated with another saved person.");this.name="ContactAssertionEmailConflictError";}
+}
+
 function unquote(value:string){
   const text=value.trim();
   const pair=/^"([^"\r\n]+)"\.?$/.exec(text)??/^“([^“”\r\n]+)”\.?$/.exec(text);
@@ -41,7 +59,7 @@ export function parseContactAssertion(text:string,personLabel=""):ContactAsserti
   }
   const match=imperative.exec(line)??direct.exec(line);
   if(!match)return {kind:"none"};
-  const field:AssertableContactField=/title/i.test(match[1])?"Title":/company|employer/i.test(match[1])?"Company":/^linkedin/i.test(match[1])?"LinkedIn":"Location";
+  const field:AssertableContactField=/title/i.test(match[1])?"Title":/company|employer/i.test(match[1])?"Company":/^linkedin/i.test(match[1])?"LinkedIn":/email/i.test(match[1])?"Email":"Location";
   // "The company is named X" and "The company is called X" assert the
   // same value as "The company is X". Do not strip those words from a
   // literal colon assignment or a quoted company name.
@@ -49,6 +67,11 @@ export function parseContactAssertion(text:string,personLabel=""):ContactAsserti
     ?match[2].replace(/^(?:named|called)\s+/i,""):match[2];
   const value=unquote(raw);
   if(field==="LinkedIn")return safeProfileUrl(value)?{kind:"assertion",field,value}:{kind:"invalid"};
+  if(field==="Email"){
+    // A sentence-ending period is punctuation, not part of an address.
+    const address=value.replace(/\.$/,"");
+    return safeContactEmail(address)?{kind:"assertion",field,value:address}:{kind:"invalid"};
+  }
   if(!value||value.length>120||value.split(/\s+/).length>14||
       !/^[\p{L}\p{N}][\p{L}\p{M}\p{N} &+.,()'’/-]*$/u.test(value)||
       /[.]\s+(?:I|he|she|they|we|the|his|her|their|please|also|and)\b/i.test(value)||
@@ -71,7 +94,7 @@ export function hasContactAssertionRequest(records:readonly RelationshipRecord[]
 export function parseContactAssertions(text:string,personLabel=""):
   {kind:"none"|"invalid"}|{kind:"assertions";assertions:Assertion[]} {
   const lines=text.trim().split(/\r?\n/).map(line=>line.trim()).filter(Boolean);
-  if(!lines.length||lines.length>4||text.length>2000)return {kind:"none"};
+  if(!lines.length||lines.length>5||text.length>2000)return {kind:"none"};
   const parsed=lines.map(line=>parseContactAssertion(line,personLabel));
   if(parsed.every(item=>item.kind==="none"))return {kind:"none"};
   if(parsed.some(item=>item.kind!=="assertion"))return {kind:"invalid"};
@@ -85,11 +108,11 @@ export function contactAssertionsOfSource(source:RelationshipSource):ContactFiel
      !requestPattern.test(source.id.slice("contact-assertion:".length)))return [];
   if(source.contactAssertion&&source.contactAssertions)return [];
   const items=source.contactAssertion?[source.contactAssertion]:source.contactAssertions;
-  if(!Array.isArray(items)||!items.length||items.length>4)return [];
+  if(!Array.isArray(items)||!items.length||items.length>5)return [];
   if(items.some(assertion=>!assertion||
-    !["Title","Company","Location","LinkedIn"].includes(assertion.field)||
+    !["Title","Company","Location","LinkedIn","Email"].includes(assertion.field)||
     typeof assertion.value!=="string"||!assertion.value.trim()||
-    (assertion.field==="LinkedIn"?!safeProfileUrl(assertion.value):assertion.value.length>120)||
+    (assertion.field==="LinkedIn"?!safeProfileUrl(assertion.value):assertion.field==="Email"?!safeContactEmail(assertion.value):assertion.value.length>120)||
     !Number.isFinite(Date.parse(assertion.confirmedAt))))return [];
   if(new Set(items.map(assertion=>assertion.field)).size!==items.length)return [];
   return items;

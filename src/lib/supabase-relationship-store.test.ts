@@ -183,4 +183,16 @@ describe("fictional Next.js domain operations with remote storage selected", () 
     expect((await getRelationship(other.id))?.sources).toEqual(other.sources);
   });
 
+  it("persists a multi-field email assertion and rejects cross-person duplicates atomically",async()=>{
+    const first=createManualRelationshipRecord("Fictional first contact"), second=createManualRelationshipRecord("Fictional second contact");
+    await saveRelationship(first);await saveRelationship(second);
+    const firstId="aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaab",secondId="aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaac";
+    const text="Title: CEO\nEmail: fictional@example.test\nLinkedIn: https://www.linkedin.com/in/fictional-first/";
+    expect(await saveContactAssertion(first.id,text,firstId,first.personLabel)).toMatchObject({duplicate:false});
+    expect(await saveContactAssertion(first.id,text,firstId,first.personLabel)).toMatchObject({duplicate:true});
+    expect(relationshipContactFields((await getRelationship(first.id))!,"2099-01-01").find(field=>field.label==="Email")?.primary?.value).toBe("fictional@example.test");
+    await expect(saveContactAssertion(second.id,"Title: CFO\nEmail: FICTIONAL@example.test",secondId,second.personLabel)).rejects.toThrow("already associated");
+    expect(await getRelationship(second.id)).toEqual(second);
+  });
+
 });

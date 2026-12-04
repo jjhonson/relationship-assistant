@@ -119,3 +119,35 @@ describe("ordinary company-name wording",()=>{
     expect(parseContactAssertion('Avery\'s company is named "Example Labs"',"Rowan Taylor")).toEqual({kind:"invalid"});
   });
 });
+
+describe("explicit contact email maintenance",()=>{
+  it("saves the title, email and LinkedIn together on the selected record without changing contact history",()=>{
+    const record=fixture();
+    record.durableFacts.push({id:"prior-email",label:"Email",category:"Personal",value:"older@example.test",sourceIds:["pasted:old"],firstObservedAt:"2026-10-01",lastObservedAt:"2026-10-01"});
+    const text="Title is CEO\nEmail is rowan@example.test\nLinkedin is https://www.linkedin.com/in/fictional-fixture/";
+    const saved=applyContactAssertion(record,text,id,now,"America/Denver").record;
+    const fields=relationshipContactFields(saved,"2026-11-29");
+    expect(fields.find(field=>field.label==="Title")?.primary?.value).toBe("Chief Executive Officer");
+    expect(fields.find(field=>field.label==="Email")).toMatchObject({primary:{value:"rowan@example.test"},userConfirmedOn:"2026-11-29"});
+    expect(fields.find(field=>field.label==="LinkedIn")?.primary?.value).toBe("https://www.linkedin.com/in/fictional-fixture/");
+    expect(fields.find(field=>field.label==="Email")?.values.map(item=>item.value)).toContain("older@example.test");
+    expect(contactAssertionsOfSource(saved.sources.at(-1)!)).toHaveLength(3);
+    expect(saved.durableFacts).toEqual(record.durableFacts);
+    expect(saved.identities).toEqual(record.identities);
+    expect(saved.lastInteractionAt).toBe(record.lastInteractionAt);
+    expect(relationshipInteractionHistory(saved,[],[],"2026-11-29")).toEqual(relationshipInteractionHistory(record,[],[],"2026-11-29"));
+    expect(personAnswerEvidence(saved,"2026-11-29","What is the email address?")).toContainEqual(expect.objectContaining({label:"Email",value:"rowan@example.test",status:"User-confirmed value; not externally verified"}));
+    expect(applyContactAssertion(saved,text,id,now).duplicate).toBe(true);
+    expect(priorContactAssertionReceipt([saved],{text:text.replace("rowan@example.test","other@example.test"),submissionId:id,contextRelationshipId:record.id}).kind).toBe("conflict");
+  });
+  it("accepts ordinary email labels and rejects malformed, ambiguous or multiple addresses",()=>{
+    for(const label of ["Email","Email address","His work email","Their personal email address"]){
+      expect(parseContactAssertion(label+" is rowan+work@example.test.")).toEqual({kind:"assertion",field:"Email",value:"rowan+work@example.test"});
+    }
+    for(const value of ["not recorded","mailto:rowan@example.test","rowan@example.test, other@example.test","rowan@example","Rowan <rowan@example.test>","rowan..smith@example.test","rowan@-example.test","rowan@example..test","maybe rowan@example.test"]){
+      expect(parseContactAssertions("Title: CEO\nEmail: "+value)).toEqual({kind:"invalid"});
+    }
+    expect(parseContactAssertions("Email: rowan@example.test\nEmail: other@example.test")).toEqual({kind:"invalid"});
+    expect(parseContactAssertions("Title: CEO\nAvery's email is avery@example.test","Rowan Taylor")).toEqual({kind:"invalid"});
+  });
+});

@@ -3,6 +3,7 @@ import { createManualRelationshipRecord, type InteractionExtraction, type Relati
 import { relationshipContactFields, relationshipInteractionHistory } from "../relationship-overview";
 import { relationshipConnectionStats } from "../relationship-connection-stats";
 import { applyPersonImportMemory, type PersonImportMemoryInput } from "./person-import-memory";
+import { applyContactAssertion } from "../contact-assertions";
 
 const now = new Date("2026-11-28T18:00:00Z");
 const mailboxAddress = "owner@example.test";
@@ -136,5 +137,13 @@ describe("additive person-specific Gmail memory", () => {
     const history = relationshipInteractionHistory(updated, [], [], "2026-11-28");
     expect(history).toHaveLength(2);
     expect(relationshipConnectionStats(updated, history, "2026-11-28").recordedDays).toBe(1);
+  });
+});
+
+describe("manual email assertion and Gmail identity protection",()=>{
+  it("holds out imports of addresses explicitly assigned to another saved person",()=>{
+    const first=person(),other=createManualRelationshipRecord("Fictional other contact");
+    const confirmed=applyContactAssertion(other,"Email: "+contactAddress,"aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa",now).record;
+    expect(apply(first,input(first,"collision","2026-11-20T15:00:00.000Z"),[confirmed])).toMatchObject({kind:"needs-review",reason:"identity-conflict"});
   });
 });

@@ -23,9 +23,9 @@ import { buildConnectionCandidates, dismissConnectionCandidate } from "./connect
 import { applyCadencePreference, dismissCadenceCycle, relationshipToday } from "./relationship-cadence";
 import { applyHomeOpportunityFeedback, applyHomeDismissalFollowup, homeDismissalReceipt, type HomeFeedbackDecision, type HomeDismissalReceipt, type HomeDismissalFollowup } from "./home-opportunity-feedback";
 import { looksLikePastedConversation } from "./conversational-capture";
-import { applyPersonImportMemory, assessPersonImportMemory, type PersonImportMemoryInput } from "./gmail/person-import-memory";
+import { applyPersonImportMemory, assessPersonImportMemory, hasPersonImportAddressConflict, type PersonImportMemoryInput } from "./gmail/person-import-memory";
 import { planGmailMemoryRemoval } from "./gmail/person-import-removal";
-import { applyContactAssertion, hasContactAssertionRequest, priorContactAssertionReceipt } from "./contact-assertions";
+import { applyContactAssertion, hasContactAssertionRequest, priorContactAssertionReceipt, parseContactAssertions, ContactAssertionEmailConflictError } from "./contact-assertions";
 import {
   addConnectionEvent, makeConnectionJourney, type ConnectionJourney,
   type ConfirmedConnectionEvent,
@@ -727,6 +727,14 @@ export async function saveContactAssertion(relationshipId:string,text:string,req
       throw new Error("This save request belongs to different material.");
     const prior=priorContactAssertionReceipt(store.relationships,{text,submissionId:requestId,contextRelationshipId:relationshipId});
     if(prior.kind==="conflict")throw new Error("This save request belongs to different material.");
+    if(prior.kind==="none"){
+      const parsed=parseContactAssertions(text,expectedPersonLabel);
+      if(parsed.kind==="assertions"){
+        const addresses=parsed.assertions.filter(item=>item.field==="Email").map(item=>item.value);
+        if(addresses.length&&hasPersonImportAddressConflict(store.relationships,relationshipId,addresses))
+          throw new ContactAssertionEmailConflictError();
+      }
+    }
     const result=applyContactAssertion(store.relationships[index],text,requestId);
     store.relationships[index]=result.record;
     return {relationshipId,duplicate:result.duplicate};

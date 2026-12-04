@@ -5,6 +5,7 @@ import type { ConnectionJourney } from "../connection-journey";
 import { validPastDate } from "../connection-journey";
 import { relationshipContactFieldForFact } from "../relationship-overview";
 import { locationMeaning } from "../location-meaning";
+import { contactAssertionsOfSource } from "../contact-assertions";
 import type { DurableRelationshipFact, InteractionExtraction, RelationshipRecord, RelationshipSource } from "../relationship-record";
 import { normalizePersonImportScope, isPersonImportProviderId, type PersonImportScope,
   type PersonImportCandidate } from "./person-import";
@@ -45,7 +46,8 @@ function attribute(fact: DurableRelationshipFact, sources: ReadonlyMap<string, R
 
 function knownEmail(record: RelationshipRecord, address: string) {
   const sources = new Map(record.sources.map((item) => [item.id, item]));
-  return record.sources.some((source) => source.gmailImport?.contactAddress === address) ||
+  return record.sources.some((source) => source.gmailImport?.contactAddress === address ||
+    contactAssertionsOfSource(source).some(assertion=>assertion.field==="Email"&&normalized(assertion.value)===address)) ||
     record.identities.some((item) => item.kind === "email" && normalized(item.value) === address) ||
     record.durableFacts.some((fact) => relationshipContactFieldForFact(fact, sources) === "Email" &&
       normalized(fact.value) === address);

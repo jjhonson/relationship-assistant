@@ -6,7 +6,7 @@ import { revalidatePath } from "next/cache";
 import { interpretConversationalCapture, introducedEmail, looksLikePastedConversation, type CaptureKind, type CaptureSource } from "@/lib/conversational-capture";
 import { suggestHomePerson, transcriptParticipantHint } from "@/lib/home-identity";
 import { priorPastedReceipt, pastedCaptureDestination } from "@/lib/pasted-submission";
-import { parseContactAssertions, priorContactAssertionReceipt, contactAssertionDestination } from "@/lib/contact-assertions";
+import { parseContactAssertions, priorContactAssertionReceipt, contactAssertionDestination, ContactAssertionEmailConflictError } from "@/lib/contact-assertions";
 import { mayProposeContactEdit } from "@/lib/contact-edit-review";
 import { parseMeetingExport, hasMultipleMeetingTranscriptSections } from "@/lib/meeting-export";
 import { answerNetworkQuestion } from "@/lib/network-lookup";
@@ -303,6 +303,8 @@ export async function submitHomeText(input: {
   });
   return { state: "saved" as const, destination: saved.destination };
   }catch(cause){
+    if(cause instanceof ContactAssertionEmailConflictError)
+      return {state:"answer" as const,message:"That email address is already associated with another saved person. Nothing was changed; your input is still here.",evidence:[],offline:false,retainInput:true};
     const failure=cause instanceof CapturePipelineError?cause.stage:stage;
     if(failure==="save"||failure==="confirm"){
       try{
