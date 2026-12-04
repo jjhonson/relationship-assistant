@@ -14,7 +14,7 @@ import {
   type CaptureEvent,
   type CaptureExtraction,
 } from "./capture";
-import { correctActionableMemory, mergeInteractionIntoRelationship, type InteractionExtraction,
+import { commitmentCompletionCandidates, correctActionableMemory, mergeInteractionIntoRelationship, type InteractionExtraction,
   type RelationshipSource, type ActionableMemoryTarget,
   type ActionableMemoryDisposition, type RelationshipIdentity, type RelationshipRecord } from "./relationship-record";
 import { createPersonalMoment, type PersonalMoment, type PersonalMomentInput } from "./personal-moment";
@@ -569,7 +569,9 @@ export async function inspectPersonGmailMemory(input: Pick<PersonImportMemoryInp
   const store = await readStore();
   const assessment = assessPersonImportMemory(store.relationships, store.captures, store.connectionJourneys, input);
   return assessment.kind === "ready"
-    ? { kind: "ready" as const, personLabel: assessment.record.personLabel }
+    ? { kind: "ready" as const, personLabel: assessment.record.personLabel, day: assessment.day,
+      candidates: commitmentCompletionCandidates(assessment.record, assessment.day)
+        .map(({ token, loop, latestPromiseDay }) => ({ token, commitment: loop.commitment, owner: loop.owner, latestPromiseDay })) }
     : assessment;
 }
 

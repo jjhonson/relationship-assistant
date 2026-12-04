@@ -1,5 +1,6 @@
+import { pastedCompletionTokens, type CompletionCandidate } from "./commitment-evidence";
 import { CaptureModelError, readCaptureModelResponse } from "./capture-failure";
-import type { InteractionExtraction } from "./relationship-record";
+import { samePromiseKey, type InteractionExtraction } from "./relationship-record";
 import type {
   RelationshipContextValue,
   RelationshipRoleValue,
@@ -31,8 +32,8 @@ export const INTERACTION_INFERENCE_SYSTEM_PROMPT = [
   "- Keep active-thread state and next-change signals concise. The record should be scannable without rereading the transcript.",
   "- Open loops require a genuine, meaningful actionable commitment or unresolved promise. Routine courtesy (say hello, pass along greetings, give my regards, vague let's catch up, don't be a stranger) is relationship context, not a reminder. Preserve explicitly user-confirmed reminders and substantive promises.",
   "- Keep structured contact fields concise: job title alone, not a sentence, employer, employment status or dates. Preserve work history and tenure in separate attributed facts; distinguish an old position from a current one. For locations, preserve known city, region and country; do not invent a region or confuse workplace and home.",
-  "- You will receive the current unresolved open commitments. Return openLoops as the CURRENT unresolved set after this interaction, not merely the new promises mentioned in this transcript.",
-  "- Carry forward a prior commitment if it is still unresolved even when it is not restated. Omit it if this interaction clearly fulfills, supersedes, or makes it obsolete.",
+  "- Return openLoops ONLY for genuine NEW or explicitly renewed promises supported by this source. Do not repeat prior unresolved commitments merely because they are in memory; they remain saved. Omission never establishes completion.",
+  "- Some earlier commitments have an opaque completionToken. For completedCommitments, copy that exact token only when the attributed newly supplied material establishes actual, complete fulfillment of that particular promise. Quote a complete, short, affirmative sentence from the newly submitted dialogue or authored message. Include the action and its object. Never cite prior memory, headers, a generated summary or quoted mail history. A plan, question, partial delivery, quoted earlier material, ambiguity, conditional action or unrelated contact is not completion. Do not infer supersession merely from changed topics. If no token is available, leave the commitment unresolved. Empty array is valid and preferred to speculation.",
   "- A documented sent email can fulfill a prior commitment to send that follow-up or information. Match the specific action and timing to the existing commitment; do not close a separate obligation to deliver work or meet, or one created after the email. A suggested plan, question, aspiration, conditional next step or offer is not by itself a new commitment. Do not require a reply to establish that the user sent an email.",
   "- Stewardship opportunities are possible future reasons to engage. Do not manufacture a cadence. Prefer a concrete future change, milestone, or relevance trigger. An empty list is valid.",
   "- Return only the strongest stewardship opportunities. Three is usually enough; omit weak topical matches.",
@@ -73,6 +74,7 @@ export const interactionExtractionJsonSchema = {
     "durableFacts",
     "activeThreads",
     "openLoops",
+    "completedCommitments",
     "stewardshipOpportunities",
     "unknowns",
   ],
@@ -132,6 +134,10 @@ export const interactionExtractionJsonSchema = {
         },
       },
     },
+    completedCommitments: {
+      type: "array", items: { type: "object", additionalProperties: false,
+        required: ["token","evidence"], properties: {token:{type:"string"},evidence:{type:"string"}} },
+    },
     stewardshipOpportunities: {
       type: "array",
       items: {
@@ -170,10 +176,12 @@ export async function inferInteractionWithOpenAI(
     interactionDate: string;
     transcript: string;
     sourceLabel?: string;
+    /** Server-local chronology. Never serialize these candidates into the provider input. */
+    completionCandidates?: CompletionCandidate[];
     currentMemory?: {
       durableFacts: Array<{ id: string; category: string; label: string; value: string }>;
       activeThreads: Array<{ id: string; topic: string; state: string }>;
-      openLoops: Array<{ commitment: string; owner: string; status: "Open" | "Overdue" | "Unclear" }>;
+      openLoops: Array<{ commitment: string; owner: string; status: "Open" | "Overdue" | "Unclear"; completionToken?: string }>;
       confirmedLabels?: { contexts: RelationshipContextValue[]; roles: RelationshipRoleValue[] };
       confirmedContactValues?: Array<{ field: string; value: string; confirmedOn: string }>;
     };
@@ -206,10 +214,23 @@ export async function inferInteractionWithOpenAI(
     schemaName: "relationship_interaction_extraction",
     schema: interactionExtractionJsonSchema,
   }, options);
-  let extraction:InteractionExtraction;
-  try{extraction=JSON.parse(result.text) as InteractionExtraction;validateExtraction(extraction);}
-  catch{throw new CaptureModelError("invalid");}
-  return { extraction, model: result.model, usage: result.usage };
+  try {
+    const parsed = JSON.parse(result.text) as InteractionExtraction & { completedCommitments?: unknown };
+    validateExtraction(parsed);
+    const { completedCommitments, ...extraction } = parsed;
+    // Always overwrite any tokens returned directly by the model. Only tokens
+    // from this request with evidence in the new interaction can reach storage.
+    extraction.completedCommitmentTokens = pastedCompletionTokens(input.transcript, input.personLabel,
+      input.interactionDate, input.completionCandidates ?? [], completedCommitments);
+    // A withdrawn match requires a standalone report with at most an acknowledgment.
+    // The model may repeat that deliverable as an open loop despite the actual wording.
+    const resolved = new Set(input.completionCandidates?.filter(candidate => candidate.withdrawn &&
+      extraction.completedCommitmentTokens?.includes(candidate.token)).map(candidate => samePromiseKey(candidate, input.personLabel)));
+    if (resolved.size) extraction.openLoops = extraction.openLoops.filter(loop => !resolved.has(samePromiseKey(loop, input.personLabel)));
+    return { extraction, model: result.model, usage: result.usage };
+  } catch {
+    throw new CaptureModelError("invalid");
+  }
 }
 
 /** Shared structured-response transport. Caller owns input minimization and

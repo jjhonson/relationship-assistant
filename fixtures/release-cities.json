@@ -1,0 +1,11 @@
+{
+  "version": 1, "provider": "GeoNames", "dataset": "cities500", "license": "CC-BY-4.0",
+  "downloadedAt": "2026-11-01T00:00:00Z",
+  "records": [
+    [1,"Denver","Denver","US","United States","USA","CO","Colorado","Colorado","Denver","Denver",39.74,-104.99,1000],
+    [2,"Boulder","Boulder","US","United States","USA","CO","Colorado","Colorado","Boulder","Boulder",40.02,-105.27,1000],
+    [3,"Boston","Boston","US","United States","USA","MA","Massachusetts","Massachusetts","Suffolk","Suffolk",42.36,-71.06,1000],
+    [4,"Springfield","Springfield","US","United States","USA","MA","Massachusetts","Massachusetts","Example","Example",42.1,-72.58,1000],
+    [5,"Springfield","Springfield","US","United States","USA","IL","Illinois","Illinois","Example","Example",39.78,-89.65,1000]
+  ]
+}

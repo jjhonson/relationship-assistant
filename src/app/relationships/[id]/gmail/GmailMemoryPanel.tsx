@@ -45,12 +45,13 @@ export default function GmailMemoryPanel({ personId, review }: { personId: strin
             <div className="space-y-1 pl-5 text-xs text-stone-600">
               {source.facts.map((fact, index) => <p key={index}>{fact.label}: {fact.value}{fact.otherEvidence ? " (also linked elsewhere)" : ""}</p>)}
               {source.deferredFacts.map((fact, index) => <p key={"held-" + index}>Held for review: {fact.label}: {fact.value}</p>)}
-              {!source.facts.length && !source.deferredFacts.length && <p>Contact history only.</p>}
+              {source.commitments.map((promise, index) => <p key={"promise-" + index}>Fulfillment evidence for {promise}</p>)}
+              {!source.commitments.length && !source.facts.length && !source.deferredFacts.length && <p>Contact history only.</p>}
             </div>
           </li>)}
         </ul>
         {ids.length > 0 && <>
-          <p className="text-xs leading-relaxed text-stone-600">Remove {ids.length} selected messages and unsupported facts from the active relationship dataset. Keep other supporting evidence and manually entered notes or confirmed journal entries. No email will be deleted from Gmail. Old encrypted backups and provider retention are separate. A future explicit import may restore this information.</p>
+          <p className="text-xs leading-relaxed text-stone-600">Remove {ids.length} selected messages and unsupported facts from the active relationship dataset. Removing fulfillment evidence leaves the original promise in Memory changes with its outcome unknown. Keep other supporting evidence and manually entered notes or confirmed journal entries. No email will be deleted from Gmail. Old encrypted backups and provider retention are separate. A future explicit import may restore this information.</p>
           <label className="flex items-start gap-2"><input type="checkbox" checked={confirmed} disabled={pending} onChange={(event) => setConfirmed(event.target.checked)} className="mt-1" /><span>I confirm removal of the selected Gmail-derived memory.</span></label>
           <button type="button" disabled={pending || !confirmed || ids.length > 1000} onClick={remove} className="rounded-lg border border-stone-300 px-3 py-2 text-sm font-medium text-stone-800 disabled:opacity-50">Remove selected memory</button>
         </>}

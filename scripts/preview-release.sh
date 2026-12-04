@@ -1,0 +1,47 @@
+#!/usr/bin/env bash
+# Run in the temporary Codespace checkout or a local development clone.
+set -euo pipefail
+umask 077
+revision=${1:?Supply the full release commit from PR 107}
+[[ "$revision" =~ ^[0-9a-f]{40}$ ]] && [[ "$(git rev-parse --verify "$revision^{commit}")" = "$revision" ]] || {
+  echo "The specified release commit is unavailable." >&2; exit 1;
+}
+[[ "$(git hash-object "${BASH_SOURCE[0]}")" = "$(git rev-parse "$revision:scripts/preview-release.sh")" ]] || {
+  echo "Use the preview launcher from the specified commit." >&2; exit 1;
+}
+preview_dir="$(mktemp -d "${TMPDIR:-/tmp}/ra-release.XXXXXXXX")"
+trap 'rm -rf -- "$preview_dir"' EXIT
+trap 'exit 129' HUP
+trap 'exit 130' INT
+trap 'exit 143' TERM
+mkdir -m 700 "$preview_dir"/{app,home,tmp}
+git archive "$revision" | tar -x -C "$preview_dir/app"
+cd "$preview_dir/app"
+isolated() {
+  env -i "PATH=$PATH" "HOME=$preview_dir/home" "TMPDIR=$preview_dir/tmp" "XDG_CONFIG_HOME=$preview_dir/home/config" \
+    NEXT_TELEMETRY_DISABLED=1 RA_DATASET_MODE=fictional RA_STORAGE_BACKEND=json RA_RELEASE_PREVIEW=fictional "$@"
+}
+# Keep the host's network transport only for downloads from the public registry.
+transport=()
+for name in HTTPS_PROXY HTTP_PROXY NO_PROXY https_proxy http_proxy no_proxy NODE_EXTRA_CA_CERTS SSL_CERT_FILE; do
+  if [[ -n "${!name:-}" ]]; then transport+=("$name=${!name}"); fi
+done
+private_npm() {
+  isolated ${transport[@]+"${transport[@]}"} npm --cache "$preview_dir/npm-cache" --userconfig /dev/null \
+    --globalconfig "$preview_dir/global.npmrc" --registry https://registry.npmjs.org --no-audit --no-fund "$@"
+}
+# The existing Codespace may use another Node major for the personal application.
+if [[ "$(isolated node -p 'process.versions.node.split(".")[0]')" != 24 ]]; then
+  platform=$(isolated node -p 'process.platform + "-" + process.arch')
+  private_npm install --prefix "$preview_dir/runtime" --ignore-scripts --no-save --no-package-lock "node-$platform@24.14.0"
+  [[ -x "$preview_dir/runtime/node_modules/.bin/node" ]] || { echo "Could not install the preview runtime." >&2; exit 1; }
+  export PATH="$preview_dir/runtime/node_modules/.bin:$PATH"
+fi
+isolated node -e 'const s=require("node:net").createServer(); s.once("error",()=>{console.error("Preview port 3002 is unavailable");process.exit(1)}); s.listen(3002,"127.0.0.1",()=>s.close())'
+private_npm ci
+isolated node scripts/seed-release-preview.mjs
+echo "Fictional release $revision"
+if [[ -z "${RA_PREVIEW_OVER_SSH:-}" ]]; then
+  echo "When ready, open http://127.0.0.1:3002/relationships in a private browser window. Control+C closes the preview."
+fi
+isolated node node_modules/next/dist/bin/next dev --hostname 127.0.0.1 --port 3002

@@ -5,6 +5,7 @@ import { gunzipSync } from "node:zlib";
 import { createGeoNamesLookup, type CityLookup, type GeoMatch } from "./geonames-lookup";
 
 const MAX_COMPRESSED=35*1024**2,MAX_JSON=100*1024**2;
+let previewLookup: CityLookup | undefined;
 let cached:{stamp:string;lookup:CityLookup}|undefined;
 
 /** Reference only, never loads a relationship record or makes a network call.
@@ -13,6 +14,11 @@ let cached:{stamp:string;lookup:CityLookup}|undefined;
  */
 export function localCityLookup(value:string):GeoMatch{
   try{
+    if (process.env.NODE_ENV === "development" && process.env.RA_RELEASE_PREVIEW === "fictional" &&
+        process.env.RA_DATASET_MODE === "fictional" && process.env.RA_STORAGE_BACKEND === "json") {
+      previewLookup ??= createGeoNamesLookup(JSON.parse(readFileSync(path.join(process.cwd(), "fixtures", "release-cities.json"), "utf8")));
+      return previewLookup(value);
+    }
     const directory=path.join(process.cwd(),".data","geography");
     if(lstatSync(path.dirname(directory)).isSymbolicLink()||lstatSync(directory).isSymbolicLink())return {kind:"unavailable"};
     const file=path.join(directory,"cities500-v1.json.gz");

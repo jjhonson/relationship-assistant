@@ -1,5 +1,6 @@
 import {describe,expect,it} from "vitest";
 import {createManualRelationshipRecord,type RelationshipRecord} from "./relationship-record";
+import {relationshipContactFields} from "./relationship-overview";
 import {projectDirectoryPerson} from "./network-directory-projection";
 import {createGeoNamesLookup} from "./geonames-lookup";
 import {defaultDirectoryFilters as defaults,directoryFacets,filterNetworkDirectory,type DirectoryCriterion} from "./network-directory";
@@ -84,6 +85,20 @@ describe("source-backed network directory",()=>{
     expect(ids({sort:"oldest"})).toEqual(["b","d","a","e","c"]);
     expect(ids({recency:"unknown"})).toEqual(["e","c"]);
     expect(ids({recency:"older"})).toEqual(["d"]);
+  });
+  it("groups alternate residence wording with confirmed evidence, and holds a real contradiction", () => {
+    const p = person("confirmed", "Fictional Lane", null);
+    p.sources.push({ id: "contact-assertion:11111111-1111-4111-8111-111111111111", source: "manual", observedAt: day, label: "Owner confirmation",
+      contactAssertion: {field:"Location", value:"Fixtureville, CO", confirmedAt:day+"T18:00:00Z"} });
+    const wording = "Fixtureville, Colorado, USA (Sample City metro area)";
+    fact(p, "Location", "Home city", wording, "2026-10-02");
+    expect(projectDirectoryPerson(p,today,lookup)).toMatchObject({home:{id:1},homeStatus:"recorded"});
+    const home = relationshipContactFields(p,today,lookup).find(f => f.label === "Location");
+    expect(home?.primary?.observations.map(s => s.originalValue)).toContain(wording);
+    expect(home?.userConfirmedOn).toBe(day);
+    fact(p, "Location", "Home city", "Fixtureville, NY", "2026-10-03");
+    expect(projectDirectoryPerson(p,today,lookup)).toMatchObject({home:null,homeStatus:"review"});
+    expect(relationshipContactFields(p,today,lookup).find(f => f.label === "Location")?.newerContradiction).toBe(true);
   });
   it("marks inferred context and uses explicit labels instead when present",()=>{
     const p=person("p","Taylor Fictional",null);

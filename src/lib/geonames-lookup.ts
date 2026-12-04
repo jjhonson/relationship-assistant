@@ -37,6 +37,25 @@ function regions(r:CityRow){
   return [r[7],r[8],r[9],r[10],
     ...(r[3]==="US"||r[3]==="CA"?[normalized.region??""]:[])].filter(Boolean).map(key);
 }
+/** Only separate a supplementary place phrase from an already qualified city.
+ * The metro name is checked independently in the same reference region. It
+ * can never supply a missing city/qualifier or choose between candidate rows.
+ */
+function qualifiedDescription(raw: string) {
+  if (raw.length > 240 || /[\r\n;:!?@/\\\d]/.test(raw)) return null;
+  const text = raw.trim().replace(/^(?:(?:he|she|they) )?(?:lives?|resides?) in /i, "");
+  const suffix = /^([^()]+?)\s*\(([^()]+)\)\.?$/u.exec(text)
+    ?? /^(.+?)(?:\s+[–—-]\s+|,?\s+in (?:the )?)([^,()]+?)\.?$/iu.exec(text)
+    ?? /^(.+),\s*([^,()]+?)\.?$/u.exec(text);
+  if (!suffix || !suffix[1].includes(",")) return null;
+  const context = suffix[2].trim();
+  const metro = /^(?:greater )?([\p{L}\p{M} .'’-]+?) (?:metro(?:politan)?(?: area)?|metroplex)$/iu.exec(context)
+    ?? /^greater ([\p{L}\p{M} .'’-]+?)(?: area)?$/iu.exec(context);
+  const neighborhood = /^[\p{L}\p{M} .'’-]+ neighbou?rhood$/iu.test(context);
+  if ((!metro && !neighborhood) || /\b(?:and|or|office|work|former|previous|moving|near|but|from|to)\b/i.test(context)) return null;
+  return { core: suffix[1].trim(), metro: metro?.[1] };
+}
+
 /** Pure exact-city-name lookup. No fuzzy matches, largest-city wins,
  * profile/work-to-home inference, street addresses or remote requests. */
 export function createGeoNamesLookup(doc:unknown, requireFull=false):CityLookup{
@@ -57,7 +76,7 @@ export function createGeoNamesLookup(doc:unknown, requireFull=false):CityLookup{
   }
   if(requireFull&&index.size<50000)throw Error("Incomplete city reference");
   const downloadedAt=d.downloadedAt;
-  return raw=>{
+  const exact: CityLookup = raw=>{
     const value=raw.trim();
     if(!value||value.length>120||/[\r\n;:!?@\/\\\d]/.test(value)||/^(?:lives?|resides?|based|works?|moving|formerly|previously)\b/i.test(value))
       return {kind:"unsupported"};
@@ -76,5 +95,20 @@ export function createGeoNamesLookup(doc:unknown, requireFull=false):CityLookup{
     const candidates=[...rows].sort((a,b)=>b[13]-a[13]||a[0]-b[0]).slice(0,5).map(candidate);
     return {kind:rows.length>1?"ambiguous":parts.length===1?"suggested":"qualified",
       candidates,total:rows.length,downloadedAt};
+  };
+  return raw => {
+    const direct = exact(raw);
+    if ("candidates" in direct) return direct;
+    const description = qualifiedDescription(raw);
+    const core = description?.core ?? raw.trim().replace(/^(?:(?:he|she|they) )?(?:lives?|resides?) in /i, "");
+    if (core === raw.trim() || !core.includes(",")) return direct;
+    const match = exact(core);
+    if (match.kind !== "qualified" || match.total !== 1) return direct;
+    if (description?.metro) {
+      const city = match.candidates[0];
+      const metroCities = index.get(key(description.metro)) ?? [];
+      if (!city.region || !metroCities.some(row => row[3] === city.countryCode && key(row[7]) === key(city.region))) return direct;
+    }
+    return match;
   };
 }

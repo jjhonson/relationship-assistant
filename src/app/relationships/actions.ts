@@ -4,7 +4,8 @@ import { requirePrivateAlphaRuntime } from "@/lib/private-alpha-runtime";
 
 import { randomUUID } from "node:crypto";
 import { pastedSubmissionDigest, exactPreviouslyPastedConversation, pastedCaptureDestination } from "@/lib/pasted-submission";
-import { hasUncertainMeetingSpeakers, meetingHeaderDay } from "@/lib/meeting-export";
+import { introducedEmail, introducedEmailDate } from "@/lib/conversational-capture";
+import { hasUncertainMeetingSpeakers, meetingHeaderDay, parseMeetingExport } from "@/lib/meeting-export";
 import { confirmedContactMemory } from "@/lib/contact-assertions";
 import { captureLocalDay } from "@/lib/capture-calendar";
 import { CapturePipelineError, captureModelFailure } from "@/lib/capture-failure";
@@ -34,6 +35,7 @@ import {
   replaceRelationshipLabels,
   type RelationshipSource,
   type RelationshipRecord,
+  commitmentCompletionCandidates,
 } from "@/lib/relationship-record";
 import {
   findRelationshipByIdentity,
@@ -280,13 +282,18 @@ async function learnConversation(record: RelationshipRecord, formData: FormData,
   if (requestId && !/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(requestId)) {
     throw new Error("Invalid private save request identifier.");
   }
-  const headerDay=sourceLabel==="Manually pasted meeting or call"?meetingHeaderDay(transcript,captureLocalDay(new Date().toISOString())):null;
+  const today = captureLocalDay(new Date().toISOString());
+  const email = introducedEmail(transcript);
+  const headerDay = email ? introducedEmailDate(email.dateText, today) : meetingHeaderDay(transcript, today);
+  const hasDatedHeader = Boolean(email?.dateText || (!email && parseMeetingExport(transcript)?.dateText));
+  const conflictingDate = headerDay ? headerDay.day !== interactionDate : hasDatedHeader;
   const source: RelationshipSource = {
     id: "pasted:" + (requestId ?? randomUUID()),
     source: "manual",
     observedAt: interactionDate,
     label: sourceLabel,
-    ...(headerDay?.assumedYear&&headerDay.day===interactionDate?{assumedMeetingYear:true as const}:{}),
+    ...(headerDay?.assumedYear?{assumedMeetingYear:true as const}:{}),
+    ...(conflictingDate ? { uncertainInteractionDate: true as const } : {}),
     ...(hasUncertainMeetingSpeakers(transcript)?{speakerAttribution:"uncertain" as const}:{}),
     ...(requestId ? { submissionDigest: pastedSubmissionDigest({ interactionDate, sourceLabel, transcript,
         ...(createNew ? { newPersonLabel: record.personLabel } : {}) }) } : {}),
@@ -307,11 +314,17 @@ async function learnConversation(record: RelationshipRecord, formData: FormData,
   const apiKey = process.env.OPENAI_API_KEY ?? "";
   if (!apiKey) throw new CapturePipelineError("extract");
 
+  const candidates = source.speakerAttribution === "uncertain" || source.assumedMeetingYear || source.uncertainInteractionDate || interactionDate > today
+    ? [] : commitmentCompletionCandidates(record, interactionDate);
+  const candidateTokens = new Map(candidates.map(({ loop, token }) => [loop, token]));
   const result = await inferInteractionWithOpenAI({
     personLabel: record.personLabel,
     interactionDate,
     transcript,
     sourceLabel,
+    // Withdrawn promises are matched locally. Only active loops below enter the model request.
+    completionCandidates: candidates.map(({ token, loop, latestPromiseDay, historyItem }) =>
+      ({ token, ...loop, latestPromiseDay, withdrawn: Boolean(historyItem) })),
     currentMemory: {
       confirmedContactValues: confirmedContactMemory(record,captureLocalDay(new Date().toISOString())),
       durableFacts: record.durableFacts.map(({ id, category, label, value }) => ({
@@ -325,10 +338,9 @@ async function learnConversation(record: RelationshipRecord, formData: FormData,
         topic,
         state,
       })),
-      openLoops: record.openLoops.map(({ commitment, owner, status }) => ({
-        commitment,
-        owner,
-        status,
+      openLoops: record.openLoops.map(loop => ({
+        commitment: loop.commitment, owner: loop.owner, status: loop.status,
+        completionToken: candidateTokens.get(loop),
       })),
       // Only explicitly confirmed labels have authority in subsequent inference.
       confirmedLabels: {
