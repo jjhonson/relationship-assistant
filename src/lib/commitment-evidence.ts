@@ -1,4 +1,5 @@
 import { introducedEmail } from "./conversational-capture";
+import { userOwnsCommitment } from "./connection-subjects";
 import { parseMeetingExport } from "./meeting-export";
 import { unquotedMessageText } from "./message-text";
 
@@ -10,7 +11,7 @@ export type CompletionCandidate = {
 
 const normalize = (value: string) => value.trim().toLowerCase().replace(/\s+/g, " ");
 const actions: Record<string, string> = {
-  send: "send", sent: "send", share: "send", shared: "send", email: "send", emailed: "send",
+  send: "send", sent: "send", share: "share", shared: "share", email: "email", emailed: "email",
   submit: "submit", submitted: "submit", book: "book", booked: "book",
   schedule: "schedule", scheduled: "schedule", return: "return", returned: "return",
   finish: "finish", finished: "finish", complete: "complete", completed: "complete",
@@ -30,15 +31,24 @@ export function promiseActionKey(commitment: string) {
 }
 
 export function promiseActor(owner: string, person: string): Actor | null {
-  if (/^(?:user|you|me|i|owner)$/i.test(owner.trim())) return "user";
-  return normalize(owner) === normalize(person) ? "contact" : null;
+  const label = normalize(owner);
+  if (/^(?:user|you|me|i|owner)$/.test(label)) return "user";
+  if (userOwnsCommitment(label, process.env.RELATIONSHIP_USER_LABEL ?? "Jason")) {
+    return label === normalize(person) || label === normalize(person).split(" ")[0] ? null : "user";
+  }
+  return label === normalize(person) ? "contact" : null;
 }
 
-function mailStatements(body: string, actor: Actor): Statement[] {
+function mailStatements(body: string, actor: Actor, person: string): Statement[] {
   const lines = unquotedMessageText(body).body.split("\n").map(line => line.trim()).filter(Boolean);
   // A standalone authored report can be attributed from the agreed direction.
   // Leave inline quotes, summaries, corrections, signatures and multi-part
   // accounts unresolved unless their authorship and extent are equally clear.
+  if (actor === "user" && lines.length && /^(?:hi|hello|dear) /i.test(lines[0])) {
+    const addressee = normalize(lines[0].replace(/^(?:hi|hello|dear) /i, "").replace(/[,!]$/, ""));
+    if (addressee !== normalize(person) && addressee !== normalize(person).split(" ")[0]) return [];
+    lines.shift();
+  }
   const substantive = lines.filter(line => !/^(?:hi|hello|thanks|thank you)[!, .]*$/i.test(line));
   if (substantive.length !== 1) return [];
   return [{ actor, text: substantive[0], line: substantive[0], directMail: true }];
@@ -48,11 +58,12 @@ function pastedStatements(raw: string, person: string): Statement[] {
   const email = introducedEmail(raw);
   if (email) {
     if (normalize(email.counterparty) !== normalize(person)) return [];
-    return mailStatements(raw.trim().split(/\r?\n/).slice(1).join("\n"), email.direction === "sent" ? "user" : "contact");
+    return mailStatements(raw.trim().split(/\r?\n/).slice(1).join("\n"), email.direction === "sent" ? "user" : "contact", person);
   }
 
   const meeting = parseMeetingExport(raw);
-  if (meeting && meeting.participants.length > 2) return [];
+  if (meeting && (meeting.participants.length > 2 || (meeting.participants.length === 2 &&
+      !meeting.participants.some(name => normalize(name) === normalize(person))))) return [];
   const lines = (meeting?.body ?? raw).trim().split(/\r?\n/).filter(line => line.trim());
   const statements: Statement[] = [];
   const speakers = new Set<string>();
@@ -62,8 +73,9 @@ function pastedStatements(raw: string, person: string): Statement[] {
     if (!turn) return [];
     const label = normalize(turn[1]);
     const actor = label === "me" || label === "i" ? "user" :
-      label === "them" || label === normalize(person) ? "contact" : null;
-    if (!actor || /\b(?:actually|correction|mistaken|instead|wrong|except|not|didn['’]t)\b/i.test(turn[2])) return [];
+      label === "them" ? "contact" : promiseActor(label, person);
+    // Context in a different turn can date, qualify or contradict a literal quote.
+    if (!actor || /\b(?:actually|correction|mistaken|instead|wrong|except|not|never|only|partial|partly|half|draft|ago|last (?:week|month|year)|back then|in (?:19|20)\d{2}|didn['’]t)\b/i.test(turn[2])) return [];
     speakers.add(label);
     statements.push({ actor, text: turn[2].trim(), line });
   }
@@ -88,8 +100,13 @@ function supportedTokens(statements: Statement[], person: string, day: string,
   for (const statement of statements) {
     const action = performedAction(statement);
     if (!action?.key) continue;
+    // An email can fulfill a promise to share something. A claim that it
+    // was shared does not establish the specific promised email delivery.
+    const [verb, noun] = action.key.split(":");
+    const verbs = verb === "email" ? ["email", "send", "share"] : verb === "send" ? ["send", "share"] : [verb];
+    const keys = new Set(verbs.map(value => value + ":" + noun));
     const matches = candidates.filter(c => promiseActor(c.owner, person) === statement.actor &&
-      promiseActionKey(c.commitment) === action.key);
+      keys.has(promiseActionKey(c.commitment) ?? ""));
     if (matches.length !== 1) continue;
     const candidate = matches[0];
     const actionDay = action.yesterday
@@ -116,5 +133,5 @@ export function pastedCompletionTokens(raw: string, person: string, day: string,
 
 export function gmailCompletionTokens(body: string, direction: "sent" | "received", person: string,
   day: string, candidates: CompletionCandidate[]) {
-  return supportedTokens(mailStatements(body, direction === "sent" ? "user" : "contact"), person, day, candidates);
+  return supportedTokens(mailStatements(body, direction === "sent" ? "user" : "contact", person), person, day, candidates);
 }

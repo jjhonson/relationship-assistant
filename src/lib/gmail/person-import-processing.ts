@@ -7,7 +7,7 @@ import type { PersonImportScope } from "./person-import";
 
 /**
  * Internal one-message analysis/persistence path, not a server action or
- * authorization boundary. Only a future consent-gated server caller may
+ * authorization boundary. Only the consent-gated server caller may
  * invoke this with an exact revalidated message retrieved from Gmail.
  * Preflight skips existing/conflicting/overlapping evidence before model
  * processing; the atomic write repeats the checks against the latest state.
@@ -21,8 +21,10 @@ export async function analyzeAndSavePersonGmailMessage(
   const prepared = await inferPersonGmailMemory({
     scope, personLabel: assessment.personLabel, message,
   }, options);
-  const completedCommitmentTokens = /^\s*(?:fwd?|forwarded):/i.test(message.subject) ? [] : gmailCompletionTokens(message.body, message.direction, assessment.personLabel,
-    assessment.day, assessment.candidates);
+  const forwarded = /^(?:(?:re|aw):\s*)*(?:fw|fwd|forwarded):/i.test(message.subject.trim());
+  const completedCommitmentTokens = forwarded ? [] : gmailCompletionTokens(
+    message.body, message.direction, assessment.personLabel, assessment.day, assessment.candidates,
+  );
   return savePersonGmailMemory({ ...prepared, expectedPersonLabel: assessment.personLabel,
     extraction: { ...prepared.extraction, completedCommitmentTokens } });
 }

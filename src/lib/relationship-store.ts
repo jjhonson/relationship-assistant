@@ -1,4 +1,3 @@
-import { commitmentCompletionCandidates } from "./relationship-record";
 import "server-only";
 import { isSupabaseStorageEnabled, readSupabaseDocument, mutateSupabaseDocument } from "./supabase-document-store";
 import { mkdir, readFile, rename, writeFile } from "node:fs/promises";
@@ -15,7 +14,7 @@ import {
   type CaptureEvent,
   type CaptureExtraction,
 } from "./capture";
-import { correctActionableMemory, mergeInteractionIntoRelationship, type InteractionExtraction,
+import { commitmentCompletionCandidates, correctActionableMemory, mergeInteractionIntoRelationship, type InteractionExtraction,
   type RelationshipSource, type ActionableMemoryTarget,
   type ActionableMemoryDisposition, type RelationshipIdentity, type RelationshipRecord } from "./relationship-record";
 import { createPersonalMoment, type PersonalMoment, type PersonalMomentInput } from "./personal-moment";

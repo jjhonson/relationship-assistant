@@ -20,6 +20,18 @@ describe("local actor, deliverable and chronology checks", () => {
     "I will send the field guide.", "I sent the field guide.\nActually it was the wrong file.", "Blair wrote:\n" + report,
     "I sent the agenda.", "I've started the field guide.", "If I sent the field guide, can you check?"])(
     "holds an unsupported report: %s", body => expect(gmail(body)).toEqual([]));
+  it("checks the selected recipient, promised channel and surrounding dialogue", () => {
+    const mailPromise = { ...user, commitment: "Email the field guide" };
+    expect(gmail("Hi Fictional Rowan,\n" + report)).toEqual([user.token]);
+    expect(gmail("Hi Blair,\n" + report)).toEqual([]);
+    expect(gmailCompletionTokens("I shared the field guide.", "sent", person, day, [mailPromise])).toEqual([]);
+    expect(gmailCompletionTokens("I emailed the field guide.", "sent", person, day, [mailPromise])).toEqual([user.token]);
+    for (const text of ["Them: What did you do last month?\nMe: " + report,
+      "Me: " + report + "\nThem: Only the first half arrived.",
+      "Participants: Me, Fictional Blair\nTranscript:\nMe: " + report + "\nThem: Thanks."]) {
+      expect(pastedCompletionTokens(text, person, day, [user], [{ token: user.token, evidence: report }])).toEqual([]);
+    }
+  });
   it("requires one promise on the cited basis and an attributable statement", () => {
     const cited = [{token: user.token, evidence: report}];
     const transcript = "## Summary\nA guide was discussed.\n## Transcript\nMe: " + report + "\nThem: Thanks.";

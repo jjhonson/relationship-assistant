@@ -107,7 +107,8 @@ function hasNonGmailEvidence(fact: DurableRelationshipFact, sources: ReadonlyMap
 /**
  * Apply one structured, previously consented, body-backed message to the latest
  * private dataset. Pure domain mutation: does not access Gmail or any model.
- * Deliberately additive. Never accept model-supplied IDs as overwrite authority;
+ * Observations are additive. Recheck local completion tokens against the current promise;
+ * never accept model-supplied IDs as overwrite authority;
  * never create active commitments, opportunities or evolving-thread states
  * from this first historical import path. Defer manual overlaps and conflicts
  * instead of manufacturing a match or silently replacing current memory.

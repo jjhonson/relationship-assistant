@@ -5,7 +5,7 @@ import { requirePrivateAlphaRuntime } from "@/lib/private-alpha-runtime";
 import { randomUUID } from "node:crypto";
 import { pastedSubmissionDigest, exactPreviouslyPastedConversation, pastedCaptureDestination } from "@/lib/pasted-submission";
 import { introducedEmail, introducedEmailDate } from "@/lib/conversational-capture";
-import { hasUncertainMeetingSpeakers, meetingHeaderDay } from "@/lib/meeting-export";
+import { hasUncertainMeetingSpeakers, meetingHeaderDay, parseMeetingExport } from "@/lib/meeting-export";
 import { confirmedContactMemory } from "@/lib/contact-assertions";
 import { captureLocalDay } from "@/lib/capture-calendar";
 import { CapturePipelineError, captureModelFailure } from "@/lib/capture-failure";
@@ -285,13 +285,15 @@ async function learnConversation(record: RelationshipRecord, formData: FormData,
   const today = captureLocalDay(new Date().toISOString());
   const email = introducedEmail(transcript);
   const headerDay = email ? introducedEmailDate(email.dateText, today) : meetingHeaderDay(transcript, today);
+  const hasDatedHeader = Boolean(email?.dateText || (!email && parseMeetingExport(transcript)?.dateText));
+  const conflictingDate = headerDay ? headerDay.day !== interactionDate : hasDatedHeader;
   const source: RelationshipSource = {
     id: "pasted:" + (requestId ?? randomUUID()),
     source: "manual",
     observedAt: interactionDate,
     label: sourceLabel,
     ...(headerDay?.assumedYear?{assumedMeetingYear:true as const}:{}),
-    ...(headerDay && headerDay.day !== interactionDate ? { uncertainInteractionDate: true as const } : {}),
+    ...(conflictingDate ? { uncertainInteractionDate: true as const } : {}),
     ...(hasUncertainMeetingSpeakers(transcript)?{speakerAttribution:"uncertain" as const}:{}),
     ...(requestId ? { submissionDigest: pastedSubmissionDigest({ interactionDate, sourceLabel, transcript,
         ...(createNew ? { newPersonLabel: record.personLabel } : {}) }) } : {}),

@@ -25,6 +25,7 @@ export type RelationshipSource = {
   submissionDigest?: string;
   /** The source supplied month/day but omitted the year. */
   assumedMeetingYear?: true;
+  /** The supplied event date conflicts with, or cannot verify, the source header. */
   uncertainInteractionDate?: true;
   /** A transcript without reliable turn attribution cannot change commitments. */
   speakerAttribution?: "uncertain";
@@ -562,7 +563,7 @@ function openLoopKey(loop: Pick<OpenLoop, "commitment" | "owner">) {
 
 function samePromiseKey(loop: Pick<OpenLoop, "commitment" | "owner">, person: string) {
   return JSON.stringify([promiseActor(loop.owner, person) ?? normalize(loop.owner),
-    promiseActionKey(loop.commitment) ?? normalize(loop.commitment)]);
+    promiseActionKey(loop.commitment)?.replace(/^(email|share):/, "send:") ?? normalize(loop.commitment)]);
 }
 
 /** Bind an eligible earlier promise to the person and its dated evidence.
