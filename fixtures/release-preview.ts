@@ -21,8 +21,8 @@ const fact = (label: string, value: string, category: "Location" | "Interest" | 
 const promise = (commitment: string, owner = "User") => ({ commitment, owner, status: "Open" as const });
 
 function candidates(record: RelationshipRecord, day: string) {
-  return commitmentCompletionCandidates(record, day).map(({ token, loop, latestPromiseDay }) =>
-    ({ token, ...loop, latestPromiseDay }));
+  return commitmentCompletionCandidates(record, day).map(({ token, loop, latestPromiseDay, historyItem }) =>
+    ({ token, ...loop, latestPromiseDay, withdrawn: Boolean(historyItem) }));
 }
 function imported(record: RelationshipRecord, direction: "sent" | "received", day: string, body: string, address: string) {
   const mailbox = "owner@example.test";
@@ -62,11 +62,16 @@ export function releasePreviewRecords() {
   rowan = imported(rowan, "sent", "2026-11-12", "I plan to book the studio.", "rowan@example.test");
   rowan = meeting(rowan, "2026-11-15", {openLoops: [promise("Send the field guide")]});
 
-  let quinn = meeting(person("Quinn Reed"), "2026-11-01", { openLoops: [promise("Send the trail map")],
+  let quinn = meeting(person("Quinn Reed"), "2026-11-01", { openLoops: [promise("Send the trail map"), promise("Return the compass")],
     durableFacts: [fact("Home city", "Springfield")] });
   quinn = imported(quinn, "sent", "2026-11-07", "I sent the trail map.", "quinn@example.test");
+  quinn = imported(quinn, "sent", "2026-11-09", "I returned the compass.", "quinn@example.test");
   const review = reviewPersonGmailMemory(quinn);
-  quinn = planGmailMemoryRemoval(quinn, [], [], [review.sources[0].id], review.version, now).record;
+  quinn = planGmailMemoryRemoval(quinn, [], [], review.sources.map(source => source.id), review.version, now).record;
+
+  const reportDay = "2026-11-12";
+  quinn = meeting(quinn, reportDay, { completedCommitmentTokens: pastedCompletionTokens(
+    "Me: I returned the compass.", quinn.personLabel, reportDay, candidates(quinn, reportDay), []) });
 
   const lane = applyContactAssertion(person("Lane Moss"), "Home location: Denver, CO",
     "11111111-1111-4111-8111-111111111111", new Date("2026-11-01T18:00:00Z")).record;
