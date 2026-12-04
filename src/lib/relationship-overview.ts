@@ -196,7 +196,7 @@ export function relationshipContactFields(record: RelationshipRecord, today: str
       b.observedAt.localeCompare(a.observedAt) || a.value.localeCompare(b.value)).map((value) => ({
       ...value, observations: [...value.observations].sort((a, b) => b.observedAt.localeCompare(a.observedAt)),
     }));
-    const assertion=field.label==="Title"||field.label==="Company"||field.label==="Location"||field.label==="LinkedIn"?assertions.get(field.label):undefined;
+    const assertion=field.label==="Title"||field.label==="Company"||field.label==="Location"||field.label==="LinkedIn"||field.label==="Email"?assertions.get(field.label):undefined;
     const confirmed=assertion?ordered.find(value=>value.sourceIds.includes(assertion.id)):undefined;
     if(confirmed&&assertion)return {label:field.label,values:ordered,primary:confirmed,
       userConfirmedOn:assertion.observedAt,

@@ -8,7 +8,7 @@ import type {
 } from "./inference-benchmark";
 
 export type ContactFieldAssertion = {
-  field: "Title" | "Company" | "Location" | "LinkedIn";
+  field: "Title" | "Company" | "Location" | "LinkedIn" | "Email";
   value: string;
   confirmedAt: string;
 };

@@ -349,6 +349,15 @@ describe("read-only person entry routing",()=>{
     expect(mocks.saveReviewedPersonCapture).not.toHaveBeenCalled();
   });
 
+  it("saves title, email and LinkedIn shorthand together without calling the model",async()=>{
+    const fetchMock=vi.fn();vi.stubGlobal("fetch",fetchMock);
+    const text="Title is CEO\nEmail is rowan@example.test\nLinkedin is https://www.linkedin.com/in/fictional-fixture/";
+    mocks.saveContactAssertion.mockResolvedValue({relationshipId:"rowan",duplicate:false});
+    expect(await submitHomeText({text,submissionId,contextRelationshipId:"rowan"})).toMatchObject({state:"saved",destination:"/relationships/rowan?contactUpdated="+submissionId});
+    expect(mocks.saveContactAssertion).toHaveBeenCalledExactlyOnceWith("rowan",text,submissionId,"Rowan Taylor");
+    expect(fetchMock).not.toHaveBeenCalled();
+    expect(mocks.saveReviewedPersonCapture).not.toHaveBeenCalled();
+  });
   it("saves the ordinary 'company is named' phrasing directly with no model call",async()=>{
     const fetchMock=vi.fn();vi.stubGlobal("fetch",fetchMock);
     const text='Rowan\'s Company is named "Example Labs"\nRowan\'s title is "Co-founder"';

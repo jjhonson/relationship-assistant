@@ -29,3 +29,13 @@ describe("read-only semantic contact proposals",()=>{
       expect(mayProposeContactEdit(input)).toBe(false);
   });
 });
+
+describe("email contact proposals",()=>{
+  it("requires an explicitly supported email and preserves all recognized direct assignments",()=>{
+    const text="Use rowan@example.test as the email address";
+    expect(validateContactEditReview(text,"Fictional Rowan",[{field:"Email",value:"rowan@example.test",quote:text}])?.confirmationText).toBe("Email: rowan@example.test");
+    const batch="Title: CEO\nEmail: rowan@example.test";
+    expect(validateContactEditReview(batch,"Fictional Rowan",[{field:"Title",value:"CEO",quote:"Title: CEO"}])).toBeNull();
+    expect(validateContactEditReview("Title: CEO\nEmail: malformed","Fictional Rowan",[{field:"Title",value:"CEO",quote:"Title: CEO"}])).toBeNull();
+  });
+});

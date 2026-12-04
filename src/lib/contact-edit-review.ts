@@ -1,4 +1,4 @@
-import {parseContactAssertions,type ContactAssertion} from "./contact-assertions";
+import {parseContactAssertion,parseContactAssertions,type ContactAssertion} from "./contact-assertions";
 export type ContactEditReview={
   state:"contact-review";
   personLabel:string;
@@ -13,7 +13,7 @@ export function mayProposeContactEdit(raw:string):boolean{
   const text=raw.trim();
   if(!text||text.length>2000||/^[>"'“‘]|(?:^|\n)\s*(?:>|from:|to:|subject:|transcript:|meeting title:|forwarded message|---)/i.test(text)||
      /\b(?:delete|remove|retire|forget|erase|no longer|used to|formerly|previously|not sure|maybe|perhaps|probably|possibly|might be|could be|i think|i guess|instead of|rather than|not|would be)\b/i.test(text))return false;
-  return /\b(?:company|employer|title|role|linkedin|home city|home location|residence|lives? in|works? (?:at|for)|co-founder|cofounded|founded|founder)\b/i.test(text);
+  return /\b(?:company|employer|title|role|linkedin|email|home city|home location|residence|lives? in|works? (?:at|for)|co-founder|cofounded|founded|founder)\b/i.test(text);
 }
 
 /** Model output is a read-only proposal, not an authorized write. Values
@@ -21,10 +21,10 @@ export function mayProposeContactEdit(raw:string):boolean{
  * field validator used for direct confirmation. Never include model prose or
  * source quotes in the final write. */
 export function validateContactEditReview(text:string,personLabel:string,raw:unknown):ContactEditReview|null{
-  if(!mayProposeContactEdit(text)||!Array.isArray(raw)||raw.length<1||raw.length>4)return null;
+  if(!mayProposeContactEdit(text)||!Array.isArray(raw)||raw.length<1||raw.length>5)return null;
   const updates:ContactAssertion[]=[];
   for(const item of raw){
-    if(!item||typeof item!=="object"||!["Company","Title","Location","LinkedIn"].includes(item.field)||
+    if(!item||typeof item!=="object"||!["Company","Title","Location","LinkedIn","Email"].includes(item.field)||
        typeof item.value!=="string"||item.value!==item.value.trim()||!item.value||
        typeof item.quote!=="string"||!item.quote||item.quote.length>600||
        !text.includes(item.quote)||!item.quote.includes(item.value)||
@@ -32,6 +32,13 @@ export function validateContactEditReview(text:string,personLabel:string,raw:unk
     updates.push({field:item.field,value:item.value});
   }
   if(new Set(updates.map(item=>item.field)).size!==updates.length)return null;
+  // Do not let a semantic proposal silently omit or repair an explicit
+  // line in an email-containing mixed batch. Keep the whole draft for review.
+  if(/\bemail\b/i.test(text)||text.includes("@")){
+    const direct=text.trim().split(/\r?\n/).map(line=>parseContactAssertion(line,personLabel));
+    if(direct.some(item=>item.kind==="invalid"||
+      (item.kind==="assertion"&&!updates.some(update=>update.field===item.field&&update.value===item.value))))return null;
+  }
   const confirmationText=updates.map(item=>(item.field==="Location"?"Home location":item.field)+": "+item.value).join("\n");
   const checked=parseContactAssertions(confirmationText,personLabel);
   if(checked.kind!=="assertions"||JSON.stringify(checked.assertions)!==JSON.stringify(updates))return null;
