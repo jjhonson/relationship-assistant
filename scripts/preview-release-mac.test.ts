@@ -50,7 +50,7 @@ beforeAll(() => {
   `;
   script("node", checkProfile + `
     case "$1" in
-      -p) echo 22 ;;
+      -p) if [[ "$2" == *process.platform* ]]; then echo linux-x64; else echo 22; fi ;;
       -e) ;;
       scripts/seed-release-preview.mjs) echo "Seeded $PWD" ;;
       node_modules/next/dist/bin/next)
@@ -61,7 +61,9 @@ beforeAll(() => {
   script("npm", checkProfile + `
     if [[ " $* " == *" install "* ]]; then
       [[ " $* " == *" --prefix \${TMPDIR%/tmp}/runtime "* ]]
-      [[ " $* " == *" node@24.14.0 "* ]]
+      [[ " $* " == *" node-linux-x64@24.14.0 "* ]]
+      mkdir -p "\${TMPDIR%/tmp}/runtime/node_modules/.bin"
+      ln -s "$(command -v node)" "\${TMPDIR%/tmp}/runtime/node_modules/.bin/node"
       echo "Temporary Node install"
     else
       [[ "\${!#}" == ci && "$PATH" == "\${TMPDIR%/tmp}/runtime/node_modules/.bin:"* ]]
@@ -70,10 +72,10 @@ beforeAll(() => {
 
 afterAll(() => rmSync(temp, { recursive: true, force: true }));
 
-function launch(overrides: Record<string, string> = {}, revision = head) {
+function launch(overrides: Record<string, string | undefined> = {}, revision = head) {
   const started = path.join(mkdtempSync(path.join(temp, "run-")), "started");
   const result = spawnSync("bash", [launcher, revision], { cwd: temp, encoding: "utf8", env: {
-    PATH: bin + ":" + process.env.PATH, HOME: temp, RA_CODESPACE_SSH_KEY: key,
+    NODE_ENV: "test", PATH: bin + ":" + process.env.PATH, HOME: temp, RA_CODESPACE_SSH_KEY: key,
     GIT_CONFIG_COUNT: "1", GIT_CONFIG_KEY_0: "url.file://" + remote + ".insteadOf",
     GIT_CONFIG_VALUE_0: "https://github.com/jjhonson/relationship-assistant.git",
     SPACES: "private-space", BEFORE: "absent", AFTER: "private", STARTED: started, FAKE_REMOTE: remote,
@@ -99,7 +101,7 @@ describe("private Codespace preview from the Mac", () => {
     { SPACES: "" }, { SPACES: "first\nsecond" }, { RA_CODESPACE: "another-repo" },
     { RA_CODESPACE_SSH_KEY: key + "-missing" }, { BEFORE: "unsafe" }, { BEFORE: "" },
   ])("stops before starting the remote preview for %j", (overrides) => {
-    const run = launch(overrides as Record<string, string>);
+    const run = launch(overrides);
     expect(run.status).not.toBe(0);
     expect(run.started).toBe(false);
   });

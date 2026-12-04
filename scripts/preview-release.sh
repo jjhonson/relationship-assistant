@@ -32,7 +32,9 @@ private_npm() {
 }
 # The existing Codespace may use another Node major for the personal application.
 if [[ "$(isolated node -p 'process.versions.node.split(".")[0]')" != 24 ]]; then
-  private_npm install --prefix "$preview_dir/runtime" --no-save --no-package-lock node@24.14.0
+  platform=$(isolated node -p 'process.platform + "-" + process.arch')
+  private_npm install --prefix "$preview_dir/runtime" --ignore-scripts --no-save --no-package-lock "node-$platform@24.14.0"
+  [[ -x "$preview_dir/runtime/node_modules/.bin/node" ]] || { echo "Could not install the preview runtime." >&2; exit 1; }
   export PATH="$preview_dir/runtime/node_modules/.bin:$PATH"
 fi
 isolated node -e 'const s=require("node:net").createServer(); s.once("error",()=>{console.error("Preview port 3002 is unavailable");process.exit(1)}); s.listen(3002,"127.0.0.1",()=>s.close())'
