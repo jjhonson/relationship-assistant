@@ -27,6 +27,19 @@ describe("local exact-name geography",()=>{
     expect(lookup("Springfield, IL, Canada")).toEqual({kind:"no-match"});
     expect(lookup("Examplecity, NY")).toMatchObject({kind:"ambiguous",total:2});
   });
+  it("uses the qualified core only with clearly supplementary geographic context", () => {
+    for (const value of ["Fixtureville, NY (Fixtureville metropolitan area)",
+      "Lives in Fixtureville, New York, USA, greater Fixtureville area",
+      "Fixtureville, NY in the Fixtureville metro area", "Fixtureville, NY — North Park neighborhood"]) {
+      expect(lookup(value), value).toMatchObject({ kind: "qualified", candidates: [{ id: 1 }] });
+    }
+    for (const value of ["Fixtureville (Fixtureville metro area)", "Examplecity, NY (Fixtureville metro area)",
+      "Fixtureville, NY (London metropolitan area)", "Fixtureville, NY (office in London)",
+      "Works in Fixtureville, NY (Fixtureville metro area)", "Fixtureville, NY, Canada (Fixtureville metro area)",
+      "Springfield (Greater London)", "Fixtureville, NY or Springfield, IL"]) {
+      expect(lookup(value).kind, value).not.toBe("qualified");
+    }
+  });
   it("supports named international regions without geocoding private addresses",()=>{
     expect(lookup("London, England")).toMatchObject({kind:"qualified",candidates:[{id:5}]});
     expect(lookup("London, Ontario")).toMatchObject({kind:"qualified",candidates:[{id:6}]});

@@ -1,3 +1,4 @@
+import type { CityLookup } from "./geonames-lookup";
 import type { CaptureEvent } from "./capture";
 import { captureLocalDay } from "./capture-calendar";
 import { connectionEventLabel, validPastDate, type ConnectionJourney } from "./connection-journey";
@@ -126,7 +127,7 @@ function factValue(fact: DurableRelationshipFact, known: Map<string, Relationshi
 /** Show all available evidence-backed values, including alternatives.
  * Never call an older value invalid solely because another was observed later.
  * The source list is evidence, not a count of inbound emails or live usage. */
-export function relationshipContactFields(record: RelationshipRecord, today: string): ContactField[] {
+export function relationshipContactFields(record: RelationshipRecord, today: string, lookup?: CityLookup): ContactField[] {
   const known = new Map(record.sources.map((source) => [source.id, source]));
   const assertions = latestContactAssertions(record,today);
   return fields.map((field) => {
@@ -172,7 +173,14 @@ export function relationshipContactFields(record: RelationshipRecord, today: str
     for (const item of values) {
       // Canonicalize only unambiguous role synonyms and compact formatting.
       // Preserve genuine distinct values and every underlying dated source.
-      const key = normalizedContactValue(field.label, item.value).key;
+      const city = field.label === "Location" ? lookup?.(item.value) : undefined;
+      const qualified = city?.kind === "qualified" && city.total === 1 ? city.candidates[0] : undefined;
+      const key = qualified ? "geonames:" + qualified.id : normalizedContactValue(field.label, item.value).key;
+      if (qualified) {
+        // Equal city IDs can have different wording, even on the same day.
+        // Retain each recorded form when combining their evidence.
+        for (const obs of item.observations) obs.originalValue ??= item.value;
+      }
       const prior = distinct.get(key);
       if (!prior) { distinct.set(key, item); continue; }
       const observations = new Map(prior.observations.map((source) => [source.id, source]));

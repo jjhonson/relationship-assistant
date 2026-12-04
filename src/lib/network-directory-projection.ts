@@ -8,7 +8,7 @@ import type { DirectoryMapCity } from "./network-map";
 
 export function projectDirectoryEntry(record:RelationshipRecord,today:string,lookup:CityLookup):{person:DirectoryPerson;cityPoint:DirectoryMapCity|null}{
   let cityPoint:DirectoryMapCity|null=null;
-  const fields=relationshipContactFields(record,today);
+  const fields=relationshipContactFields(record,today,lookup);
   const title=fields.find(f=>f.label==="Title");
   const company=fields.find(f=>f.label==="Company");
   const location=fields.find(f=>f.label==="Location");

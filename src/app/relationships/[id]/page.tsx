@@ -86,7 +86,7 @@ export default async function RelationshipDetailPage({
     timeZone: process.env.RELATIONSHIP_USER_TIME_ZONE ?? "America/Denver",
     year: "numeric", month: "2-digit", day: "2-digit",
   }).format(new Date());
-  const contactFields = relationshipContactFields(relationship, today);
+  const contactFields = relationshipContactFields(relationship, today, localCityLookup);
   const homeLocation=contactFields.find(field=>field.label==="Location")?.primary;
   const geography=homeLocation?localCityLookup(homeLocation.value):undefined;
   const confirmedSource=relationship.sources.find(source=>source.id==="contact-assertion:"+contactUpdated);

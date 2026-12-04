@@ -24,7 +24,7 @@ function fixture(id:string,city:string,title:string,label="Home city"){
   if(title)p.durableFacts.push({id:"title",category:"Work",label:"Title",value:title,firstObservedAt:day,lastObservedAt:day,sourceIds:["s"]});
   return p;
 }
-const records=[fixture("a","Denver, CO","CFO"),fixture("b","Boulder, CO","CEO"),fixture("c","Boston, MA","CFO"),fixture("d","Denver","CFO"),fixture("e","Denver, CO","CFO","Work city"),fixture("f","","CFO")];
+const records=[fixture("a","Denver, CO","CFO"),fixture("b","Boulder, CO (Denver metropolitan area)","CEO"),fixture("c","Boston, MA","CFO"),fixture("d","Denver","CFO"),fixture("e","Denver, CO","CFO","Work city"),fixture("f","","CFO")];
 const entries=records.map(p=>projectDirectoryEntry(p,today,lookup));
 const people=entries.map(e=>e.person),points=entries.flatMap(e=>e.cityPoint?[e.cityPoint]:[]);
 describe("local city-radius criteria",()=>{
