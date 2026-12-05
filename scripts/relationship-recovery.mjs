@@ -4,13 +4,14 @@
  * Does not use browser keys or Supabase CLI and never changes application mode.
  * Backups are not independent until the encrypted file leaves the Codespace.
  */
-import { open, readFile, unlink } from "node:fs/promises";
-import { resolve } from "node:path";
+import { link, mkdtemp, open, readFile, rmdir, unlink } from "node:fs/promises";
+import { dirname, join, resolve } from "node:path";
+import { constants } from "node:fs";
 import { spawnSync } from "node:child_process";
 import { randomUUID } from "node:crypto";
 import { setTimeout as delay } from "node:timers/promises";
 import { pathToFileURL } from "node:url";
-import { decryptSnapshot, documentDigest, encryptSnapshot, isUuid } from "./recovery-crypto.mjs";
+import { decryptSnapshot, documentDigest, encryptSnapshot, isUuid, MAX_FILE_BYTES, sqlRestoreDocument } from "./recovery-crypto.mjs";
 import { assertDatasetPurpose, resolveDatasetProfile } from "./dataset-profile.mjs";
 
 function endpoint(url, secret) {
@@ -20,7 +21,7 @@ function endpoint(url, secret) {
   }
   const parsed = new URL(url);
   if (parsed.protocol !== "https:" || parsed.username || parsed.password ||
-      parsed.pathname !== "/" || parsed.search || parsed.hash ||
+      parsed.pathname !== "/" || parsed.port || parsed.search || parsed.hash ||
       !/^[a-z0-9-]+\.supabase\.co$/.test(parsed.hostname)) {
     throw new Error("Invalid private Supabase project address.");
   }
@@ -48,7 +49,7 @@ export async function rpc(config, name, input, send = fetch) {
     throw new Error("Database rejected the private storage request. No success was confirmed.");
   }
   try { return await response.json(); }
-  catch { throw new Error("Database returned an invalid storage response."); }
+  catch { throw new Error("Database returned an invalid response. The operation is unconfirmed."); }
 }
 
 export async function readRemoteSnapshot(config, ownerId, send = fetch) {
@@ -68,13 +69,15 @@ export async function restoreToEmptyDataset(config, targetOwnerId, backup, send 
   if (config.base === backup.sourceProjectUrl) {
     throw new Error("Independent recovery requires a different Supabase project.");
   }
-  if (!isUuid(targetOwnerId) || targetOwnerId === backup.sourceOwnerId) {
+  if (!isUuid(targetOwnerId) || targetOwnerId.toLowerCase() === backup.sourceOwnerId.toLowerCase()) {
     throw new Error("A distinct, valid destination dataset UUID is required.");
   }
   const digest = documentDigest(backup.document);
   if (digest !== backup.documentSha256) {
     throw new Error("Recovery snapshot failed integrity verification.");
   }
+  const document = sqlRestoreDocument(backup.document);
+  const expectedDigest = documentDigest(document);
   const present = await rpc(config, "ra_store_read", { p_owner_id: targetOwnerId }, send);
   if (present !== null) {
     throw new Error("Refusing to overwrite a non-empty recovery destination.");
@@ -82,36 +85,73 @@ export async function restoreToEmptyDataset(config, targetOwnerId, backup, send 
   const result = await rpc(config, "ra_store_write", {
     p_owner_id: targetOwnerId,
     p_expected_revision: -1,
-    p_document: backup.document,
+    p_document: document,
   }, send);
   if (result !== 0) {
     throw new Error("Recovery write was not confirmed; inspect destination before retrying.");
   }
-  const verified = await rpc(config, "ra_store_read", { p_owner_id: targetOwnerId }, send);
-  if (!verified || verified.revision !== 0 ||
-      documentDigest(verified.document) !== digest) {
-    throw new Error("Restoration verification failed; do not use the recovered dataset.");
+  try {
+    const verified = await rpc(config, "ra_store_read", { p_owner_id: targetOwnerId }, send);
+    if (!verified || verified.revision !== 0 || documentDigest(verified.document) !== expectedDigest) {
+      throw new Error();
+    }
+  } catch {
+    throw new Error("Recovery is unconfirmed after writing. Inspect the destination before using it or retrying.");
   }
   return { ownerId: targetOwnerId, sourceRevision: backup.revision, verified: true };
 }
 
-/** Refuses overwrite and restricts permissions. A failed write removes its partial file. */
-export async function writeNewPrivateFile(path, contents) {
-  const target = resolve(path);
-  let file;
+// Bound even a growing input before allocating or parsing its contents.
+async function readArchive(path) {
+  const file = await open(path, constants.O_RDONLY | constants.O_NONBLOCK);
   try {
-    file = await open(target, "wx", 0o600);
-    await file.writeFile(contents, { encoding: "utf8" });
-    await file.sync();
-  } catch {
-    if (file) {
-      await file.close().catch(() => undefined);
-      await unlink(target).catch(() => undefined);
+    const info = await file.stat();
+    if (!info.isFile() || info.size > MAX_FILE_BYTES) throw new Error("Invalid or oversized backup file.");
+    const bytes = Buffer.alloc(info.size);
+    let offset = 0;
+    while (offset < bytes.length) {
+      const part = await file.read(bytes, offset, bytes.length - offset);
+      if (!part.bytesRead) throw new Error("Backup file changed while being read.");
+      offset += part.bytesRead;
     }
-    throw new Error("Unable to create new encrypted backup file; nothing was overwritten.");
+    if ((await file.read(Buffer.alloc(1))).bytesRead) throw new Error("Backup file changed while being read.");
+    return bytes;
+  } finally {
+    await file.close();
   }
-  await file.close();
-  return target;
+}
+
+export async function writeNewPrivateFile(path, contents, passphrase) {
+  const target = resolve(path);
+  const parent = dirname(target);
+  const folder = await mkdtemp(join(parent, ".ra-backup-"));
+  const temporary = join(folder, "archive");
+  let ownsFile = false;
+  try {
+    const file = await open(temporary, "wx", 0o600);
+    ownsFile = true;
+    try {
+      await file.writeFile(contents);
+      await file.sync();
+    } finally {
+      await file.close();
+    }
+    const stored = await readArchive(temporary);
+    if (!stored.equals(Buffer.from(contents))) throw new Error("Written backup differs from export.");
+    decryptSnapshot(stored, passphrase);
+    // link(2) publishes one already complete inode and atomically rejects EEXIST.
+    try { await link(temporary, target); }
+    catch (error) {
+      if (error.code === "EEXIST") throw new Error("Backup file already exists; nothing was overwritten.");
+      throw error;
+    }
+    const directory = await open(parent, "r");
+    try { await directory.sync(); } finally { await directory.close(); }
+    return target;
+  } finally {
+    if (ownsFile) await unlink(temporary);
+    await rmdir(folder);
+  }
 }
 
 async function hiddenPassphrase(label) {
@@ -119,35 +159,42 @@ async function hiddenPassphrase(label) {
   if (!input.isTTY || typeof input.setRawMode !== "function") {
     throw new Error("Private interactive terminal required to enter a backup passphrase.");
   }
-  process.stderr.write(label);
-  return new Promise((resolveInput, reject) => {
-    const previous = Boolean(input.isRaw);
-    let value = "";
-    let finished = false;
-    function finish(error) {
-      if (finished) return;
-      finished = true;
-      input.removeListener("data", onData);
-      input.setRawMode(previous);
-      input.pause();
-      process.stderr.write("\n");
-      if (error) reject(error);
-      else resolveInput(value);
-    }
-    function onData(data) {
-      for (const ch of String(data)) {
-        if (ch === "\u0003") return finish(new Error("Cancelled."));
-        if (ch === "\r" || ch === "\n") return finish();
-        if (ch === "\b" || ch === "\u007f") value = value.slice(0, -1);
-        else if (ch >= " " && value.length < 1024) value += ch;
-      }
-    }
+  const previous = Boolean(input.isRaw);
+  const signals = ["SIGTERM", "SIGINT", "SIGHUP"];
+  let value = "";
+  let cancel, onData;
+  try {
     input.setRawMode(true);
-    input.resume();
-    input.on("data", onData);
-  });
+    return await new Promise((resolveInput, reject) => {
+      cancel = () => reject(new Error("Private input cancelled."));
+      onData = (data) => {
+        for (const ch of String(data)) {
+          if (ch === "\u0003" || ch === "\u0004") return cancel();
+          if (ch === "\r" || ch === "\n") return resolveInput(value);
+          if (ch === "\b" || ch === "\u007f") value = value.slice(0, -1);
+          else if (ch >= " " && value.length < 1024) value += ch;
+        }
+      };
+      input.setEncoding("utf8");
+      input.on("data", onData);
+      input.once("end", cancel);
+      input.once("error", cancel);
+      for (const signal of signals) process.once(signal, cancel);
+      input.resume();
+      process.stderr.write(label);
+    });
+  } finally {
+    if (cancel) {
+      for (const signal of signals) process.removeListener(signal, cancel);
+      input.removeListener("end", cancel);
+      input.removeListener("error", cancel);
+      input.removeListener("data", onData);
+    }
+    input.pause();
+    input.setRawMode(previous);
+    process.stderr.write("\n");
+  }
 }
-
 
 /**
  * Recover an authenticated snapshot in a brand-new, isolated local Docker
@@ -160,6 +207,8 @@ export async function restoreIntoDisposablePostgres(snapshot) {
       documentDigest(snapshot.document) !== snapshot.documentSha256) {
     throw new Error("Recovery snapshot failed integrity verification.");
   }
+  const document = sqlRestoreDocument(snapshot.document);
+  const expectedDigest = documentDigest(document);
   const ownerId = randomUUID();
   const name = "ra-recovery-" + randomUUID();
   // Explicit local Unix socket: never honor a remote Docker context/host.
@@ -192,7 +241,7 @@ export async function restoreIntoDisposablePostgres(snapshot) {
   ));
   const writeStatement = "set role service_role; select public.ra_store_write('" +
     ownerId + "'::uuid,-1,convert_from(decode('" +
-    Buffer.from(JSON.stringify(snapshot.document), "utf8").toString("base64") +
+    Buffer.from(JSON.stringify(document), "utf8").toString("base64") +
     "','base64'),'UTF8')::jsonb);";
   let started = false;
   let interrupted = false;
@@ -201,7 +250,7 @@ export async function restoreIntoDisposablePostgres(snapshot) {
   process.on("SIGTERM", interrupt);
   try {
     checked(docker([
-      "run", "--detach", "--rm", "--name", name,
+      "run", "--pull=never", "--detach", "--rm", "--name", name,
       "--network", "none", "--log-driver", "none",
       "--tmpfs", "/var/lib/postgresql/data:rw,size=512m",
       "--env", "POSTGRES_HOST_AUTH_METHOD=trust",
@@ -238,7 +287,7 @@ export async function restoreIntoDisposablePostgres(snapshot) {
     if (sql(writeStatement) !== "0") throw new Error("Recovery write was not confirmed.");
     const recovered = read();
     if (!recovered || recovered.revision !== 0 ||
-        documentDigest(recovered.document) !== snapshot.documentSha256) {
+        documentDigest(recovered.document) !== expectedDigest) {
       throw new Error("Restored document did not match the encrypted backup.");
     }
     // Require an occupied destination to reject a second create, and prove
@@ -246,16 +295,16 @@ export async function restoreIntoDisposablePostgres(snapshot) {
     const duplicate = psql(writeStatement);
     if (duplicate.error || duplicate.status === 0 ||
         !/already exists|duplicate|changed/i.test(duplicate.stderr ?? "") ||
-        documentDigest(read().document) !== snapshot.documentSha256) {
+        documentDigest(read().document) !== expectedDigest) {
       throw new Error("Occupied-destination protection failed.");
     }
     if (interrupted) throw new Error("Recovery cancelled.");
-    return { verified: true, sourceRevision: snapshot.revision, documentSha256: snapshot.documentSha256 };
+    return { verified: true, sourceRevision: snapshot.revision, documentSha256: expectedDigest };
   } finally {
     process.removeListener("SIGINT", interrupt);
     process.removeListener("SIGTERM", interrupt);
-    const removed = docker(["rm", "-f", "-v", name]);
-    if (started && (removed.error || (removed.status !== 0 &&
+    const removed = started && docker(["rm", "-f", "-v", name]);
+    if (removed && (removed.error || (removed.status !== 0 &&
         !/no such container/i.test(removed.stderr ?? "")))) {
       throw new Error("Disposable database cleanup failed; inspect container " + name + ".");
     }
@@ -281,23 +330,30 @@ function argsFor(command, list) {
   return args;
 }
 
+export async function selectedBackupSnapshot(env = process.env, send = fetch) {
+  if (env.RA_STORAGE_BACKEND !== "supabase") {
+    throw new Error("Encrypted export requires the selected Supabase backend. JSON storage has no supported archive source.");
+  }
+  const profile = resolveDatasetProfile(env);
+  const snapshot = await readRemoteSnapshot(endpoint(profile.base, profile.secret), profile.ownerId, send);
+  assertDatasetPurpose(snapshot.document, profile.mode);
+  return snapshot;
+}
+
 export async function main(command = process.argv[2], rest = process.argv.slice(3)) {
   const args = argsFor(command, rest);
   if (command === "backup") {
-    const profile = resolveDatasetProfile();
-    const source = endpoint(profile.base, profile.secret);
-    const snapshot = await readRemoteSnapshot(source, profile.ownerId);
-    assertDatasetPurpose(snapshot.document, profile.mode);
+    const snapshot = await selectedBackupSnapshot();
     const passphrase = await hiddenPassphrase("New backup passphrase (not echoed): ");
     const confirmation = await hiddenPassphrase("Confirm backup passphrase (not echoed): ");
     if (passphrase !== confirmation) throw new Error("Backup passphrase confirmation did not match.");
     const encoded = encryptSnapshot(snapshot, passphrase);
-    const saved = await writeNewPrivateFile(args["--output"], encoded);
-    process.stdout.write("Encrypted backup created: " + saved +
+    const saved = await writeNewPrivateFile(args["--output"], encoded, passphrase);
+    process.stdout.write("Encrypted backup written and verified: " + saved +
       "\nIMPORTANT: Download a copy into user-controlled storage outside this Codespace and Supabase.\n");
     return;
   }
-  const content = await readFile(resolve(args["--input"]));
+  const content = await readArchive(resolve(args["--input"]));
   const passphrase = await hiddenPassphrase("Backup passphrase (not echoed): ");
   const snapshot = decryptSnapshot(content, passphrase);
   if (command === "verify") {

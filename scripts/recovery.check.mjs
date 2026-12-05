@@ -1,10 +1,12 @@
 import assert from "node:assert/strict";
-import { mkdtemp, readFile, rm, stat } from "node:fs/promises";
+import { execFileSync } from "node:child_process";
+import { randomUUID } from "node:crypto";
+import { mkdtemp, readFile, readdir, rm, stat, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
-import { decryptSnapshot, documentDigest, encryptSnapshot, validateStore } from "./recovery-crypto.mjs";
-import { readRemoteSnapshot, restoreToEmptyDataset, writeNewPrivateFile } from "./relationship-recovery.mjs";
+import { decryptSnapshot, documentDigest, encryptSnapshot, MAX_DOCUMENT_BYTES, MAX_FILE_BYTES, validateStore, sqlRestoreDocument } from "./recovery-crypto.mjs";
+import { selectedBackupSnapshot, readRemoteSnapshot, restoreToEmptyDataset, writeNewPrivateFile } from "./relationship-recovery.mjs";
 
 const sourceProjectUrl = "https://fictional-source.supabase.co";
 const destProjectUrl = "https://fresh-destination.supabase.co";
@@ -170,12 +172,138 @@ test("encrypted backup file is private and never silently overwritten", async ()
   const path = join(dir, "test-backup.raenc");
   try {
     const data = encrypted();
-    assert.equal(await writeNewPrivateFile(path, data), path);
+    assert.equal(await writeNewPrivateFile(path, data, passphrase), path);
     assert.equal(await readFile(path, "utf8"), data);
     assert.equal((await stat(path)).mode & 0o777, 0o600);
-    await assert.rejects(writeNewPrivateFile(path, "replacement"), /nothing was overwritten/);
+    await assert.rejects(writeNewPrivateFile(path, encrypted({ revision: 3 }), passphrase), /nothing was overwritten/);
     assert.equal(await readFile(path, "utf8"), data);
   } finally {
     await rm(dir, { recursive: true, force: true });
   }
+});
+
+test("canonical base64, audit-sized ciphertext and both v1 size limits", () => {
+  const doc = { version: 1, relationships: [], captures: Array.from({length: 1024}, () =>
+    ({id: randomUUID(), note: "F".repeat(4285)})) };
+  let encoded = encrypted({document: doc});
+  assert.ok(encoded.length > 5_927_000);
+  assert.deepEqual(decryptSnapshot(encoded, passphrase).document, doc);
+  const bytes = Buffer.from(JSON.parse(encoded).ciphertext, "base64").length;
+  // Use an unknown field to reach the exact authenticated cleartext ceiling.
+  doc.padding = "";
+  doc.padding = "F".repeat(MAX_DOCUMENT_BYTES - bytes - ',"padding":""'.length);
+  encoded = encrypted({document: doc});
+  assert.equal(Buffer.from(JSON.parse(encoded).ciphertext, "base64").length, MAX_DOCUMENT_BYTES);
+  assert.equal(decryptSnapshot(encoded.padEnd(MAX_FILE_BYTES), passphrase).documentSha256, documentDigest(doc));
+  doc.padding += "x";
+  assert.throws(() => encrypted({document: doc}), /supported size/);
+  assert.throws(() => decryptSnapshot(encoded.padEnd(MAX_FILE_BYTES + 1), passphrase), /oversized/);
+
+  const small = JSON.parse(encrypted());
+  for (const text of ["A", "====", "AA=A", "AB==", "AAA_", "AAA-", "A A=", "AAA\n", "AA==AA==", ""]) {
+    assert.throws(() => decryptSnapshot(JSON.stringify({...small, ciphertext: text}), passphrase), /Malformed/);
+  }
+  for (const salt of ["AA==", small.kdf.salt + "AAAA"]) {
+    assert.throws(() => decryptSnapshot(JSON.stringify({...small, kdf:{...small.kdf,salt}}), passphrase), /Malformed/);
+  }
+});
+
+test("unverified bytes never acquire a final archive name", async () => {
+  const folder = await mkdtemp(join(tmpdir(), "ra-verify-write-"));
+  try {
+    const target = join(folder, "new.raenc");
+    await assert.rejects(writeNewPrivateFile(target, encrypted(), passphrase + "wrong"), /authentication/);
+    await assert.rejects(writeNewPrivateFile(target, "{", passphrase), /Invalid backup JSON/);
+    assert.deepEqual(await readdir(folder), []);
+  } finally { await rm(folder, { recursive:true, force:true }); }
+});
+
+test("backup source follows the active backend, owner and purpose", async () => {
+  const env = { NODE_ENV:"test", RA_STORAGE_BACKEND:"supabase", RA_SUPABASE_URL:"https://fictional.supabase.co",
+    RA_SUPABASE_SECRET_KEY:"sb_secret_fixture", RA_DB_OWNER_ID:sourceOwner };
+  const folder = await mkdtemp(join(tmpdir(), "ra-source-"));
+  const previous = process.cwd();
+  const calls = [];
+  const remote = {version:1, relationships:[], fictionalDataset:"remote"};
+  const send = async (url, init) => {
+    calls.push([url, JSON.parse(init.body).p_owner_id]);
+    return Response.json({revision:4,document:remote});
+  };
+  try {
+    process.chdir(folder);
+    await import("node:fs/promises").then(fs => fs.mkdir(".data"));
+    const local = JSON.stringify({...remote, fictionalDataset:"local"});
+    await writeFile(".data/relationships.json", local);
+    for (const override of [{RA_STORAGE_BACKEND:"json"}, {RA_STORAGE_BACKEND:undefined}, {RA_STORAGE_BACKEND:"other"},
+      {RA_DB_OWNER_ID:""}, {RA_SUPABASE_URL:"bad"}, {RA_DB_OWNER_ID:"invalid"}, {RA_SUPABASE_SECRET_KEY:""},
+      {RA_DATASET_MODE:"personal", RA_PERSONAL_DATA_ENABLED:"yes"}]) {
+      await assert.rejects(selectedBackupSnapshot({...env,...override}, send));
+    }
+    assert.equal(calls.length, 0);
+    assert.deepEqual((await selectedBackupSnapshot(env,send)).document, remote);
+    assert.deepEqual(calls, [[env.RA_SUPABASE_URL + "/rest/v1/rpc/ra_store_read", sourceOwner]]);
+    await assert.rejects(selectedBackupSnapshot(env, async () => Response.json({
+      revision:4,document:{...remote,raDatasetPurpose:"personal"}})), /different or unverified/);
+    await assert.rejects(selectedBackupSnapshot(env, async () => {throw Error();}), /failed/);
+    assert.equal(await readFile(".data/relationships.json","utf8"), local);
+  } finally { process.chdir(previous); await rm(folder,{recursive:true,force:true}); }
+});
+
+test("SQL and active provenance failures reject before contacting a destination", async () => {
+  const mutations = [
+    d => {delete d.relationships[0].personLabel;}, d => {d.relationships[0].personLabel = "  ";},
+    d => {d.relationships[0].durableFacts[0].sourceIds = ["other-person-source"];},
+    d => {d.roleAcceptances[0].matches[0].sourceId = "missing";},
+    d => {d.captures[0].contextRelationshipId = restoreOwner;},
+    d => {d.relationships[0].sources[0].id = "capture:" + restoreOwner;},
+    d => {d.moments[0].id = "ABBBBBBB-bbbb-4bbb-8bbb-bbbbbbbbbbbb";},
+    d => {d.roleAcceptances[0].id = "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb";
+      d.roleAcceptances.push({...d.roleAcceptances[0],id:d.roleAcceptances[0].id.toUpperCase()});},
+    d => {d.future = "cannot store \u0000";}, d => {d.moments = null;},
+  ];
+  for (const mutate of mutations) {
+    const d = structuredClone(fixture);
+    mutate(d);
+    const server = fakeSupabase();
+    await assert.rejects(restoreToEmptyDataset({base:destProjectUrl}, restoreOwner,
+      {sourceProjectUrl,sourceOwnerId:sourceOwner,document:d,documentSha256:"invalid"},server.send));
+    assert.throws(() => documentDigest(d));
+    assert.equal(server.requests.length, 0);
+  }
+  const owner = "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa";
+  await assert.rejects(restoreToEmptyDataset({base:destProjectUrl}, owner.toUpperCase(),
+    {sourceOwnerId:owner,sourceProjectUrl,document:fixture}), /distinct/);
+});
+
+test("a legacy manifest authenticates omissions before SQL defaults are materialized", async () => {
+  const original = {version:1, relationships:[], future:["original"]};
+  const backup = decryptSnapshot(encrypted({document:original}), passphrase);
+  const server = fakeSupabase();
+  await restoreToEmptyDataset({base:destProjectUrl},restoreOwner,backup,server.send);
+  assert.deepEqual(backup.document,original);
+  assert.deepEqual(server.projects.get(destProjectUrl).get(restoreOwner).document, sqlRestoreDocument(original));
+  assert.equal(Object.hasOwn(sqlRestoreDocument(original),"roleAcceptances"),false);
+});
+
+test("lost restore acknowledgement or bad readback never retries a write or reports success", async () => {
+  for (const failure of ["lost","mismatch","malformed"]) {
+    const server = fakeSupabase();
+    const backup = decryptSnapshot(encrypted(), passphrase);
+    let wrote = false;
+    const send = async (url,init) => {
+      const response = await server.send(url,init);
+      if (url.endsWith("ra_store_write")) {
+        wrote = true;
+        if (failure === "lost") throw Error();
+      } else if (wrote) return Response.json({revision:0,document:failure === "malformed" ? null : {version:1,relationships:[]}});
+      return response;
+    };
+    await assert.rejects(restoreToEmptyDataset({base:destProjectUrl},restoreOwner,backup,send), /unconfirmed|no backup or restore was confirmed/i);
+    assert.equal(server.requests.filter(r=>r.name==="ra_store_write").length,1);
+    await assert.rejects(restoreToEmptyDataset({base:destProjectUrl},restoreOwner,backup,server.send), /overwrite/);
+  }
+});
+
+test("private CLI prompts, fast input, signal restoration and interrupted publication on a real PTY", () => {
+  execFileSync("python3", ["-B","scripts/test/recovery_terminal.py",process.execPath], { timeout: 60_000 });
 });

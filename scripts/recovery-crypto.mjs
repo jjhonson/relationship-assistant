@@ -13,8 +13,8 @@ import {
 
 const FORMAT = "relationship-agent-encrypted-backup";
 const AAD = Buffer.from("relationship-agent-encrypted-backup:v1", "utf8");
-const MAX_FILE_BYTES = 32 * 1024 * 1024;
-const MAX_DOCUMENT_BYTES = 20 * 1024 * 1024;
+export const MAX_FILE_BYTES = 32 * 1024 * 1024;
+export const MAX_DOCUMENT_BYTES = 20 * 1024 * 1024;
 const KDF = Object.freeze({ name: "scrypt", N: 32768, r: 8, p: 1 });
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
 
@@ -22,31 +22,107 @@ export function isUuid(value) {
   return typeof value === "string" && UUID.test(value);
 }
 
+function optionalList(object, key) {
+  if (!Object.hasOwn(object, key)) return [];
+  if (!Array.isArray(object[key])) throw new Error("Unsupported collection shape in " + key + ".");
+  return object[key];
+}
+
+function checkReferences(ids, known) {
+  for (const id of ids) {
+    if (!known.has(id)) throw new Error("Record references missing evidence or a missing relationship.");
+  }
+}
+
 export function validateStore(document) {
-  if (!document || typeof document !== "object" || Array.isArray(document) ||
-      document.version !== 1 || !Array.isArray(document.relationships) ||
-      ["captures", "moments", "connectionJourneys", "roleAcceptances"].some(
-        (name) => document[name] !== undefined && !Array.isArray(document[name])
-      )) {
+  if (!document || typeof document !== "object" || document.version !== 1 || !Array.isArray(document.relationships)) {
     throw new Error("Unsupported relationship data version or collection shape.");
+  }
+  if (Object.hasOwn(document, "raDatasetPurpose") && !["fictional", "personal"].includes(document.raDatasetPurpose)) {
+    throw new Error("Unrecognized dataset purpose.");
   }
   for (const name of ["relationships", "captures", "moments", "connectionJourneys", "roleAcceptances"]) {
     const seen = new Set();
-    for (const record of document[name] ?? []) {
-      if (!record || typeof record !== "object" || Array.isArray(record) ||
-          !isUuid(record.id) || seen.has(record.id)) {
+    for (const record of optionalList(document, name)) {
+      if (!isUuid(record?.id) || seen.has(record.id.toLowerCase())) {
         throw new Error("Invalid or duplicate record in " + name + ".");
       }
-      seen.add(record.id);
+      // SQL requires the payload ID to equal PostgreSQL's uuid::text.
+      if (name !== "roleAcceptances" && record.id !== record.id.toLowerCase()) {
+        throw new Error("Noncanonical SQL record UUID in " + name + ".");
+      }
+      seen.add(record.id.toLowerCase());
     }
   }
-  const people = new Set(document.relationships.map((item) => item.id));
+  const sourcesByPerson = new Map();
+  const captureIds = new Set((document.captures ?? []).map(capture => capture.id));
+  const submissionIds = new Set();
+  function request(id) {
+    if (!isUuid(id) || submissionIds.has(id.toLowerCase())) throw new Error("Invalid or duplicate submission identity.");
+    submissionIds.add(id.toLowerCase());
+  }
+  for (const person of document.relationships) {
+    if (typeof person.personLabel !== "string" || !person.personLabel.trim()) throw new Error("Missing relationship label.");
+    const sources = optionalList(person, "sources");
+    const ids = new Set();
+    for (const source of sources) {
+      if (typeof source?.id !== "string" || !source.id || ids.has(source.id)) throw new Error("Invalid or duplicate evidence ID.");
+      ids.add(source.id);
+      if (source.id.startsWith("capture:")) checkReferences([source.id.slice(8)], captureIds);
+      const [kind, id] = source.id.split(":");
+      if (["profile", "pasted", "introduction", "role-update", "contact-assertion"].includes(kind) && isUuid(id) && source.id === kind + ":" + id) request(id);
+      optionalList(source, "ownerObservations");
+    }
+    sourcesByPerson.set(person.id, ids);
+    for (const source of sources) {
+      if (source.roleUpdateBasis !== undefined) checkReferences([source.roleUpdateBasis], ids);
+    }
+    for (const key of ["identities", "durableFacts", "openLoops", "activeThreads", "reasonsToEngage",
+      "stewardshipOpportunities", "inferredRelationshipRoles", "inferredRelationshipContexts",
+      "actionableMemoryFeedback", "dismissedConnectionSubjects"]) {
+      for (const item of optionalList(person, key)) {
+        checkReferences(optionalList(item, "sourceIds"), ids);
+        if (item.completionEvidence !== undefined) checkReferences([item.completionEvidence?.sourceId], ids);
+      }
+    }
+    if (person.history !== undefined) checkReferences(optionalList(person.history, "evidenceIds"), ids);
+  }
+  for (const capture of document.captures ?? []) {
+    if (capture.requestId !== undefined) request(capture.requestId);
+    if (capture.contextRelationshipId != null) checkReferences([capture.contextRelationshipId], sourcesByPerson);
+    for (const person of optionalList(capture, "people")) {
+      if (person.relationshipId != null) checkReferences([person.relationshipId], sourcesByPerson);
+      checkReferences(optionalList(person, "candidateIds"), sourcesByPerson);
+    }
+    for (const link of optionalList(capture, "connections")) {
+      checkReferences([link.firstRelationshipId, link.secondRelationshipId].filter(id => id != null), sourcesByPerson);
+    }
+  }
+  for (const moment of document.moments ?? []) if (moment.requestId !== undefined) request(moment.requestId);
   for (const journey of document.connectionJourneys ?? []) {
-    if (!isUuid(journey.relationshipId) || !people.has(journey.relationshipId)) {
-      throw new Error("Connection journey references a missing relationship.");
+    const sources = sourcesByPerson.get(journey.relationshipId);
+    if (!sources) throw new Error("Connection journey references a missing relationship.");
+    checkReferences(optionalList(journey, "basisSourceIds"), sources);
+  }
+  for (const event of document.roleAcceptances ?? []) {
+    if (!Array.isArray(event.matches) || !Array.isArray(event.requests)) throw new Error("Invalid role update collections.");
+    for (const receipt of event.requests) {
+      request(receipt.id);
+      if (receipt.scope !== "home") checkReferences([receipt.scope], sourcesByPerson);
+    }
+    for (const match of event.matches) {
+      checkReferences([match.personId], sourcesByPerson);
+      checkReferences([match.sourceId], sourcesByPerson.get(match.personId));
     }
   }
   return document;
+}
+
+/** Only these three absent v1 arrays acquire SQL export defaults. The manifest
+ * always authenticates the original representation, including omissions. */
+export function sqlRestoreDocument(document) {
+  validateStore(document);
+  return { captures: [], moments: [], connectionJourneys: [], ...document };
 }
 
 // Stable across Postgres JSONB and ordinary JSON object key order; array
@@ -55,8 +131,11 @@ function canonicalJson(value) {
   if (Array.isArray(value)) return "[" + value.map(canonicalJson).join(",") + "]";
   if (value !== null && typeof value === "object") {
     return "{" + Object.keys(value).sort().map(
-      (key) => JSON.stringify(key) + ":" + canonicalJson(value[key])
+      (key) => canonicalJson(key) + ":" + canonicalJson(value[key])
     ).join(",") + "}";
+  }
+  if (typeof value === "string" && (value.includes("\0") || !value.isWellFormed())) {
+    throw new Error("Text cannot be represented in PostgreSQL JSONB.");
   }
   return JSON.stringify(value);
 }
@@ -66,15 +145,17 @@ export function documentDigest(document) {
 }
 
 function strictBase64(text, expectedLength) {
-  if (typeof text !== "string" || text.length === 0 ||
-      !/^(?:[A-Za-z0-9+/]{4})*(?:[A-Za-z0-9+/]{2}==|[A-Za-z0-9+/]{3}=)?$/.test(text)) {
+  // Buffer's decoder accepts whitespace, omitted padding and URL-safe input.
+  // Bound allocation first, then require its unique standard padded encoding.
+  const maximum = expectedLength ?? MAX_DOCUMENT_BYTES;
+  if (typeof text !== "string" || !text.length || text.length % 4 !== 0 ||
+      text.length > 4 * Math.ceil(maximum / 3) ||
+      (expectedLength !== undefined && text.length !== 4 * Math.ceil(expectedLength / 3))) {
     throw new Error("Malformed encrypted backup.");
   }
   const result = Buffer.from(text, "base64");
-  if (result.toString("base64") !== text ||
-      (expectedLength !== undefined && result.length !== expectedLength)) {
-    throw new Error("Malformed encrypted backup.");
-  }
+  if (result.length > maximum || (expectedLength !== undefined && result.length !== expectedLength) ||
+      result.toString("base64") !== text) throw new Error("Malformed encrypted backup.");
   return result;
 }
 

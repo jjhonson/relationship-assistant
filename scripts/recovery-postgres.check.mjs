@@ -145,7 +145,7 @@ test("private-file recovery path restores an actual encrypted fixture file in is
       ownerId: sourceOwner, revision: 9, document: fixture,
       sourceProjectUrl: "https://fictional-original.supabase.co",
     }, passphrase);
-    const file = await writeNewPrivateFile(join(folder, "synthetic.raenc"), backup);
+    const file = await writeNewPrivateFile(join(folder, "synthetic.raenc"), backup, passphrase);
     const downloaded = await readFile(file);
     assert.throws(() => decryptSnapshot(downloaded, "incorrect-synthetic-passphrase"),
       /authentication failed/i);
