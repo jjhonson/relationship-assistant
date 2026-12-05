@@ -172,6 +172,8 @@ describe("deliberate dialogue through the capture and evidence store",()=>{
     expect(saved.sources.flatMap(s=>s.ownerObservations??[])).toContainEqual({kind:"Project",value:"a field guide"});
     expect(await readFile(".data/relationships.json","utf8")).not.toContain("Studio catch-up");
     for(const bad of [text.replace("Sage Lark:", "Unlabelled lead-in.\nSage Lark:"),
+      text.replace("My spouse’s name is River.", "[Speaker 3] 00:17\nMy spouse’s name is River."),
+      text.replace("My spouse’s name is River.", "00:17 Taylor Lane\nMy spouse’s name is River."),
       text+"\n## Transcript\nMe: Another meeting.", text.replace("## Transcript","## Transcript\nThird Voice: Hello.")]){
       expect(await submit(bad)).toMatchObject({state:"answer",retainInput:true});
     }

@@ -7,7 +7,7 @@ import { interpretConversationalCapture, introducedEmail, looksLikePastedConvers
 import { suggestHomePerson, transcriptParticipantHint } from "@/lib/home-identity";
 import type { DialogueContext } from "@/lib/dialogue-intents";
 import { canReviewGmail, handleDialogueTurn } from "@/lib/dialogue-turn";
-import { attributedMeeting, conflictingParticipant, exportAssignment, framedMeeting, hasMeetingIntroduction, needsSpeakerLabels } from "@/lib/framed-meeting";
+import { attributedMeeting, conflictingParticipant, hasAssignableExport, exportAssignment, framedMeeting, hasMeetingIntroduction, needsSpeakerLabels } from "@/lib/framed-meeting";
 import { priorPastedReceipt, pastedCaptureDestination } from "@/lib/pasted-submission";
 import { parseContactAssertions, priorContactAssertionReceipt, contactAssertionDestination, ContactAssertionEmailConflictError } from "@/lib/contact-assertions";
 import { mayProposeContactEdit } from "@/lib/contact-edit-review";
@@ -233,6 +233,9 @@ export async function submitHomeText(input: {
     state:"answer" as const,message:"The speaker labels conflict with the named participants. Check the labels in this copy.",
     evidence:[],offline:false,retainInput:true,
   };
+  if (!frame && offlinePreview && hasAssignableExport(input.text) && !pageContext && !chosenLabel && !input.choices?.relationshipId) {
+    return {state:"clarify" as const,field:"person" as const,kind:"conversation" as const,question:"Who was this meeting with?",choices:{kind:"conversation" as const}};
+  }
   if (!frame && !introducedEmail(input.text) && looksLikePastedConversation(input.text) &&
       needsSpeakerLabels(input.text,pageContext?.personLabel,ownerName)) {
     if (!pageContext && !chosenLabel && parseMeetingExport(input.text) && !input.choices?.relationshipId) return {

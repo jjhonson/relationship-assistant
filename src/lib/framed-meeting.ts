@@ -33,6 +33,10 @@ function readTurns(body: string) {
     const line = raw.trim();
     if (!line) { flush(); continue; }
     if (metadata.test(line) || hasMeetingIntroduction(line)) return null;
+    // A timestamp, standalone name, or bracketed voice can start another
+    // speaker in mixed-format copies. Don't inherit the preceding voice.
+    if (/^(?:\[?\d{1,2}:\d{2}(?::\d{2})?\b|\[(?:speaker|participant|unknown|inaudible)\b|(?:speaker|participant)\s*\d+\s*$|[-–—]\s)/i.test(line) ||
+        (isPersonName(line) && !line.endsWith(":"))) return null;
     const marker = /^([\p{L}][\p{L}\p{M}\d .'’-]{0,79}):[ \t]*(.*)$/u.exec(line);
     const isSpeechLead = /\b(?:said|says|read|wrote|asked|example|quote):$/i.test(line);
     if (marker && !isSpeechLead) {
@@ -104,6 +108,13 @@ export function attributedMeeting(frame: MeetingFrame, ownerLabel?: string, owne
 // A copied export can carry a focal identity in its roster, or arrive on an
 // explicitly selected person's page. Keep ordinary legacy exports on their
 // existing interpreter unless first-person attribution needs resolving.
+export function hasAssignableExport(text: string) {
+  const meeting = parseMeetingExport(text);
+  if (!meeting || meeting.participants.length > 2) return false;
+  const turns = readTurns(meeting.body);
+  return !!turns && new Set(turns.map(turn => turn.label.toLowerCase())).size === 2;
+}
+
 export function exportAssignment(text: string, selectedName?: string, ownerName?: string, includeAttributed = false) {
   const meeting = parseMeetingExport(text);
   if (!meeting || (!includeAttributed && !needsSpeakerLabels(text, selectedName, ownerName))) return null;
@@ -128,7 +139,7 @@ export function needsSpeakerLabels(text: string, personLabel?: string, ownerName
   const labels = turns ? [...new Set(turns.map(t=>t.label))] : speakerLabels(body);
   const claims = /(?:^|[.!?]\s+|\n)\s*(?:I(?:\s|['’])|My\s)/im;
   if (!meeting && labels.length < 2) return false;
-  if (!turns) return !!meeting && claims.test(body);
+  if (!turns) return !!meeting && (claims.test(body) || /:\s*(?:I(?:\s|[\x27’])|My\s)/i.test(body));
   if (!turns.some(t=>t.paragraphs.some(p=>claims.test(p)))) return false;
   const me = labels.find(label=>ownerAlias.test(label) || (!!ownerName && same(label,ownerName)));
   const other = labels.find(label=>label!==me);

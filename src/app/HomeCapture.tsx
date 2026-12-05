@@ -17,7 +17,7 @@ import { starters, starterFor, personalNote, addPattern, prepPattern, integratio
 import { reportsRoleAcceptance } from "@/lib/meeting-observations";
 import { dialogueInputLabel } from "@/lib/dialogue-input-label";
 import { extractAttributedTurns } from "@/lib/meeting-observations";
-import { attributedMeeting, exportAssignment, framedMeeting, framedDay } from "@/lib/framed-meeting";
+import { attributedMeeting, hasAssignableExport, exportAssignment, framedMeeting, framedDay } from "@/lib/framed-meeting";
 
 type Clarify = Extract<HomeCapturePlan, { state: "clarify" }>;
 
@@ -111,8 +111,9 @@ export default function HomeCapture({
   const submissionRef = useRef<string | null>(null);
   const attachmentRef = useRef<HTMLInputElement>(null);
   const localFrame = framedMeeting(text) ?? exportAssignment(text,contextPersonLabel || undefined,undefined,true);
-  const localTurn = networkQuestionAvailable && !photo && (!importedTextFile || !!localFrame || !!clarification) && (moments || !!dialogue.awaiting || !!dialogue.network ||
-    reportsRoleAcceptance(text) || !!localFrame || !!clarification || !!starterFor(text) || personalNote.test(text) || addPattern.test(text) || prepPattern.test(text) || integrationTerm.test(text) || /^my moment:/i.test(text));
+  const canResolveMeeting = !!localFrame || hasAssignableExport(text);
+  const localTurn = networkQuestionAvailable && !photo && (!importedTextFile || canResolveMeeting || !!clarification) && (moments || !!dialogue.awaiting || !!dialogue.network ||
+    reportsRoleAcceptance(text) || canResolveMeeting || !!clarification || !!starterFor(text) || personalNote.test(text) || addPattern.test(text) || prepPattern.test(text) || integrationTerm.test(text) || /^my moment:/i.test(text));
   const canSubmit = localTurn || composerSubmissionAvailable({text,captureAvailable,questionAvailable,networkQuestionAvailable,
     hasContext:!!contextRelationshipId,hasPhoto:!!photo,importedTextFile});
   const networkOnly = !captureAvailable && networkQuestionAvailable;
