@@ -4,11 +4,10 @@ import { requirePrivateAlphaRuntime } from "@/lib/private-alpha-runtime";
 
 import { randomUUID } from "node:crypto";
 import { attributedMeeting, framedMeeting } from "@/lib/framed-meeting";
-import { meetingExportDay } from "@/lib/meeting-export";
 import { extractAttributedTurns } from "@/lib/meeting-observations";
 import { pastedSubmissionDigest, exactPreviouslyPastedConversation, pastedCaptureDestination } from "@/lib/pasted-submission";
 import { introducedEmail, introducedEmailDate } from "@/lib/conversational-capture";
-import { hasUncertainMeetingSpeakers, meetingHeaderDay, parseMeetingExport } from "@/lib/meeting-export";
+import { meetingExportDay, hasUncertainMeetingSpeakers, meetingHeaderDay, parseMeetingExport } from "@/lib/meeting-export";
 import { confirmedContactMemory } from "@/lib/contact-assertions";
 import { captureLocalDay } from "@/lib/capture-calendar";
 import { CapturePipelineError, captureModelFailure } from "@/lib/capture-failure";
@@ -42,7 +41,7 @@ import {
 } from "@/lib/relationship-record";
 import {
   findRelationshipByIdentity,
-  getRelationship,
+  getRelationship, listRelationships,
   listConnectionJourneys,
   saveInferredConversation,
   saveRelationship,
@@ -287,14 +286,20 @@ async function learnConversation(record: RelationshipRecord, formData: FormData,
   }
   const today = captureLocalDay(new Date().toISOString());
   const frame = framedMeeting(transcript);
+  const alternative = frame && frame.name.toLowerCase() !== record.personLabel.toLowerCase();
+  if (alternative && (createNew || formData.get("matchedFrameId") !== record.id ||
+      (await listRelationships()).some(person=>person.personLabel.toLowerCase()===frame.name.toLowerCase()))) {
+    throw new CapturePipelineError("validate");
+  }
   const ownerSpeaker = String(formData.get("ownerSpeaker") ?? "") || undefined;
   const turns = frame && attributedMeeting(frame, ownerSpeaker);
   if (frame && !turns || !frame && ownerSpeaker || interactionDate > today) throw new CapturePipelineError("validate");
   const observations = turns ? extractAttributedTurns(turns) : null;
   const email = introducedEmail(transcript);
   const headerDay = frame ? meetingExportDay(frame.date || frame.headerDate,today) : email ? introducedEmailDate(email.dateText, today) : meetingHeaderDay(transcript, today);
-  const hasDatedHeader = Boolean(email?.dateText || (!email && parseMeetingExport(transcript)?.dateText));
-  const conflictingDate = headerDay ? headerDay.day !== interactionDate : hasDatedHeader;
+  const hasDatedHeader = Boolean(frame?.date || frame?.headerDate || email?.dateText || (!email && parseMeetingExport(transcript)?.dateText));
+  const conflictingDate = (headerDay ? headerDay.day !== interactionDate : hasDatedHeader) ||
+    !!(frame?.headerDate && meetingExportDay(frame.headerDate,today)?.day !== interactionDate);
   const source: RelationshipSource = {
     id: "pasted:" + (requestId ?? randomUUID()),
     source: "manual",

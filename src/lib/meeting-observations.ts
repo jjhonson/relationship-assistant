@@ -1,6 +1,6 @@
 import type { InteractionExtraction } from "./relationship-record";
 
-export type OwnerObservation = { kind: "Interest" | "Project" | "Analogy" | "Experience" | "Plan" | "Idea" | "Ambition"; value: string };
+export type OwnerObservation = { kind: "Interest" | "Project" | "Analogy" | "Experience" | "Plan" | "Idea" | "Ambition"; value: string; correctedAt?: string };
 
 // Capture a short attributed topic only. Quotation, subordinate clauses,
 // qualifications and reported speech require richer interpretation.
@@ -24,7 +24,7 @@ export const roleEvent = "Accepted a new role";
 export function ownerObservation(statement: string): OwnerObservation | null {
   const text = statement.trim().replace(/[.!]$/, "");
   if (/^I(?:['’]ll| will) let you know if I accept a new role$/i.test(text)) return {kind:"Plan",value:roleIntention};
-  if (/^I (?:just )?accepted a new role$/i.test(text)) return {kind:"Experience",value:roleEvent};
+  if (/^I (?:just )?accepted a new role(?: today)?$/i.test(text)) return {kind:"Experience",value:roleEvent};
   for (const [kind, pattern] of topicPatterns) {
     const value = pattern.exec(text)?.[1];
     if (value && topic(value)) return {kind, value};

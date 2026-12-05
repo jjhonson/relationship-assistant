@@ -116,7 +116,8 @@ export function planHomeCapture(input: {
 
   const frame = kind === "conversation" ? framedMeeting(text) : null;
   const matches = frame ? people.filter(person => person.label.toLowerCase() === frame.name.toLowerCase()) : [];
-  const speaker = frame ? {id: matches.length === 1 ? matches[0].id : null, ambiguous: matches.length > 1,
+  const scopedMatch = matches.find(person=>person.id===input.contextRelationshipId);
+  const speaker = frame ? {id: scopedMatch?.id ?? (matches.length === 1 ? matches[0].id : null), ambiguous: !scopedMatch && matches.length > 1,
     newPersonLabel: matches.length ? undefined : frame.name} : kind === "conversation" ? transcriptParticipantHint(text, people) : null;
   const hint = speaker ?? suggestHomePerson(text, people);
   const contextId = input.contextRelationshipId ?? "";
@@ -174,7 +175,7 @@ export function planHomeCapture(input: {
     const assumed = frameDate?.suggested || inferred;
     return {
       state: "clarify", field: "date", kind,
-      question: assumed ? "Meeting date (assumed this year). Confirm or adjust." :
+      question: frameDate?.conflict ? "The introduction and meeting header give different dates. Which date should I use?" : assumed ? "Meeting date (assumed this year). Confirm or adjust." :
         (meeting ? "When did this meeting happen?" : interpretation.question || "When did this conversation happen?"),
       choices: assumed ? { ...choices, interactionDate: assumed } : choices,
     };

@@ -94,7 +94,7 @@ export function selectHomeOpportunities(
       Date.parse(today)-Date.parse(s.observedAt) <= 14*86400000 &&
       s.ownerObservations?.some(item=>item.kind==="Experience" && item.value===roleEvent)).sort((a,b)=>b.observedAt.localeCompare(a.observedAt))[0];
     const basis = event && person.sources.find(s=>s.id===event.roleUpdateBasis && s.observedAt < event.observedAt &&
-      s.ownerObservations?.some(item=>item.kind==="Plan" && item.value===roleIntention));
+      s.ownerObservations?.some(item=>!item.correctedAt && item.kind==="Plan" && item.value===roleIntention));
     if (basis && event && !person.sources.some(s=>s.id.startsWith("pasted:") && s.observedAt>=event.observedAt &&
         s.ownerObservations?.some(item=>item.value===roleEvent))) {
       if (!event.roleUpdateDismissed) opportunities.push({kind:"role-update",id:event.id,relationshipId:person.id,personLabel:person.personLabel,

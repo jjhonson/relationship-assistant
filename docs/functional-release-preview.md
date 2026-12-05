@@ -1,5 +1,37 @@
 # Functional reliability release preview
 
+## Conversational candidate
+
+Use the **full candidate SHA in the draft PR handoff**. From a local clone on a Mac or Linux computer, run the block below after setting `rev` to that SHA. It starts a temporary fictional JSON app on loopback port 3002. It requires Git, Bash and npm. Open Home in a private window. Control+C stops the server and removes the temporary fixture.
+
+```bash
+rev=PASTE_FULL_CANDIDATE_SHA
+git fetch origin feature/conversational-agent &&
+launcher=$(mktemp) &&
+git show "$rev:scripts/preview-release.sh" > "$launcher" &&
+bash "$launcher" "$rev"
+```
+
+Open `http://127.0.0.1:3002/`. The underlying release runner is shared with the existing Mac SSH launcher. The local command uses no Codespace. Startup installs locked dependencies and seeds five fictional people in a fresh directory with five offline cities. Its app environment has no provider credentials.
+
+### Acceptance checklist
+
+1. **Create and continue.** From quiet space on Home, choose **Add someone**, enter `Rory Lake`, then reply `At the museum workshop.` Open the receipt. The record has shared history and no invented last-contact date. Typing `I plan to meet Kim Stone tomorrow` also creates a pre-encounter record.
+2. **Save a meeting.** Paste the three lines below on Home. Use a date in the past for simulations. Confirm creating the named person if new. Assign **Room West** to yourself. Inspect the saved date, spouse and source. Repeat with the same date, person and speaker assignment. Check that only one conversation exists. Try a question about the spouse, a different open person, an impossible date, and a third speaker.
+3. **Notice a reason.** The conditional promise below produces no immediate obligation. In this person’s conversation, submit `I accepted a new role today.` once. On Home, inspect the two dates and sources. Dismiss the suggestion and undo. It offers no Done action. Remove the intention in Moments and check Home again. A new role reported on an unrelated person’s page gives no suggestion.
+4. **Prepare and find experience.** Ask `Prepare for a conversation with Rowan Vale` and open a supporting memory. From general Home, ask `Who has acquisition integration experience?`, then `Only leaders`. Rowan has recorded leadership and Avery has adjacent experience. Inspect the dates and sources. Browse Kit’s sparse record and the People List, Map and radius filters.
+5. **Keep context private.** Save your own moment with its optional link. Toggle private consideration and inspect an attributed item under **Your world**. Expand Home, start an unfinished draft, navigate to a person and back, and resume it. Shift+Enter adds a line. Reload ends the dialogue while the saved records remain. Try a text file and an unsupported attachment at 390px. Image interpretation and Gmail import need their existing approved provider configurations and are unavailable in this isolated preview.
+
+```text
+Here’s my November 11 conversation with Ari Reed
+Speaker 1: My spouse’s name is Ellis.
+Room West: I’ll let you know if I accept a new role.
+```
+
+Fictional offline meeting capture recognizes simple two-speaker introductory frames and a limited set of direct statements, such as family names, work projects and first-person interests. Unrecognized details may be omitted. No model assesses the input in the launchable preview. Saved employers, titles and acquisition-integration projects are searchable. There is no general semantic expertise search. The role update case uses a separately reported event on the same person’s page and an earlier attributable intention. It stays eligible for 14 days, subject to correction, dismissal, or evidence the user already told that person.
+
+## Earlier reliability release
+
 Paste the launch block from PR #107 into Mac Terminal. It uses the authenticated GitHub CLI and SSH identity from the existing private Codespace workflow. The block below shows how the two commands pin both the launcher and the application to the same commit.
 
 ```bash

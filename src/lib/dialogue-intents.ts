@@ -1,6 +1,6 @@
 export const starters = ["Add someone", "Prepare for a conversation", "Find someone in my network", "Remember something"] as const;
 export type Starter = typeof starters[number];
-export type DialogueContext = { awaiting?: Starter; network?: "integration"; personId?: string; personLabel?: string; introductionSource?: string };
+export type DialogueContext = { awaiting?: Starter; network?: "integration"; personId?: string; personLabel?: string; introductionSource?: string; offeredGmail?: boolean };
 export const starterQuestions: Record<Starter, string> = {
   "Add someone": "What is their full name?",
   "Prepare for a conversation": "Who are you meeting?",

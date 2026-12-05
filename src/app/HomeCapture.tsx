@@ -14,7 +14,8 @@ import { composerSubmissionAvailable } from "@/lib/composer-availability";
 import { meetingHeaderDay, recentAssumedMeetingDay, parseMeetingExport } from "@/lib/meeting-export";
 
 import { starters, starterFor, addPattern, prepPattern, integrationTerm, type DialogueContext } from "@/lib/dialogue-intents";
-import { framedMeeting, framedDay } from "@/lib/framed-meeting";
+import { extractAttributedTurns } from "@/lib/meeting-observations";
+import { attributedMeeting, framedMeeting, framedDay } from "@/lib/framed-meeting";
 
 type Clarify = Extract<HomeCapturePlan, { state: "clarify" }>;
 
@@ -31,6 +32,28 @@ function AttachmentThumbnail({file}: {file:File}) {
   return <img ref={image} alt="Attached image preview" className="size-16 shrink-0 rounded-lg border border-stone-200 bg-white object-contain" />;
 }
 
+type Turn = {message:string; href?:string; answer?:PersonEntryAnswer; personId?:string};
+function TurnEvidence({turn}:{turn:Turn}) {
+  const result = turn.answer;
+  if (!result) return null;
+  return <>
+    {result.note && <p className="mt-1 text-sm text-stone-600">{result.note}</p>}
+    {result.evidence.length>0 && <details open className="mt-2 text-sm">
+      <summary>Supporting memories ({result.evidence.length})</summary>
+      <ul className="mt-2 grid gap-2">{result.evidence.map(item=>{
+        const personId = item.relationshipId ?? turn.personId;
+        return <li key={item.id} className="rounded-lg bg-stone-50 p-3">
+          <p>{item.relationshipId ? <Link className="underline font-medium" href={"/relationships/"+encodeURIComponent(item.relationshipId)}>{item.label}</Link> : <strong>{item.label}</strong>} · {item.value}</p>
+          <p className="text-xs mt-1">Recorded {item.observedAt}{item.status && " · "+item.status}</p>
+          {item.sources.map((source,i)=><p key={i} className="text-xs mt-1">
+            {source.id && personId ? <Link className="underline" href={"/relationships/"+encodeURIComponent(personId)+"?evidence="+encodeURIComponent(source.id)+"#saved-evidence"}>{source.label} · {source.observedAt}</Link> : source.label+" · "+source.observedAt}
+          </p>)}
+        </li>;
+      })}</ul>
+    </details>}
+    {result.offline && <p className="text-xs text-stone-600">Fictional preview · offline topic matching</p>}
+  </>;
+}
 const kinds: Array<{ value: "conversation" | "note" | "moment"; label: string }> = [
   { value: "note", label: "My own note" },
   { value: "moment", label: "Personal thought or moment" },
@@ -53,12 +76,14 @@ export default function HomeCapture({
   const router = useRouter();
   const inputId = useId();
   const [dialogue,setDialogue] = useState<DialogueContext>({});
-  const [history,setHistory] = useState<Array<{message:string;href?:string}>>([]);
+  const [history,setHistory] = useState<Turn[]>([]);
   const [momentUrl,setMomentUrl] = useState("");
   const [considerMoment,setConsiderMoment] = useState(false);
   const contextRelationshipId = originPersonId ?? dialogue.personId;
   const contextPersonLabel = people.find((person) => person.id === contextRelationshipId)?.label ?? "";
   const [text, setText] = useState("");
+  const turnsEnd = useRef<HTMLLIElement>(null);
+  useEffect(()=>{ const list=turnsEnd.current?.parentElement; if (list) list.scrollTop=list.scrollHeight; },[history]);
   const inputRef = useRef<HTMLTextAreaElement>(null);
   const [photo, setPhoto] = useState<File | null>(null);
   const [importNotice, setImportNotice] = useState("");
@@ -71,7 +96,7 @@ export default function HomeCapture({
   const [personSearch, setPersonSearch] = useState("");
   const [saving, startSave] = useTransition();
   const [error, setError] = useState<string | null>(null);
-  const [reply, setReply] = useState<{question:string; result:PersonEntryAnswer} | null>(null);
+  const [reply, setReply] = useState<PersonEntryAnswer | null>(null);
   const [contactReview,setContactReview]=useState<ContactEditReview|null>(null);
   const currentPersonLabel = choices.relationshipId && choices.relationshipId !== contextRelationshipId
     ? choices.relationshipId === "__new__" ? choices.newPersonLabel?.trim() || "Someone new" :
@@ -92,11 +117,14 @@ export default function HomeCapture({
   // the submitted date against the configured user-local day.
   const localDay=new Intl.DateTimeFormat("sv-SE",{year:"numeric",month:"2-digit",day:"2-digit"}).format(new Date());
   const knownMeeting=!photo&&!clarification&&parseMeetingExport(text);
+  const frame = clarification?.field === "person" ? framedMeeting(text) : null;
+  const previewTurns = frame && attributedMeeting(frame);
+  const details = previewTurns ? extractAttributedTurns(previewTurns).extraction.durableFacts.slice(0,3) : [];
   const proposedDay=knownMeeting?meetingHeaderDay(text,localDay):null;
   const showDate=!!proposedDay&&(!proposedDay.assumedYear||recentAssumedMeetingDay(proposedDay.day,localDay));
 
-  function remember(message:string,href?:string) {
-    setHistory(previous=>[...previous.slice(-5),{message,href}]);
+  function remember(message:string,href?:string,answer?:PersonEntryAnswer) {
+    setHistory(previous=>[...previous.slice(-5),{message,href,answer,personId:contextRelationshipId}]);
     onDraftChange?.(true);
   }
   function changeText(next: string) {
@@ -258,15 +286,16 @@ export default function HomeCapture({
     }
     startSave(async () => {
       try {
+        if (!submissionRef.current) submissionRef.current = crypto.randomUUID();
         if (photo) {
           const form = new FormData();
           form.set("note", text);
           form.set("photo", photo);
+          form.set("submissionId",submissionRef.current);
           const result = await saveHomePhotoInput(form, contextRelationshipId);
-          finish(result.destination);
+          finish(result.destination,result.replayed ? "This photo submission already has a saved receipt." : "Photo memory saved.");
           return;
         }
-        if (!submissionRef.current) submissionRef.current = crypto.randomUUID();
         const result = await submitHomeText({
           // The user sees the complete proposed assignments before pressing
           // Apply changes. Submit exactly that explicit confirmation using the
@@ -288,9 +317,9 @@ export default function HomeCapture({
         if (result.state === "answer") {
           // Retained input is already visible above. Do not repeat the full
           // rejected transcript before showing the explanation.
-          setReply({question:result.retainInput?"Capture needs attention":"Answer",result});
+          setReply(result.retainInput ? result : null);
           if ("dialogue" in result && result.dialogue) setDialogue(result.dialogue);
-          if (!result.retainInput) remember(result.message,"gmailHref" in result && typeof result.gmailHref === "string" ? result.gmailHref : "personHref" in result && typeof result.personHref === "string" ? result.personHref : undefined);
+          if (!result.retainInput) remember(result.message,"gmailHref" in result && typeof result.gmailHref === "string" ? result.gmailHref : "personHref" in result && typeof result.personHref === "string" ? result.personHref : undefined,result);
           setClarification(null); setChoices({});
           if (!result.retainInput) {
             setText(""); setImportNotice(""); setImportedTextFile(false); submissionRef.current=null;
@@ -324,8 +353,8 @@ export default function HomeCapture({
           </span>
         </div>
       )}
-      {history.length > 0 && <ol className="ra-turns" aria-label="Session replies">
-        {history.map((item,index)=><li key={index}>{item.message} {item.href && <Link href={item.href} className="ra-inline-link underline">View record</Link>}</li>)}
+      {history.length > 0 && <ol className="ra-turns" aria-live="polite" aria-label="Session replies">
+        {history.map((item,index)=><li key={index} ref={index===history.length-1 ? turnsEnd : undefined}>{item.message} {item.href && <Link href={item.href} className="ra-inline-link underline">View record</Link>}{item.answer && (index===history.length-1 ? <TurnEvidence turn={item}/> : item.answer.evidence.length>0 && <details><summary>Earlier answer details</summary><TurnEvidence turn={item}/></details>)}</li>)}
       </ol>}
       {!originPersonId && contextRelationshipId && <button className="float-right text-xs underline" disabled={saving || importing || !!text || !!photo} onClick={()=>{setDialogue({});setReply(null);}}>Leave person context</button>}
       {contextPersonLabel && (
@@ -358,7 +387,8 @@ export default function HomeCapture({
             )}
             {clarification.field === "person" && (
               <>
-                {choices.newPersonLabel && <p>{choices.newPersonLabel} · {framedMeeting(text) ? framedDay(framedMeeting(text)!,localDay).suggested || "Date to confirm" : "New person"}</p>}
+                {choices.newPersonLabel && <p>{choices.newPersonLabel} · {frame ? framedDay(frame,localDay).suggested || "Date to confirm" : "New person"}</p>}
+                {details.length>0 && <ul>{details.map((fact,i)=><li key={i}>{fact.label} · {fact.value}</li>)}</ul>}
                 <label className="block text-sm text-stone-700">
                   Search saved people
                   <input type="search" value={personSearch} disabled={saving} onChange={event => setPersonSearch(event.target.value)}
@@ -491,26 +521,7 @@ export default function HomeCapture({
       </div>}
       <p className="mt-2 px-3 text-xs text-stone-600">Working conversation ends on reload or close.</p>
       {(networkOnly || !canSubmit) && <p id={inputId+"-availability"} className={networkOnly?"mt-2 px-3 text-xs text-stone-500":"sr-only"}>{unavailableMessage}</p>}
-      {reply && (reply.result.retainInput || reply.result.note || reply.result.evidence.length>0 || reply.result.offline) && <div aria-live="polite" className="mt-3 space-y-2 border-t border-stone-100 px-3 pt-3 text-sm">
-        <div className="flex items-start justify-between gap-2"><p className="font-medium text-stone-800">{reply.question || "Capture needs attention"}</p><button type="button" onClick={() => setReply(null)} aria-label="Close answer details" className="text-stone-500 hover:text-stone-900">×</button></div>
-        {reply.result.retainInput && <p className="whitespace-pre-line leading-relaxed text-stone-900">{reply.result.message}</p>}
-        {reply.result.note && <p className="whitespace-pre-line text-xs leading-relaxed text-stone-600">{reply.result.note}</p>}
-        {reply.result.evidence.length > 0 && (
-          <details className="text-xs text-stone-500" open={reply.result.evidence.some(item=>item.relationshipId)||undefined}>
-            <summary className="cursor-pointer font-medium hover:text-stone-800">{reply.result.evidence.some(item=>item.relationshipId)?"Matching relationships":"Supporting memories"} ({reply.result.evidence.length})</summary>
-            <ul className="mt-2 space-y-2">{reply.result.evidence.map(item => (
-              <li key={item.id} className="rounded-lg bg-stone-50 p-3">
-                <p className="text-sm font-medium text-stone-800">{item.relationshipId
-                  ? <Link className="underline underline-offset-4" href={"/relationships/"+encodeURIComponent(item.relationshipId)}>{item.label}</Link>
-                  : item.label}: <span className="font-normal">{item.value}</span></p>
-                <p className="mt-1">Recorded {item.observedAt}{item.status ? " · " + item.status : ""}</p>
-                <ul className="mt-1 space-y-1">{item.sources.map((source,i)=><li key={i}>{source.id && (item.relationshipId || contextRelationshipId) ? <Link className="underline" href={"/relationships/"+encodeURIComponent(item.relationshipId || contextRelationshipId!)+ "?evidence="+encodeURIComponent(source.id)+"#saved-evidence"}>{source.label} · {source.observedAt}</Link> : source.label+" · "+source.observedAt}</li>)}</ul>
-              </li>
-            ))}</ul>
-          </details>
-        )}
-        {reply.result.offline && <p className="text-xs text-stone-500">Fictional preview · offline topic matching</p>}
-      </div>}
+      {reply && <p role="status" className="mt-3 text-sm">{reply.message}</p>}
       {error && (
         <p role="alert"
           className="mt-3 rounded-xl border border-stone-300 bg-stone-100 px-4 py-3 text-sm text-stone-800">

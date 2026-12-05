@@ -6,10 +6,15 @@ import type { RelationshipRecord } from "./relationship-record";
 import { looksLikePastedConversation } from "./conversational-capture";
 import { scopedInputGuard } from "./relationship-entry";
 import { localCaptureEvidence } from "./capture-calendar";
+import { personalGmailConfig, validPersonGmailId } from "./gmail/personal-session";
 import { answerNetworkQuestion } from "./network-lookup";
 
 type Input = {text:string;submissionId:string;contextRelationshipId?:string;dialogue?:DialogueContext;moments?:boolean;momentUrl?:string;considerMoment?:boolean;importedTextFile?:boolean};
 const continueWith = (message:string, dialogue:DialogueContext) => ({...localAnswer(message),dialogue});
+export function canReviewGmail(personId:string) {
+  return validPersonGmailId(personId) && process.env.RA_DATASET_MODE === "personal" && !!personalGmailConfig();
+}
+
 export async function handleDialogueTurn(input:Input, people:RelationshipRecord[], today:string) {
   const line = input.text.trim();
   const state = input.dialogue;
@@ -21,11 +26,13 @@ export async function handleDialogueTurn(input:Input, people:RelationshipRecord[
   const starter = starterFor(line);
   if (starter && (!input.moments || starter==="Remember something")) return continueWith(starterQuestions[starter],{awaiting:starter});
   if (/^(?:stop|skip|never mind|no thanks)[.!]?$/i.test(line)) return continueWith("Okay.",{});
-  if (person && /^(?:yes,? )?(?:use |check |import from |look in )?gmail[.!?]?$/i.test(line)) {
-    return {...localAnswer(process.env.RA_DATASET_MODE === "personal" ?
-      "Review the person and search terms in the Gmail consent screen." : "Gmail enrichment is unavailable in the fictional preview."),
-      ...(process.env.RA_DATASET_MODE === "personal" ? {gmailHref:"/relationships/"+encodeURIComponent(person.id)+"/gmail"} : {})};
+  if (person && ((state?.offeredGmail && /^yes[.!]?$/i.test(line)) || /^(?:yes,? )?(?:use |check |import from |look in )?gmail[.!?]?$/i.test(line))) {
+    const available = canReviewGmail(person.id);
+    return {...localAnswer(available ?
+      "Review the person and search terms in the Gmail consent screen." : "Gmail enrichment is unavailable in this environment."),
+      ...(available ? {gmailHref:"/relationships/"+encodeURIComponent(person.id)+"/gmail"} : {})};
   }
+  if (person && /^(?:yes|no|okay|ok|sure)[.!]?$/i.test(line)) return localAnswer("Okay. You can ask about this person or add a memory.");
   if (person && /^I (?:just )?accepted a new role today[.!]?$/i.test(line)) {
     const sourceId = await saveRoleUpdate(person.id,person.personLabel,input.submissionId,today);
     return {state:"saved" as const,message:"Saved your role update.",destination:"/relationships/"+encodeURIComponent(person.id)+"?evidence="+encodeURIComponent(sourceId)+"#saved-evidence",
@@ -62,19 +69,20 @@ export async function handleDialogueTurn(input:Input, people:RelationshipRecord[
   }
   const add = addPattern.exec(line);
   if (!person && !input.moments && (add || state?.awaiting === "Add someone")) {
-    const name = add?.[1] ?? line;
+    const planned = /^I (?:plan to meet|have a meeting planned)/i.test(line);
+    const name = planned ? (add?.[1] ?? "").replace(/ (?:tomorrow|next week|on (?:Monday|Tuesday|Wednesday|Thursday|Friday|Saturday|Sunday))$/i,"") : add?.[1] ?? line;
     if (!isPersonName(name)) return continueWith("What full name should I use?",{awaiting:"Add someone"});
     const matches = people.filter(p=>p.personLabel.toLowerCase()===name.toLowerCase());
     if (matches.length > 1) return localAnswer("Several people have that name. Choose their record in People.");
     if (matches.length && matches[0].id !== input.submissionId) return {...localAnswer("There is already a record for "+name+"."),
       personHref:"/relationships/"+encodeURIComponent(matches[0].id),dialogue:{personId:matches[0].id,personLabel:matches[0].personLabel}};
     const id = await addNamedPerson(name,input.submissionId);
-    return {state:"saved" as const,destination:"/relationships/"+encodeURIComponent(id),dialogue:{personId:id,personLabel:name,introductionSource:"profile:"+id},message:"Created a record for "+name+". How did you meet?"};
+    return {state:"saved" as const,destination:"/relationships/"+encodeURIComponent(id),dialogue:{personId:id,personLabel:name,introductionSource:"profile:"+id},message:"Created a record for "+name+"."+(planned ? "" : " How did you meet?")};
   }
   const explicitMoment = /^my moment:\s*([\s\S]+)$/i.exec(line);
   if (!person && (input.moments || explicitMoment)) {
     const note = explicitMoment?.[1] ?? line;
-    if (looksLikePastedConversation(note) || /(?:^|\n)\s*(?:>|["“]|from:|speaker\b)|\b(?:she|he|they) wrote:/i.test(note) || scopedInputGuard(note) !== "none") {
+    if (looksLikePastedConversation(note) || /(?:^|\n)\s*(?:>|["“]|[\p{Lu}][\p{L} .-]{1,50}:)|\b(?:she|he|they) wrote:/iu.test(note) || scopedInputGuard(note) !== "none") {
       return {...localAnswer("Use your own words to save a private moment, or introduce a dated conversation with its speaker labels."),retainInput:true};
     }
     const saved = await savePersonalMoment({description:note,requestId:input.submissionId,url:input.momentUrl,

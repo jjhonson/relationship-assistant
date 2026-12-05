@@ -6,7 +6,7 @@ import { revalidatePath } from "next/cache";
 import { interpretConversationalCapture, introducedEmail, looksLikePastedConversation, type CaptureKind, type CaptureSource } from "@/lib/conversational-capture";
 import { suggestHomePerson, transcriptParticipantHint } from "@/lib/home-identity";
 import type { DialogueContext } from "@/lib/dialogue-intents";
-import { handleDialogueTurn } from "@/lib/dialogue-turn";
+import { canReviewGmail, handleDialogueTurn } from "@/lib/dialogue-turn";
 import { framedMeeting, hasMeetingIntroduction } from "@/lib/framed-meeting";
 import { priorPastedReceipt, pastedCaptureDestination } from "@/lib/pasted-submission";
 import { parseContactAssertions, priorContactAssertionReceipt, contactAssertionDestination, ContactAssertionEmailConflictError } from "@/lib/contact-assertions";
@@ -58,6 +58,7 @@ export type ReviewedHomeInput = {
   relationshipId: string;
   newPersonLabel?: string;
   submissionId?: string;
+  matchedFrameId?: string;
   fromRelationshipRecord?: boolean;
   ownerSpeaker?: string;
 };
@@ -121,6 +122,7 @@ export async function saveHomeInput(input: ReviewedHomeInput) {
     source: input.source,
     interactionDate: input.interactionDate,
     submissionId: input.submissionId,
+    ...(input.matchedFrameId ? {matchedFrameId:input.matchedFrameId} : {}),
     ...(input.ownerSpeaker ? {ownerSpeaker:input.ownerSpeaker} : {}),
     ...(input.fromRelationshipRecord === true ? { returnToRelationship: true } : {}),
   });
@@ -134,7 +136,7 @@ export async function saveHomePhotoInput(formData: FormData, contextRelationship
   if (contextRelationshipId && !(await getRelationship(contextRelationshipId))) {
     throw new Error("The selected relationship is no longer available.");
   }
-  if (contextRelationshipId && typeof formData.get("note") === "string" && scopedInputGuard(String(formData.get("note"))) !== "none") {
+  if (typeof formData.get("note") === "string" && scopedInputGuard(String(formData.get("note"))) !== "none") {
     throw new Error("Questions or corrections with photo attachments are not supported. Nothing was saved.");
   }
   const file = formData.get("photo");
@@ -146,7 +148,7 @@ export async function saveHomePhotoInput(formData: FormData, contextRelationship
     throw new Error(result.error ?? "Photo save could not be confirmed.");
   }
   revalidatePath("/");
-  return { destination: await savedCaptureDestination(result.captureId, contextRelationshipId, getCapture) };
+  return { destination: await savedCaptureDestination(result.captureId, contextRelationshipId, getCapture), ...(result.replayed ? {replayed:true} : {}) };
 }
 
 /**
@@ -175,6 +177,7 @@ export async function submitHomeText(input: {
   let stage: CaptureFailureStage = "read";
   try {
   const today = localToday();
+  if (/^\s*(?:>|["“])/.test(input.text)) return {state:"answer" as const,message:"Is this a conversation you want to save? Introduce the person and date in your own words.",offline:false,evidence:[],retainInput:true};
   const known = await listRelationships();
   if(input.contextRelationshipId && !known.some(person=>person.id===input.contextRelationshipId))
     throw new Error("The open relationship is no longer available.");
@@ -233,7 +236,8 @@ export async function submitHomeText(input: {
   stage="interpret";
   if (frame) {
     const exact = people.filter(person => person.label.toLowerCase() === frame.name.toLowerCase());
-    if ((pageContext && !exact.some(person => person.id === pageContext.id)) ||
+    if ((chosenId==="__new__" && input.choices?.newPersonLabel?.trim().toLowerCase() !== frame.name.toLowerCase()) ||
+        (pageContext && !exact.some(person => person.id === pageContext.id)) ||
         (pageContext && chosenId && chosenId !== pageContext.id) ||
         (chosenId && exact.length && !exact.some(person => person.id === chosenId))) {
       return {state:"answer" as const,message:"The named participant conflicts with the selected record. Check the introduction or open the correct person.",evidence:[],offline:false,retainInput:true};
@@ -336,6 +340,7 @@ export async function submitHomeText(input: {
     submissionId: input.submissionId,
     fromRelationshipRecord: !!pageContext,
     ownerSpeaker: plan.choices.ownerSpeaker,
+    matchedFrameId: frame && !pageContext && chosenPerson ? chosenPerson.id : undefined,
   });
   const destinationPerson = /^\/relationships\/([^/?#]+)/.exec(saved.destination)?.[1];
   const captureId = /^\/captures\/([^/?#]+)/.exec(saved.destination)?.[1];
@@ -344,11 +349,12 @@ export async function submitHomeText(input: {
     ? plan.relationshipId : null;
   const savedPerson = destinationPerson ? await getRelationship(decodeURIComponent(destinationPerson)) : linkedId ? await getRelationship(linkedId) : undefined;
   const source = savedPerson?.sources.find(s=>s.id==="pasted:"+input.submissionId);
-  const askOrigin = !!source && !savedPerson?.durableFacts.some(f=>/shared history|how we met/i.test(f.label));
+  const askOrigin = !!source && savedPerson?.sources.filter(s=>s.id.startsWith("pasted:")).length === 1 && !savedPerson.durableFacts.some(f=>/shared history|how we met/i.test(f.label));
+  const offerGmail = !!source && !!savedPerson && !askOrigin && canReviewGmail(savedPerson.id);
   const receiptText = frame && !options.apiKey ? "Recorded the meeting and recognized details using local phrase matching." : "Saved.";
   return { state: "saved" as const, destination: saved.destination,
-    ...(savedPerson ? {dialogue:{personId:savedPerson.id,personLabel:savedPerson.personLabel,...(askOrigin ? {introductionSource:source.id} : {})}} : {}),
-    message:receiptText+(askOrigin ? " How did you meet?" : "") };
+    ...(savedPerson ? {dialogue:{personId:savedPerson.id,personLabel:savedPerson.personLabel,...(askOrigin ? {introductionSource:source.id} : {}),...(offerGmail ? {offeredGmail:true} : {})}} : {}),
+    message:receiptText+(askOrigin ? " How did you meet?" : offerGmail ? " Would you like to review Gmail enrichment for this person?" : "") };
   }catch(cause){
     if(cause instanceof ContactAssertionEmailConflictError)
       return {state:"answer" as const,message:"That email address is already associated with another saved person. Nothing was changed; your input is still here.",evidence:[],offline:false,retainInput:true};

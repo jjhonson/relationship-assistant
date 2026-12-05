@@ -56,7 +56,7 @@ describe("fictional Next.js domain operations with remote storage selected", () 
     expect((await getRelationship(id))?.sources.find(s=>s.id===update)?.roleUpdateBasis).toBe(source.id);
     await correctOwnerObservation(id,source.id,plan,"I enjoy bookbinding.");
     await expect(correctOwnerObservation(id,source.id,plan,"")).rejects.toThrow("changed");
-    expect((await getRelationship(id))?.sources.find(s=>s.id===source.id)?.ownerObservations).toEqual([{kind:"Interest",value:"bookbinding"}]);
+    expect((await getRelationship(id))?.sources.find(s=>s.id===source.id)?.ownerObservations).toMatchObject([{kind:"Interest",value:"bookbinding",correctedAt:expect.any(String)}]);
     expect((await getRelationship(id))?.lastInteractionAt).toBe("2026-11-11");
   });
 

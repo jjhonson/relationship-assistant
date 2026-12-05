@@ -4,7 +4,7 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import { randomUUID } from "node:crypto";
 import { submitHomeText } from "../app/home/actions";
-import { correctOwnerObservation, getRelationship, listPersonalMoments, listRelationships, saveRelationship } from "./relationship-store";
+import { previousImageReceipt, saveNewImageCapture, saveNewCapture, correctOwnerObservation, getRelationship, listPersonalMoments, listRelationships, saveRelationship } from "./relationship-store";
 import { createManualRelationshipRecord } from "./relationship-record";
 import { framedDay, framedMeeting } from "./framed-meeting";
 import { selectHomeOpportunities } from "./home-view";
@@ -104,12 +104,59 @@ describe("deliberate dialogue through the capture and evidence store",()=>{
     expect(await listPersonalMoments()).toMatchObject([{consideration:"private",description:"I liked a radio documentary."}]);
     expect(fetch).not.toHaveBeenCalled();
   });
+  it("uses a single mocked extraction after reviewed alias attribution, with no classifier or raw retention",async()=>{
+    const person=createManualRelationshipRecord("Rowan Vale");
+    await saveRelationship(person);
+    vi.stubEnv("OPENAI_API_KEY","fictional-test-only");
+    const provider=vi.fn(async (url:string,init:RequestInit)=>{
+      expect(url).toBe("https://api.openai.com/v1/responses");
+      const request=JSON.parse(String(init.body));
+      expect(request.store).toBe(false);
+      expect(request.text.format.name).toBe("relationship_interaction_extraction");
+      expect(request.input).toContain("Me: I’ll let you know if I accept a new role.");
+      expect(request.input).toContain("Them: My spouse’s name is Ellis.");
+      return Response.json({output:[{content:[{type:"output_text",text:JSON.stringify({
+        summary:"Family detail recorded.",relationshipContexts:[],relationshipRoles:[],tags:[],durableFacts:[
+          {existingFactId:"",category:"Family",label:"Spouse",value:"Ellis"}],activeThreads:[],
+        openLoops:[{owner:"User",commitment:"Notify Rowan about the new role",status:"Open"}],stewardshipOpportunities:[],unknowns:[],
+      })}]}]});
+    });
+    vi.stubGlobal("fetch",provider);
+    const request={submissionId:randomUUID(),contextRelationshipId:person.id};
+    const question=await submit(frame,request);
+    expect(question).toMatchObject({state:"clarify",field:"speaker"});
+    expect(provider).not.toHaveBeenCalled();
+    if(question.state!=="clarify")throw Error("expected speaker choice");
+    const choices={...question.choices,ownerSpeaker:"Conference Room"};
+    await submit(frame,{...request,choices});
+    await submit(frame,{...request,choices});
+    expect(provider).toHaveBeenCalledTimes(1);
+    expect((await getRelationship(person.id))?.openLoops).toEqual([]);
+    expect(await readFile(".data/relationships.json","utf8")).not.toContain("Speaker 1:");
+  });
+
+  it("does not attach another person's saved image receipt or suggest a role update without an intention",async()=>{
+    const first=createManualRelationshipRecord("Kit Finch"),other=createManualRelationshipRecord("Lane Moss");
+    await saveRelationship(first); await saveRelationship(other);
+    const request=randomUUID(), observation={note:"",sourceText:"",visualDetails:"An invented card."};
+    const image=await saveNewImageCapture(observation,first.id,request);
+    expect(await previousImageReceipt(request,first.id)).toBe(image.id);
+    expect((await saveNewImageCapture(observation,first.id,request)).id).toBe(image.id);
+    await expect(previousImageReceipt(request,other.id)).rejects.toThrow();
+    await expect(saveNewCapture("",first.id,{requestId:request})).rejects.toThrow();
+    expect(await submit("I accepted a new role today.",{contextRelationshipId:other.id})).toMatchObject({state:"saved"});
+    expect(selectHomeOpportunities(await listRelationships(),"User")).toHaveLength(0);
+    expect(await submit("Who has acquisition integration experience?")).toMatchObject({state:"answer",evidence:[]});
+    expect((await listRelationships()).every(p=>p.lastInteractionAt===null)).toBe(true);
+  });
+
   it("holds quoted, multi-party, duplicate and conflicting identities and unexpected dates for review",async()=>{
     const people=["Rowan Vale","Rowan Vale","Lane Moss"].map(name=>createManualRelationshipRecord(name));
     for(const p of people)await saveRelationship(p);
     expect(await submit(frame)).toMatchObject({state:"clarify",field:"person"});
     expect(await submit(frame,{contextRelationshipId:people[2].id})).toMatchObject({state:"answer",retainInput:true});
     expect(await submit(frame.replace("with Rowan Vale","with Rowan Vale and Lane Moss"))).toMatchObject({state:"answer",retainInput:true});
+    expect(await submit("“"+frame+"”")).toMatchObject({state:"answer",retainInput:true});
     expect(await submit("What if I said: “"+frame+"”?")).toMatchObject({state:"answer"});
     expect(framedDay(framedMeeting(frame.replace("November 11","January 11"))!,"2026-12-04").automatic).toBe("");
     expect(framedDay(framedMeeting(frame.replace("November 11","December 25"))!,"2026-12-04").automatic).toBe("");

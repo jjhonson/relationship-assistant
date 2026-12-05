@@ -37,6 +37,7 @@ type ReviewedInput = {
   submissionId?: string;
   returnToRelationship?: boolean;
   ownerSpeaker?: string;
+  matchedFrameId?: string;
 };
 
 /** Explicit human approval picks a retention path. Pasted conversations are NEVER saved raw. */
@@ -60,6 +61,7 @@ export async function saveReviewedPersonCapture(relationshipId: string, input: R
     form.set("source", input.source);
     form.set("interactionDate", input.interactionDate);
     form.set("transcript", input.text);
+    if (input.matchedFrameId) form.set("matchedFrameId",input.matchedFrameId);
     if (input.ownerSpeaker) form.set("ownerSpeaker",input.ownerSpeaker);
     if (input.submissionId) form.set("submissionId", input.submissionId);
     // Existing safe inference path retains only structured memory and sourced metadata.

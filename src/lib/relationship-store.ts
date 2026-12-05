@@ -27,7 +27,7 @@ import { applyHomeOpportunityFeedback, applyHomeDismissalFollowup, homeDismissal
 import { looksLikePastedConversation } from "./conversational-capture";
 import { applyPersonImportMemory, assessPersonImportMemory, hasPersonImportAddressConflict, type PersonImportMemoryInput } from "./gmail/person-import-memory";
 import { planGmailMemoryRemoval } from "./gmail/person-import-removal";
-import { applyContactAssertion, hasContactAssertionRequest, priorContactAssertionReceipt, parseContactAssertions, ContactAssertionEmailConflictError } from "./contact-assertions";
+import { applyContactAssertion, priorContactAssertionReceipt, parseContactAssertions, ContactAssertionEmailConflictError } from "./contact-assertions";
 import {
   addConnectionEvent, makeConnectionJourney, type ConnectionJourney,
   type ConfirmedConnectionEvent,
@@ -132,6 +132,20 @@ function validateSubmissionId(id?: string) {
     throw new Error("Invalid private save request identifier.");
   }
 }
+type SubmissionKind = "pasted" | "contact-assertion" | "profile" | "role-update" | "introduction" | "capture" | "moment";
+
+/** One submission key identifies a single retention path and person. Runs
+ * inside the mutation so concurrent requests cannot reuse it across paths. */
+function checkSubmissionScope(store: StoreFile, id:string | undefined, kind:SubmissionKind, personId?:string | null) {
+  if (!id) return;
+  const prefixes = ["pasted", "contact-assertion", "profile", "role-update", "introduction"];
+  const collision = store.captures.some(c=>c.requestId===id && (kind!=="capture" || c.contextRelationshipId!==personId)) ||
+    store.moments.some(m=>m.requestId===id && kind!=="moment") ||
+    store.relationships.some(p=>p.sources.some(source=>prefixes.some(prefix=>source.id===prefix+":"+id &&
+      (prefix!==kind || p.id!==personId))));
+  if (collision) throw new Error("This save request belongs to different material.");
+}
+
 function validDay(value: string) {
   if (!/^\d{4}-\d{2}-\d{2}$/.test(value)) return false;
   const d = new Date(value + "T00:00:00.000Z");
@@ -188,22 +202,18 @@ export async function saveNewCapture(
   const event = newCaptureEvent(note, contextRelationshipId, new Date(), options);
   return mutateStore((store) => {
     const id = options.requestId;
+    checkSubmissionScope(store,id,"capture",contextRelationshipId);
     if (id) {
       const existing = store.captures.find((capture) => capture.requestId === id);
       if (existing) {
-        if (existing.note !== event.note ||
+        if (existing.source === "user-image" || existing.note !== event.note ||
             existing.contextRelationshipId !== contextRelationshipId ||
             (existing.reportedInteractionAt ?? "") !== (options.reportedInteractionAt ?? "")) {
           throw new Error("This save request was already used for different text.");
         }
         return existing;
       }
-      if (store.moments.some((item) => item.requestId === id) ||
-          store.relationships.some((person) =>
-            person.sources.some((source) => source.id === "pasted:" + id)) ||
-          hasContactAssertionRequest(store.relationships,id)) {
-        throw new Error("This save request was already used for different material.");
-      }
+
     }
     const index = contextRelationshipId
       ? store.relationships.findIndex((record) => record.id === contextRelationshipId) : -1;
@@ -231,12 +241,27 @@ export async function saveNewCapture(
   });
 }
 
+function previousImage(store:StoreFile, requestId:string, personId:string | null) {
+  checkSubmissionScope(store,requestId,"capture",personId);
+  const prior=store.captures.find(c=>c.requestId===requestId);
+  if(prior && prior.source!=="user-image") throw new Error("This save request belongs to different material.");
+  return prior;
+}
+export async function previousImageReceipt(requestId:string, personId:string | null) {
+  validateSubmissionId(requestId);
+  return previousImage(await readStore(),requestId,personId)?.id;
+}
+
 export async function saveNewImageCapture(
   input: { note: string; sourceText: string; visualDetails: string },
-  contextRelationshipId: string | null = null,
+  contextRelationshipId: string | null = null, requestId?:string,
 ) {
+  validateSubmissionId(requestId);
   const event = newImageCaptureEvent(input, contextRelationshipId);
+  if (requestId) event.requestId=requestId;
   return mutateStore((store) => {
+    const prior=requestId && previousImage(store,requestId,contextRelationshipId);
+    if(prior) return prior;
     if (contextRelationshipId && !store.relationships.some((record) => record.id === contextRelationshipId)) {
       throw new Error("The selected relationship was not found.");
     }
@@ -339,6 +364,7 @@ export async function savePersonalMoment(input: PersonalMomentInput) {
   validateSubmissionId(input.requestId);
   const moment = createPersonalMoment(input);
   return mutateStore((store) => {
+    checkSubmissionScope(store,input.requestId,"moment");
     if (input.requestId) {
       const existing = store.moments.find((item) => item.requestId === input.requestId);
       if (existing) {
@@ -349,12 +375,7 @@ export async function savePersonalMoment(input: PersonalMomentInput) {
         }
         return existing;
       }
-      if (store.captures.some((capture) => capture.requestId === input.requestId) ||
-          store.relationships.some((person) =>
-            person.sources.some((source) => source.id === "pasted:" + input.requestId)) ||
-          hasContactAssertionRequest(store.relationships,input.requestId)) {
-        throw new Error("This save request was already used for different material.");
-      }
+
     }
     store.moments.push(moment);
     return moment;
@@ -522,16 +543,7 @@ export async function saveInferredConversation(
       relationshipId !== initialRecord.id || source.id !== "pasted:" + requestId ||
       !source.submissionDigest)) throw new Error("Invalid new-person save request.");
   return mutateStore((store) => {
-    if (requestId &&
-        (store.captures.some((capture) => capture.requestId === requestId) ||
-         store.moments.some((moment) => moment.requestId === requestId) ||
-         hasContactAssertionRequest(store.relationships,requestId))) {
-      throw new Error("This save request was already used for different material.");
-    }
-    if (requestId && store.relationships.some((person) =>
-      person.id !== relationshipId && person.sources.some((item) => item.id === source.id))) {
-      throw new Error("This save request belongs to another relationship.");
-    }
+    checkSubmissionScope(store,requestId,"pasted",relationshipId);
     const index = store.relationships.findIndex((item) => item.id === relationshipId);
     if (index < 0) {
       if (!initialRecord) throw new Error("Relationship not found.");
@@ -724,12 +736,9 @@ export async function followUpSavedHomeDismissal(relationshipId:string,receipt:H
 export async function saveContactAssertion(relationshipId:string,text:string,requestId:string,expectedPersonLabel:string) {
   validateSubmissionId(requestId);
   return mutateStore(store=>{
+    checkSubmissionScope(store,requestId,"contact-assertion",relationshipId);
     const index=store.relationships.findIndex(person=>person.id===relationshipId);
     if(index<0||store.relationships[index].personLabel!==expectedPersonLabel)throw new Error("Relationship changed.");
-    if(store.captures.some(capture=>capture.requestId===requestId)||
-       store.moments.some(moment=>moment.requestId===requestId)||
-       store.relationships.some(person=>person.sources.some(source=>source.id==="pasted:"+requestId)))
-      throw new Error("This save request belongs to different material.");
     const prior=priorContactAssertionReceipt(store.relationships,{text,submissionId:requestId,contextRelationshipId:relationshipId});
     if(prior.kind==="conflict")throw new Error("This save request belongs to different material.");
     if(prior.kind==="none"){
@@ -752,6 +761,7 @@ export async function saveContactAssertion(relationshipId:string,text:string,req
 export async function addNamedPerson(label: string, requestId: string) {
   validateSubmissionId(requestId);
   return mutateStore(store => {
+    checkSubmissionScope(store,requestId,"profile",requestId);
     const prior = store.relationships.find(person => person.id === requestId);
     if (prior) {
       if (prior.personLabel === label && prior.sources.some(source => source.id === "profile:"+requestId)) return prior.id;
@@ -761,7 +771,7 @@ export async function addNamedPerson(label: string, requestId: string) {
     const person = createManualRelationshipRecord(label);
     person.id = requestId;
     person.personLabelAuthority = "user-confirmed";
-    person.sources.push({id:"profile:"+requestId,source:"manual",observedAt:captureLocalDay(person.createdAt),label:"Name supplied by you"});
+    person.sources = [{id:"profile:"+requestId,source:"manual",observedAt:captureLocalDay(person.createdAt),label:"Name supplied by you"}];
     store.relationships.push(person);
     return person.id;
   });
@@ -772,6 +782,7 @@ export async function addNamedPerson(label: string, requestId: string) {
 export async function saveRoleUpdate(id:string, expectedLabel:string, requestId:string, today:string) {
   validateSubmissionId(requestId);
   return mutateStore(store => {
+    checkSubmissionScope(store,requestId,"role-update",id);
     const person = store.relationships.find(p=>p.id===id && p.personLabel===expectedLabel);
     if (!person) throw new Error("The selected person changed.");
     const sourceId = "role-update:"+requestId;
@@ -796,11 +807,11 @@ export async function correctOwnerObservation(personId:string, sourceId:string, 
     const person = store.relationships.find(p=>p.id===personId);
     const source = person?.sources.find(s=>s.id===sourceId);
     const items = source?.ownerObservations;
-    const index = items?.findIndex(item=>item.kind===original.kind && item.value===original.value) ?? -1;
+    const index = items?.findIndex(item=>item.kind===original.kind && item.value===original.value && item.correctedAt===original.correctedAt) ?? -1;
     if (!person || !source || !items || index<0) throw new Error("That observation changed. Refresh Moments.");
     source.ownerObservations = items.filter((_,i)=>i!==index);
     if (replacement && !source.ownerObservations.some(item=>item.kind===replacement.kind && item.value===replacement.value))
-      source.ownerObservations.push(replacement);
+      source.ownerObservations.push({...replacement,correctedAt:new Date().toISOString()});
     delete source.roleUpdateBasis;
     person.updatedAt = new Date().toISOString();
   });
@@ -809,6 +820,7 @@ export async function correctOwnerObservation(personId:string, sourceId:string, 
 export async function saveHowWeMet(id:string, label:string, requestId:string, place:string) {
   validateSubmissionId(requestId);
   return mutateStore(store => {
+    checkSubmissionScope(store,requestId,"introduction",id);
     const person = store.relationships.find(p=>p.id===id && p.personLabel===label);
     if (!person) throw new Error("The person changed.");
     const sourceId = "introduction:"+requestId;

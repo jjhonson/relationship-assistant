@@ -47,6 +47,6 @@ export function integrationMatches(people: RelationshipRecord[], today: string, 
     const example = examples.sort((a,b)=>Number(b.led)-Number(a.led)||b.row.observedAt.localeCompare(a.row.observedAt))[0];
     if (example) rows.push(example.row);
   }
-  return localAnswer(rows.length ? "Saved acquisition-integration experience. Availability and interest in an introduction are unknown." :
+  return localAnswer(rows.length ? "I checked recorded acquisition-integration experience. Availability and interest in an introduction are unknown." :
     "I found no dated work evidence for that experience.",rows.slice(0,5));
 }

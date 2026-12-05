@@ -38,7 +38,7 @@ export default async function MomentsPage({
             <summary>{value}</summary>
             {bases.map(({person,source,item})=><div key={person.id+source.id} className="mt-2 text-sm">
               <Link className="ra-inline-link underline" href={"/relationships/"+encodeURIComponent(person.id)+"?evidence="+encodeURIComponent(source.id)+"#saved-evidence"}>
-                {person.personLabel} · {source.observedAt}</Link>
+                {person.personLabel} · {source.observedAt}</Link> {item.correctedAt && <span>Corrected {item.correctedAt.slice(0,10)}</span>}
               <form action={reviseOwnerContext.bind(null,person.id,source.id,item)} className="mt-2 flex flex-wrap gap-2">
                 <label>Corrected statement <input className="border rounded p-1" maxLength={140} name="statement" placeholder="I enjoy…" /></label>
                 <button className="underline" name="decision" value="correct">Correct</button>

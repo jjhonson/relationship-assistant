@@ -24,7 +24,7 @@ export function framedDay(frame: NonNullable<ReturnType<typeof framedMeeting>>, 
   const date = meetingExportDay(frame.date || frame.headerDate, today);
   const header = meetingExportDay(frame.headerDate, today);
   const conflict = frame.headerDate && frame.date && (!header || header.day !== date?.day);
-  return { suggested: date?.day ?? "", automatic: date && !conflict &&
+  return { conflict: Boolean(conflict), suggested: date?.day ?? "", automatic: date && !conflict &&
     (!date.assumedYear || recentAssumedMeetingDay(date.day, today)) ? date.day : "" };
 }
 

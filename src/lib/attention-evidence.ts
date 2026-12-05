@@ -29,7 +29,7 @@ export function inspectSavedEvidence(record: RelationshipRecord, id: string) {
   const source = record.sources.find(item => item.id === id);
   if (!source) return null;
   const details = [
-    ...(source.ownerObservations ?? []).map(item=>({label:"Your "+item.kind.toLowerCase(),value:item.value})),
+    ...(source.ownerObservations ?? []).map(item=>({label:"Your "+item.kind.toLowerCase()+(item.correctedAt ? " · Corrected "+item.correctedAt.slice(0,10) : ""),value:item.value})),
     ...record.openLoops.filter(loop => loop.sourceIds.includes(id)).map(loop => ({
       label: "Current recorded commitment · " + loop.owner + " · " + loop.status, value: loop.commitment,
     })),
