@@ -157,6 +157,8 @@ describe("deliberate dialogue through the capture and evidence store",()=>{
     expect(await submit(frame)).toMatchObject({state:"clarify",field:"person"});
     expect(await submit(frame,{contextRelationshipId:people[2].id})).toMatchObject({state:"answer",retainInput:true});
     expect(await submit(frame.replace("with Rowan Vale","with Rowan Vale and Lane Moss"))).toMatchObject({state:"answer",retainInput:true});
+    const anonymous="Meeting Title: Catch up\nDate: November 11, 2026\nTranscript:\nSpeaker 1: My spouse’s name is Ellis.\nSpeaker 2: Interesting.";
+    expect(await submit(anonymous,{contextRelationshipId:people[0].id})).toMatchObject({state:"answer",retainInput:true});
     expect(await submit(frame+"\nAn unattributed continuation")).toMatchObject({state:"answer",retainInput:true});
     expect(await submit("“"+frame+"”")).toMatchObject({state:"answer",retainInput:true});
     expect(await submit("What if I said: “"+frame+"”?")).toMatchObject({state:"answer"});

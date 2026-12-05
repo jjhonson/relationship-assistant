@@ -46,3 +46,30 @@ export function attributedMeeting(frame: NonNullable<ReturnType<typeof framedMee
   });
   return rows.every(row => row !== null) ? rows.join("\n") : null;
 }
+
+/** Legacy exports can arrive without an owner introduction. Keep their
+ * existing extraction path for attributable material, but never let an
+ * anonymous first-person claim become a personal fact based on page scope. */
+export function needsSpeakerLabels(text:string, personLabel?:string) {
+  if (framedMeeting(text)) return false;
+  const meeting = parseMeetingExport(text);
+  const body = meeting?.body ?? text;
+  const labels = speakerLabels(body);
+  if (!labels.length) return !!meeting && /(?:^|[.!?]\s+|\n)\s*(?:I(?:\s|['’])|My\s)/im.test(body);
+  if (!meeting && labels.length < 2) return false;
+  const owns = labels.find(label=>/^(?:Me|I)$/i.test(label));
+  const contact = personLabel?.toLowerCase();
+  for (const line of body.split(/\r?\n/)) {
+    const turn = /^\s*([^:]+):\s*(?:I(?:\s|['’])|My\s)/i.exec(line);
+    if (!turn) continue;
+    const label = turn[1].trim();
+    if (label === owns || !labels.includes(label)) continue;
+    if (labels.length===2 && owns && (/^(?:Them|Other person|Other speaker)$/i.test(label) ||
+        contact === label.toLowerCase())) continue;
+    // A named two-party participant can still be resolved by the normal
+    // identity planner on Home. Generic numbers and rooms cannot.
+    if (!contact && owns && isPersonName(label) && !/\b(?:room|studio|conference|zoom)\b/i.test(label)) continue;
+    return true;
+  }
+  return false;
+}

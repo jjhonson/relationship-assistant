@@ -7,7 +7,7 @@ import { interpretConversationalCapture, introducedEmail, looksLikePastedConvers
 import { suggestHomePerson, transcriptParticipantHint } from "@/lib/home-identity";
 import type { DialogueContext } from "@/lib/dialogue-intents";
 import { canReviewGmail, handleDialogueTurn } from "@/lib/dialogue-turn";
-import { attributedMeeting, framedMeeting, hasMeetingIntroduction } from "@/lib/framed-meeting";
+import { attributedMeeting, framedMeeting, hasMeetingIntroduction, needsSpeakerLabels } from "@/lib/framed-meeting";
 import { priorPastedReceipt, pastedCaptureDestination } from "@/lib/pasted-submission";
 import { parseContactAssertions, priorContactAssertionReceipt, contactAssertionDestination, ContactAssertionEmailConflictError } from "@/lib/contact-assertions";
 import { mayProposeContactEdit } from "@/lib/contact-edit-review";
@@ -226,6 +226,11 @@ export async function submitHomeText(input: {
   if (input.contextRelationshipId && !pageContext) {
     throw new Error("The open relationship is no longer available.");
   }
+  if (!introducedEmail(input.text) && looksLikePastedConversation(input.text) &&
+      needsSpeakerLabels(input.text,pageContext?.personLabel)) return {
+    state:"answer" as const,message:"Whose statements are these? Label your turns Me and the other person’s turns with their name. The date and the rest of your input can stay.",
+    evidence:[],offline:false,retainInput:true,
+  };
   const chosenId = input.choices?.relationshipId;
   const chosenPerson = chosenId && chosenId !== "__new__"
     ? known.find((person) => person.id === chosenId) : undefined;
