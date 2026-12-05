@@ -56,7 +56,7 @@ export function extractAttributedTurns(turns: string) {
       [/^I enjoy (.+)$/i, "Interest", "Interest"],
       [/^I live in (.+)$/i, "Home city", "Location"],
       [/^I work at (.+)$/i, "Company", "Work"],
-      [/^I (led .+)$/i, "Project experience", "Work"],
+      [/^I ((?:led|supported|managed) .+)$/i, "Project experience", "Work"],
     ];
     for (const [pattern, label, category] of facts) {
       const value = pattern.exec(text)?.[1];

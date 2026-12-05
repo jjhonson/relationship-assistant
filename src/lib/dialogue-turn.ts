@@ -19,7 +19,7 @@ export async function handleDialogueTurn(input:Input, people:RelationshipRecord[
   }
   if (looksLikePastedConversation(line) || input.importedTextFile) return null;
   const starter = starterFor(line);
-  if (starter) return continueWith(starterQuestions[starter],{awaiting:starter});
+  if (starter && (!input.moments || starter==="Remember something")) return continueWith(starterQuestions[starter],{awaiting:starter});
   if (/^(?:stop|skip|never mind|no thanks)[.!]?$/i.test(line)) return continueWith("Okay.",{});
   if (person && /^(?:yes,? )?(?:use |check |import from |look in )?gmail[.!?]?$/i.test(line)) {
     return {...localAnswer(process.env.RA_DATASET_MODE === "personal" ?

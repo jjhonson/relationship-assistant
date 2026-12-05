@@ -7,7 +7,7 @@ import { interpretConversationalCapture, introducedEmail, looksLikePastedConvers
 import { suggestHomePerson, transcriptParticipantHint } from "@/lib/home-identity";
 import type { DialogueContext } from "@/lib/dialogue-intents";
 import { handleDialogueTurn } from "@/lib/dialogue-turn";
-import { framedMeeting } from "@/lib/framed-meeting";
+import { framedMeeting, hasMeetingIntroduction } from "@/lib/framed-meeting";
 import { priorPastedReceipt, pastedCaptureDestination } from "@/lib/pasted-submission";
 import { parseContactAssertions, priorContactAssertionReceipt, contactAssertionDestination, ContactAssertionEmailConflictError } from "@/lib/contact-assertions";
 import { mayProposeContactEdit } from "@/lib/contact-edit-review";
@@ -183,6 +183,7 @@ export async function submitHomeText(input: {
     if (turn.state === "saved") { revalidatePath("/","layout"); }
     return turn;
   }
+  if (input.moments && !framedMeeting(input.text)) return {state:"answer" as const, message:"For copied material, introduce a dated conversation and identify the speakers. To save a private moment, enter your own account.",offline:false,evidence:[],retainInput:true};
   const corrected=priorContactAssertionReceipt(known,input);
   if(corrected.kind==="saved")return {state:"saved" as const,destination:contactAssertionDestination(corrected.relationshipId,input.submissionId)};
   if(corrected.kind==="conflict")return {state:"failed" as const,stage:"validate" as const,message:"This save attempt belongs to different saved material."};
@@ -198,6 +199,9 @@ export async function submitHomeText(input: {
       scopedInputGuard(input.text) !== "none") return {state:"answer" as const,message:"Use a person’s record for a question, or ask me to prepare for a conversation with their full name.",offline:false,evidence:[],retainInput:true};
   stage="validate";
   const frame = framedMeeting(input.text);
+  if (!frame && hasMeetingIntroduction(input.text) && input.text.includes("\n")) return {
+    state:"answer" as const,message:"Please name one focal person in the introduction and identify the two speakers.",evidence:[],offline:false,retainInput:true,
+  };
   if (frame && (frame.labels.length !== 2 || frame.participants.length > 2)) return {
     state:"answer" as const, message:"Please separate the two-person conversation and identify both speaker labels.", evidence:[], offline:false, retainInput:true,
   };
@@ -334,7 +338,11 @@ export async function submitHomeText(input: {
     ownerSpeaker: plan.choices.ownerSpeaker,
   });
   const destinationPerson = /^\/relationships\/([^/?#]+)/.exec(saved.destination)?.[1];
-  const savedPerson = destinationPerson ? await getRelationship(decodeURIComponent(destinationPerson)) : undefined;
+  const captureId = /^\/captures\/([^/?#]+)/.exec(saved.destination)?.[1];
+  const capture = captureId && plan.relationshipId ? await getCapture(decodeURIComponent(captureId)) : null;
+  const linkedId = capture?.contextRelationshipId === plan.relationshipId && capture?.people.some(p=>p.resolution==="linked" && p.relationshipId===plan.relationshipId)
+    ? plan.relationshipId : null;
+  const savedPerson = destinationPerson ? await getRelationship(decodeURIComponent(destinationPerson)) : linkedId ? await getRelationship(linkedId) : undefined;
   const source = savedPerson?.sources.find(s=>s.id==="pasted:"+input.submissionId);
   const askOrigin = !!source && !savedPerson?.durableFacts.some(f=>/shared history|how we met/i.test(f.label));
   const receiptText = frame && !options.apiKey ? "Recorded the meeting and recognized details using local phrase matching." : "Saved.";

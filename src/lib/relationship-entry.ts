@@ -26,6 +26,8 @@ function answer(message:string,evidence:AnswerEvidence[]=[],offline=false,retain
 /** Extra local guard against misclassified requests; semantics still matter. */
 export function scopedInputGuard(text:string):"question"|"change"|"uncertain"|"none" {
   const normalized=text.trim().replace(/[’‘]/g,"'");
+  if (/^(?:what if|what would|can you|would you|how would|could you)\b/i.test(normalized)) return "question";
+  if (/^(?:for example|example|hypothetically|suppose|imagine|quoted example)\b/i.test(normalized)) return "uncertain";
   const speaker=looksLikePastedConversation(normalized)?normalized.search(/^\s*[A-Za-z][\w .'-]{0,34}:\s*\S/m):-1;
   // Questions inside speaker turns are not the user's intent.
   const head=speaker>=0?normalized.slice(0,speaker).trim():normalized;
@@ -42,7 +44,7 @@ function words(text:string):Set<string>{
     hobbies:"interest",hobby:"interest",interests:"interest",activities:"interest",work:"company",employer:"company",job:"title",role:"title",
     lives:"location",live:"location",city:"location",residence:"location",emails:"email",mobile:"phone",telephone:"phone",born:"birthday",fishing:"fish",fishes:"fish",fished:"fish"};
   const stop=new Set("a an the i me my we our you your he his him she her hers they their them it its is are was were be been being do did does have has had what who when where why how which name names named called still anymore of to in at on for from about and or with can could would please tell remind know remember saved recorded currently current".split(" "));
-  return new Set((text.toLowerCase().match(/[a-z0-9]+/g)??[]).map(w=>aliases[w]??w).filter(w=>w.length>1&&!stop.has(w)));
+  return new Set((text.toLowerCase().replace(/[’']s\b/g,"").match(/[a-z0-9]+/g)??[]).map(w=>aliases[w]??w).filter(w=>w.length>1&&!stop.has(w)));
 }
 
 /** A bounded projection of this person only. No raw conversations, opaque

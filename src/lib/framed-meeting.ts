@@ -6,6 +6,9 @@ export function isPersonName(value: string) {
 }
 
 /** Only an unquoted, leading owner introduction supplies the focal person. */
+export function hasMeetingIntroduction(text: string) {
+  return /^(?:here['’]s|here is|this is) my [^\n]{0,75}(?:conversation|meeting|call)(?: transcript)? with /i.test(text.trim());
+}
 export function framedMeeting(text: string) {
   const [header, ...lines] = text.trim().split(/\r?\n/);
   const match = /^(?:here['’]s|here is|this is) my (?:([a-z]+\.? \d{1,2}(?:st|nd|rd|th)?(?:,? \d{4})?|\d{4}-\d{2}-\d{2}) )?(?:conversation|meeting|call)(?: transcript)? with (.+?)[.:]?$/i.exec(header);

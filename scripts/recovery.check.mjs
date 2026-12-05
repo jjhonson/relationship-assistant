@@ -22,7 +22,7 @@ const fixture = {
     id: personId,
     personLabel: "Fictional Judy",
     lastInteractionAt: "2026-11-23",
-    sources: [{ id: "capture:" + captureId, label: "Fictional running conversation", observedAt: "2026-11-22" }],
+    sources: [{ id: "capture:" + captureId, label: "Fictional running conversation", observedAt: "2026-11-22", ownerObservations: [{kind:"Interest",value:"oral history"}] }],
     durableFacts: [{ id: "fact:running", category: "Interest", value: "Considering a December 5K",
       sourceIds: ["capture:" + captureId] }],
     actionableMemoryFeedback: [{ id: "decision:fictional", disposition: "Edit",

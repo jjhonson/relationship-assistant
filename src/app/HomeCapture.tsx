@@ -80,7 +80,7 @@ export default function HomeCapture({
   // Reuse this key after network uncertainty; never create another record on retry.
   const submissionRef = useRef<string | null>(null);
   const attachmentRef = useRef<HTMLInputElement>(null);
-  const localTurn = networkQuestionAvailable && !photo && !importedTextFile && (moments || !!dialogue.awaiting || !!dialogue.network ||
+  const localTurn = networkQuestionAvailable && !photo && (!importedTextFile || !!framedMeeting(text)) && (moments || !!dialogue.awaiting || !!dialogue.network ||
     !!starterFor(text) || addPattern.test(text) || prepPattern.test(text) || integrationTerm.test(text) || !!framedMeeting(text) || /^my moment:/i.test(text));
   const canSubmit = localTurn || composerSubmissionAvailable({text,captureAvailable,questionAvailable,networkQuestionAvailable,
     hasContext:!!contextRelationshipId,hasPhoto:!!photo,importedTextFile});
@@ -327,64 +327,16 @@ export default function HomeCapture({
       {history.length > 0 && <ol className="ra-turns" aria-label="Session replies">
         {history.map((item,index)=><li key={index}>{item.message} {item.href && <Link href={item.href} className="ra-inline-link underline">View record</Link>}</li>)}
       </ol>}
+      {!originPersonId && contextRelationshipId && <button className="float-right text-xs underline" disabled={saving || importing || !!text || !!photo} onClick={()=>{setDialogue({});setReply(null);}}>Leave person context</button>}
       {contextPersonLabel && (
         <p className="px-3 pt-1 text-xs font-medium text-stone-500">About {currentPersonLabel}</p>
       )}
       <form onSubmit={submit}>
-        <label className="sr-only" htmlFor={inputId}>Ask or remember something</label>
-        <textarea
-          id={inputId} ref={inputRef} value={text}
-          onChange={(event) => changeText(event.target.value)}
-          onPaste={pasteAttachment}
-          onKeyDown={(event) => {
-            // Do not implicitly approve AI-proposed changes by typing Enter.
-            if(contactReview)return;
-            if (!shouldSubmitComposerKey({key:event.key,shiftKey:event.shiftKey,isComposing:event.nativeEvent.isComposing,keyCode:event.nativeEvent.keyCode})) return;
-            event.preventDefault();
-            if (!saving && !importing && canSubmit && (text.trim() || photo)) event.currentTarget.form?.requestSubmit();
-          }}
-          rows={compact ? 2 : 5} disabled={saving || importing}
-          placeholder={contextPersonLabel ? "Ask or add something about " + contextPersonLabel + "…" :
-            moments ? "What would you like to remember about your world?" : "Ask a question or add a memory…"}
-          className={(compact ? "min-h-16 " : "min-h-28 sm:min-h-32 ") + "ra-composer-input w-full resize-y px-3 py-3 text-base leading-relaxed outline-none disabled:opacity-70 sm:px-4"}
-        />
-
-        {!photo && text.length > 80_000 && (
-          <p role="status" className="mx-3 mb-3 text-xs text-stone-600">
-            {text.length.toLocaleString()} characters; the current limit is 80,000. Your text has not been shortened.
-          </p>
-        )}
-
-        {photo && (
-          <div className="mx-2 mb-3 flex flex-wrap items-center gap-3 rounded-xl border border-stone-200 bg-stone-50 px-3 py-2 text-xs sm:mx-3">
-            <AttachmentThumbnail file={photo} />
-            <span className="min-w-0 break-all font-medium text-stone-700">Image: {photo.name || "Clipboard image"}</span>
-            <button type="button" disabled={saving || importing} onClick={() => { setPhoto(null); setError(null); onDraftChange?.(text.length > 0); }}
-              className="font-medium text-stone-500 underline-offset-4 hover:underline">Remove</button>
-          </div>
-        )}
-        {importNotice && <p className="mx-3 mb-3 text-xs text-stone-500" role="status">{importNotice}</p>}
-
-        {showDate&&proposedDay&&<div className="flex flex-wrap items-center justify-between gap-2 px-3 py-1 text-xs text-stone-500">
-          <span>Meeting date{proposedDay.assumedYear&&!choices.interactionDate?" (assumed year)":""}</span>
-          <input aria-label="Meeting date" type="date" className="rounded border border-stone-200 bg-transparent px-2 py-1 text-stone-700"
-            value={choices.interactionDate||proposedDay.day} max={localDay} disabled={saving||importing}
-            onChange={event=>setChoices(current=>({...current,interactionDate:event.target.value}))} />
-        </div>}
-        {contactReview&&!photo&&<div className="mx-2 mb-3 space-y-2 rounded-xl border border-stone-200 bg-stone-50 p-4 sm:mx-3" aria-live="polite">
-          <p className="text-sm font-medium text-stone-900">Update {contactReview.personLabel}&apos;s contact details?</p>
-          <dl className="space-y-1 text-sm text-stone-700">{contactReview.updates.map(update=><div key={update.field} className="flex flex-wrap items-baseline gap-2">
-            <dt className="font-medium">{update.field==="Location"?"Home location":update.field}</dt>
-            <dd className="break-all">{update.value}</dd>
-          </div>)}</dl>
-          <p className="text-xs text-stone-500">Earlier observations will be retained. Nothing has changed yet.</p>
-          <button type="button" disabled={saving||importing} className="text-xs font-medium text-stone-600 underline underline-offset-4"
-            onClick={()=>{setContactReview(null);setError(null);submissionRef.current=null;}}>Cancel review</button>
-        </div>}
         {clarification && !photo && (
           <div className="mx-2 mb-3 space-y-3 rounded-xl border border-stone-200 bg-stone-50 p-4 sm:mx-3"
             aria-live="polite">
-            <p className="text-sm font-medium text-stone-900">{clarification.question}</p>
+            <div className="flex items-start justify-between gap-2"><p className="text-sm font-medium text-stone-900">{clarification.question}</p>
+              <button type="button" disabled={saving} className="text-xs underline" onClick={()=>{changeText("");setDialogue({});}}>Discard draft</button></div>
             {clarification.field === "speaker" && <label className="block text-sm">Your speaker label
               <select value={choices.ownerSpeaker ?? ""} className="block mt-1 p-2 border rounded" onChange={e=>setChoices({...choices,ownerSpeaker:e.target.value})}>
                 <option value="">Choose your label</option>
@@ -451,6 +403,57 @@ export default function HomeCapture({
           </div>
         )}
 
+
+        <label className="sr-only" htmlFor={inputId}>Ask or remember something</label>
+        <textarea
+          id={inputId} ref={inputRef} value={text}
+          onChange={(event) => changeText(event.target.value)}
+          onPaste={pasteAttachment}
+          onKeyDown={(event) => {
+            // Do not implicitly approve AI-proposed changes by typing Enter.
+            if(contactReview)return;
+            if (!shouldSubmitComposerKey({key:event.key,shiftKey:event.shiftKey,isComposing:event.nativeEvent.isComposing,keyCode:event.nativeEvent.keyCode})) return;
+            event.preventDefault();
+            if (!saving && !importing && canSubmit && (text.trim() || photo)) event.currentTarget.form?.requestSubmit();
+          }}
+          rows={compact ? 2 : 5} disabled={saving || importing}
+          placeholder={contextPersonLabel ? "Ask or add something about " + contextPersonLabel + "…" :
+            moments ? "What would you like to remember about your world?" : "Ask a question or add a memory…"}
+          className={(compact ? "min-h-16 " : "min-h-28 sm:min-h-32 ") + "ra-composer-input w-full resize-y px-3 py-3 text-base leading-relaxed outline-none disabled:opacity-70 sm:px-4"}
+        />
+
+        {!photo && text.length > 80_000 && (
+          <p role="status" className="mx-3 mb-3 text-xs text-stone-600">
+            {text.length.toLocaleString()} characters; the current limit is 80,000. Your text has not been shortened.
+          </p>
+        )}
+
+        {photo && (
+          <div className="mx-2 mb-3 flex flex-wrap items-center gap-3 rounded-xl border border-stone-200 bg-stone-50 px-3 py-2 text-xs sm:mx-3">
+            <AttachmentThumbnail file={photo} />
+            <span className="min-w-0 break-all font-medium text-stone-700">Image: {photo.name || "Clipboard image"}</span>
+            <button type="button" disabled={saving || importing} onClick={() => { setPhoto(null); setError(null); onDraftChange?.(text.length > 0); }}
+              className="font-medium text-stone-500 underline-offset-4 hover:underline">Remove</button>
+          </div>
+        )}
+        {importNotice && <p className="mx-3 mb-3 text-xs text-stone-500" role="status">{importNotice}</p>}
+
+        {showDate&&proposedDay&&<div className="flex flex-wrap items-center justify-between gap-2 px-3 py-1 text-xs text-stone-500">
+          <span>Meeting date{proposedDay.assumedYear&&!choices.interactionDate?" (assumed year)":""}</span>
+          <input aria-label="Meeting date" type="date" className="rounded border border-stone-200 bg-transparent px-2 py-1 text-stone-700"
+            value={choices.interactionDate||proposedDay.day} max={localDay} disabled={saving||importing}
+            onChange={event=>setChoices(current=>({...current,interactionDate:event.target.value}))} />
+        </div>}
+        {contactReview&&!photo&&<div className="mx-2 mb-3 space-y-2 rounded-xl border border-stone-200 bg-stone-50 p-4 sm:mx-3" aria-live="polite">
+          <p className="text-sm font-medium text-stone-900">Update {contactReview.personLabel}&apos;s contact details?</p>
+          <dl className="space-y-1 text-sm text-stone-700">{contactReview.updates.map(update=><div key={update.field} className="flex flex-wrap items-baseline gap-2">
+            <dt className="font-medium">{update.field==="Location"?"Home location":update.field}</dt>
+            <dd className="break-all">{update.value}</dd>
+          </div>)}</dl>
+          <p className="text-xs text-stone-500">Earlier observations will be retained. Nothing has changed yet.</p>
+          <button type="button" disabled={saving||importing} className="text-xs font-medium text-stone-600 underline underline-offset-4"
+            onClick={()=>{setContactReview(null);setError(null);submissionRef.current=null;}}>Cancel review</button>
+        </div>}
         {moments && <details className="text-sm p-2">
           <summary>Moment options</summary>
           <label className="block mt-2">Reference link <input type="url" maxLength={2048} value={momentUrl} onChange={e=>setMomentUrl(e.target.value)} className="border rounded p-1" /></label>
@@ -488,8 +491,8 @@ export default function HomeCapture({
       </div>}
       <p className="mt-2 px-3 text-xs text-stone-600">Working conversation ends on reload or close.</p>
       {(networkOnly || !canSubmit) && <p id={inputId+"-availability"} className={networkOnly?"mt-2 px-3 text-xs text-stone-500":"sr-only"}>{unavailableMessage}</p>}
-      {reply && <div aria-live="polite" className="mt-3 space-y-2 border-t border-stone-100 px-3 pt-3 text-sm">
-        <div className="flex items-start justify-between gap-2"><p className="font-medium text-stone-800">{reply.question || "Capture needs attention"}</p><button type="button" onClick={() => setReply(null)} aria-label="Close answer" className="text-stone-500 hover:text-stone-900">×</button></div>
+      {reply && (reply.result.retainInput || reply.result.note || reply.result.evidence.length>0 || reply.result.offline) && <div aria-live="polite" className="mt-3 space-y-2 border-t border-stone-100 px-3 pt-3 text-sm">
+        <div className="flex items-start justify-between gap-2"><p className="font-medium text-stone-800">{reply.question || "Capture needs attention"}</p><button type="button" onClick={() => setReply(null)} aria-label="Close answer details" className="text-stone-500 hover:text-stone-900">×</button></div>
         {reply.result.retainInput && <p className="whitespace-pre-line leading-relaxed text-stone-900">{reply.result.message}</p>}
         {reply.result.note && <p className="whitespace-pre-line text-xs leading-relaxed text-stone-600">{reply.result.note}</p>}
         {reply.result.evidence.length > 0 && (
