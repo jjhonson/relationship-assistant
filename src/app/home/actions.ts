@@ -23,6 +23,11 @@ import { learnFromNewPastedConversation } from "@/app/relationships/actions";
 import { saveQuickCaptureWithoutRedirect, saveUniversalCaptureWithoutRedirect } from "@/app/relationships/capture-actions";
 import { interpretRelationshipEntry, scopedInputGuard } from "@/lib/relationship-entry";
 
+function contactReceiptReply(personId:string, requestId:string): {state:"saved";destination:string;message:string;dialogue?:DialogueContext} {
+  return {state:"saved" as const, destination:contactAssertionDestination(personId,requestId),
+    message:"Contact details updated."};
+}
+
 function pastedReceiptReply(people: Array<{id:string;personLabel:string}>, receipt:{relationshipId:string;sourceId:string}) {
   const person = people.find(item=>item.id===receipt.relationshipId)!;
   return {state:"saved" as const,destination:pastedCaptureDestination(person.id,receipt.sourceId),
@@ -197,7 +202,7 @@ export async function submitHomeText(input: {
   }
   if (input.moments && !framedMeeting(input.text)) return {state:"answer" as const, message:"For copied material, introduce a dated conversation and identify the speakers. To save a private moment, enter your own account.",offline:false,evidence:[],retainInput:true};
   const corrected=priorContactAssertionReceipt(known,input);
-  if(corrected.kind==="saved")return {state:"saved" as const,destination:contactAssertionDestination(corrected.relationshipId,input.submissionId)};
+  if(corrected.kind==="saved")return contactReceiptReply(corrected.relationshipId,input.submissionId);
   if(corrected.kind==="conflict")return {state:"failed" as const,stage:"validate" as const,message:"This save attempt belongs to different saved material."};
   const receipt=priorPastedReceipt(known,input);
   if(receipt.kind==="saved")return pastedReceiptReply(known,receipt);
@@ -314,7 +319,7 @@ export async function submitHomeText(input: {
         revalidatePath("/relationships/"+encodeURIComponent(pageContext.id));
         revalidatePath("/relationships");
         revalidatePath("/");
-        return {state:"saved" as const,destination:contactAssertionDestination(pageContext.id,input.submissionId)};
+        return contactReceiptReply(pageContext.id,input.submissionId);
     }
     if(reviewedConversation&&!introduced){
       // A recognizable transcript's previously selected retention/source path
@@ -393,7 +398,7 @@ export async function submitHomeText(input: {
       try{
         const savedPeople=await listRelationships();
         const correction=priorContactAssertionReceipt(savedPeople,input);
-        if(correction.kind==="saved")return {state:"saved" as const,destination:contactAssertionDestination(correction.relationshipId,input.submissionId)};
+        if(correction.kind==="saved")return contactReceiptReply(correction.relationshipId,input.submissionId);
         const receipt=priorPastedReceipt(savedPeople,input);
         if(receipt.kind==="saved")return pastedReceiptReply(savedPeople,receipt);
       }catch{/* Cannot establish a receipt; never claim the write did not happen. */}

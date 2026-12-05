@@ -200,9 +200,7 @@ export default async function RelationshipDetailPage({
           </div>
         </div>
         <div className="ra-person-tools">
-          <AskHere>Ask about {relationship.personLabel}</AskHere>
-          {contactFields.filter(f => (f.label === "Email" || f.label === "Phone") && f.primary).map(f =>
-            <span key={f.label}>{f.primary!.value}</span>)}
+          <AskHere>Ask or update · {relationship.personLabel}</AskHere>
         </div>
         <details className="ra-contact-details"><summary>Contact details</summary>
           <ContactCard fields={contactFields} geography={geography} />
@@ -227,7 +225,7 @@ export default async function RelationshipDetailPage({
       </section>}
 
       <ConnectionSubjectsReview
-        key={relationship.updatedAt + ":" + (relationship.actionableMemoryFeedback?.length ?? 0) +
+        key={id + ":" + relationship.updatedAt + ":" + (relationship.actionableMemoryFeedback?.length ?? 0) +
           ":" + (relationship.dismissedConnectionSubjects?.length ?? 0)}
         relationshipId={relationship.id} modelAvailable={Boolean(process.env.OPENAI_API_KEY)} savedTopics={savedTopics}>
         <PersonalPortrait personId={id} groups={portrait} today={today} />

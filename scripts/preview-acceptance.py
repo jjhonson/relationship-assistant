@@ -23,6 +23,7 @@ I’ll let you know if I accept a new role."""
 
 def check(browser, width, captures):
     context = browser.new_context(viewport={"width": width, "height": 860},
+                                  is_mobile=width == 390, has_touch=width == 390,
                                   permissions=["clipboard-read", "clipboard-write"])
     page = context.new_page()
     page.set_default_timeout(15000)
@@ -72,7 +73,69 @@ def check(browser, width, captures):
         expect(answer.locator("details[open]")).to_have_count(0)
         expect(answer.locator("summary").first).to_be_visible()
 
+    def unobscured(control):
+        control.scroll_into_view_if_needed()
+        expect(control).to_be_in_viewport()
+        assert control.evaluate("""el => {
+          const r = el.getBoundingClientRect();
+          return el.contains(document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2));
+        }""")
+
+    def check_contrast(control):
+        colors = control.evaluate(r"""el => {
+          const style = getComputedStyle(el);
+          return [style.color, style.backgroundColor].map(c => c.match(/\d+/g).map(Number));
+        }""")
+        def luminance(rgb):
+            def linear(v):
+                v = v / 255
+                return v / 12.92 if v <= .04045 else ((v + .055) / 1.055) ** 2.4
+            return sum(linear(v) * coefficient for v, coefficient in zip(rgb, (.2126,.7152,.0722)))
+        light, dark = sorted(map(luminance, colors), reverse=True)
+        assert (light + .05) / (dark + .05) >= 4.5
+
+    def ideas(name, sparse=False):
+        trigger = button("Conversation ideas")
+        trigger.focus()
+        trigger.press("Enter")
+        toggle = button("Hide ideas")
+        expect(toggle).to_have_attribute("aria-expanded", "true")
+        result = page.locator("#conversation-ideas-result")
+        expect(result.get_by_role("heading", name="Saved conversation topics")).to_be_visible()
+        expect(result).to_contain_text("No topics recorded." if sparse else "Met at a recording workshop")
+        heading = result.get_by_role("heading")
+        # Keep the result next to the control even when the portrait grows.
+        assert 0 <= heading.bounding_box()["y"] - toggle.bounding_box()["y"] < 100
+        expect(heading).to_be_in_viewport()
+        screenshot("ideas-" + name)
+        toggle.press("Space")
+        expect(button("Conversation ideas")).to_have_attribute("aria-expanded", "false")
+        expect(result.get_by_role("heading")).to_have_count(0)
+
+    expect(box).to_have_count(1)
+    for name in ("Attach a photo or text file", "Submit request"):
+        bounds = button(name).bounding_box()
+        assert min(bounds["width"], bounds["height"]) >= 44
+    for activity in page.locator(".ra-starters button").all():
+        check_contrast(activity)
     screenshot("home")
+    if width == 1280:
+        page.set_viewport_size({"width":820, "height":680})
+        unobscured(button("Attach a photo or text file"))
+        screenshot("home-intermediate")
+        page.set_viewport_size({"width":820, "height":440})
+        first = page.locator(".ra-starters button").first
+        first.focus()
+        expect(first).to_be_focused()
+        unobscured(first)
+        unobscured(button("Attach a photo or text file"))
+        page.set_viewport_size({"width":width, "height":860})
+    home_card = page.locator(".ra-attention-card").filter(has_text="Send the field guide")
+    help_button = home_card.get_by_role("button", name=re.compile("Why this"))
+    help_button.focus()
+    source = home_card.get_by_role("region").get_by_role("link").first
+    unobscured(source)
+    page.keyboard.press("Escape")
     # A real Chromium paste takes the same DOM path as a keyboard submission.
     for paste in (False, True):
         request = "Can you help me get ready for my next chat?"
@@ -108,6 +171,9 @@ def check(browser, width, captures):
         expect(answer).to_contain_text("Okay.")
         done()
 
+    enter("Who do I know within 50 miles of Denver?")
+    expect(answer).to_contain_text("Open People")
+    done()
     for paste in (False, True):
         enter("Who has acquisition integration experience?", paste)
         expect(answer.get_by_role("link", name="Avery Lake")).to_be_visible()
@@ -125,7 +191,76 @@ def check(browser, width, captures):
     expect(page.get_by_text("Contact details", exact=True)).to_be_visible()
     expect(page.get_by_role("heading", name="Work & projects")).to_be_visible()
     screenshot("rowan")
-    button("Ask about Rowan Vale").click()
+    ideas("rowan")
+    ask_rowan = button("Ask or update · Rowan Vale")
+    details = page.locator(".ra-contact-details")
+    history_label = page.locator("#history-heading > summary").inner_text()
+    assert "Nov 15, 2026" in history_label
+    ask_rowan.click()
+    expect(box).to_have_attribute("placeholder", "Ask or update · Rowan Vale")
+    expect(page.get_by_text("Free-form AI edits are unavailable offline.", exact=False)).to_be_visible()
+    address = "rowan.updated@example.test"
+    enter("Email: " + address)
+    expect(answer).to_contain_text("Contact details updated.")
+    done("Rowan Vale")
+    expect(details).not_to_have_attribute("open", "")
+    assert address not in page.locator(".ra-identity").inner_text()
+    details.locator(":scope > summary").press("Enter")
+    expect(details.locator("summary").filter(has_text=address)).to_be_visible()
+    expect(page.locator("#history-heading > summary")).to_have_text(history_label)
+
+    # Hold the actual scoped update, leave the origin, then lose its response.
+    # Retrying must use the same source ID even after the server committed.
+    ask_rowan.click()
+    scoped_url = page.url
+    pending_contact = []
+    def hold_contact(route):
+        if route.request.method == "POST" and "next-action" in route.request.headers:
+            pending_contact.append(route)
+        else:
+            route.continue_()
+    page.route(scoped_url, hold_contact)
+    batch = "Title: Studio Director\nCompany: Vale Studio"
+    enter(batch)
+    expect(box).to_be_disabled()
+    button("Return to Rowan Vale").click()
+    expect(page.get_by_role("button", name=re.compile("Resume Rowan Vale"))).to_be_visible()
+    page.get_by_role("navigation", name="Primary navigation").get_by_role("link", name="Moments").click()
+    assert len(pending_contact) == 1
+    response = pending_contact[0].fetch()
+    assert response.ok
+    pending_contact[0].abort()
+    page.unroute(scoped_url, hold_contact)
+    expect(page).to_have_url(ORIGIN + "/moments")
+    open_person("Rowan Vale")
+    page.get_by_role("button", name=re.compile("Resume Rowan Vale")).click()
+    expect(box).to_have_value(batch)
+    expect(page.locator(".ra-dialogue:visible").get_by_role("alert")).to_contain_text("could not be confirmed")
+    box.press("Enter")
+    expect(answer).to_contain_text("Contact details updated.")
+    receipt = answer.get_by_role("link", name="View record")
+    source_id = receipt.get_attribute("href").split("contactUpdated=")[1]
+    assert source_id in response.text()
+    receipt.click()
+    expect(page.get_by_role("status").filter(has_text="Confirmed: Title: Studio Director · Company: Vale Studio")).to_be_visible()
+    expect(page.locator("#history-heading > summary")).to_have_text(history_label)
+    page.get_by_role("button", name=re.compile("Resume Rowan Vale")).click()
+    done("Rowan Vale")
+    ask_rowan.click()
+    for invalid in ["Kit Finch’s email is wrong@example.test", "Email: not-an-address",
+                    "Hypothetically, their email is wrong@example.test",
+                    "Email: wrong@example.test\nCompany: Maybe Vale"]:
+        enter(invalid)
+        expect(page.locator(".ra-dialogue:visible")).to_contain_text(re.compile("Nothing was changed|Nothing was saved|couldn't safely", re.I))
+        expect(box).to_have_value(invalid)
+    box.fill("")
+    done("Rowan Vale")
+    if not details.evaluate("el => el.open"):
+        details.locator(":scope > summary").click()
+    expect(details.locator("summary").filter(has_text=address)).to_be_visible()
+    expect(details.locator("summary").filter(has_text="wrong@example.test")).to_have_count(0)
+    expect(page.locator("#history-heading > summary")).to_have_text(history_label)
+    ask_rowan.click()
     box.fill("An unsent Rowan draft")
     nav("Moments")
     button("Add a moment").click()
@@ -147,7 +282,15 @@ def check(browser, width, captures):
     open_person("Kit Finch")
     expect(page.get_by_text("Not recorded", exact=True).first).to_be_hidden()
     expect(page.get_by_role("heading", name="Where you left off")).to_have_count(0)
+    ideas("kit", sparse=True)
+    button("Ask or update · Kit Finch").click()
+    enter("Email: " + address)
+    expect(page.locator(".ra-dialogue:visible")).to_contain_text("already associated with another saved person")
+    expect(box).to_have_value("Email: " + address)
+    box.fill("")
+    done("Kit Finch")
     page.get_by_text("Contact details", exact=True).click()
+    expect(page.locator(".ra-contact-details")).not_to_contain_text(address)
     expect(page.get_by_text("Home not recorded", exact=True)).to_be_visible()
     page.get_by_text("All memories, settings and sources", exact=True).click()
     page.get_by_text("Correct name", exact=True).click()
@@ -284,7 +427,44 @@ def check(browser, width, captures):
     nav("Home")
     expect(card).to_have_count(0)
     nav("People")
-    page.get_by_placeholder("Search or ask about your network").fill("Who do I know within 50 miles of Denver, CO?")
+    search = page.get_by_placeholder("Search or ask about your network")
+    search.fill("Who do I know within 50 miles of Denver?")
+    button("Add search criterion").click()
+    denver = button("Remove Within 50 mi of Denver, CO")
+    expect(denver).to_be_visible()
+    for excluded in ("Lane Moss", "Avery Lake", "Kit Finch", "Quinn Reed"):
+        expect(page.get_by_role("link", name=re.compile(excluded))).to_have_count(0)
+    expect(page.get_by_role("link", name=re.compile("Rowan Vale"))).to_be_visible()
+    expect(page.get_by_text(re.compile("no usable home city and cannot be assessed"))).to_be_visible()
+    denver.click()
+    search.fill("Rowan")
+    button("Add search criterion").click()
+    rowan_filter = button("Remove Rowan")
+    search.fill("Within 36 km of Springfield")
+    button("Add search criterion").click()
+    expect(button("Springfield, MA")).to_be_focused()
+    button("Cancel").click()
+    expect(rowan_filter).to_be_visible()
+    expect(search).to_have_value("")
+    expect(search).to_be_focused()
+    search.fill("Within 36 km of Missingville")
+    button("Add search criterion").click()
+    expect(page.get_by_role("status").filter(has_text="couldn't resolve")).to_be_visible()
+    expect(rowan_filter).to_be_visible()
+    search.fill("Within 36 km of Springfield")
+    button("Add search criterion").click()
+    expect(rowan_filter).to_be_visible()
+    expect(page.get_by_role("link", name=re.compile("Rowan Vale"))).to_be_visible()
+    screenshot("city-choice")
+    button("Springfield, IL").press("Enter")
+    springfield = button("Remove Within 36 km of Springfield, IL")
+    expect(springfield).to_be_visible()
+    expect(rowan_filter).to_be_visible()
+    expect(page.get_by_role("link", name=re.compile("Rowan Vale"))).to_have_count(0)
+    springfield.click()
+    expect(page.get_by_role("link", name=re.compile("Rowan Vale"))).to_be_visible()
+    rowan_filter.click()
+    search.fill("Who do I know within 50 miles of Denver, CO?")
     button("Add search criterion").click()
     expect(page.get_by_role("link", name=re.compile("Rowan Vale"))).to_be_visible()
     expect(page.get_by_role("link", name=re.compile("Ari Reed"))).to_have_count(0)
@@ -316,4 +496,25 @@ if __name__ == "__main__":
         for width in (1280, 390):
             check(chromium, width, args.screenshots)
             print(f"PASS fictional routes at {width}px", flush=True)
+        # More than one ranked opportunity can surface as the preceding one
+        # is dismissed. Exercise the genuine empty projection on this fixture.
+        quiet = chromium.new_page()
+        quiet.goto(ORIGIN)
+        for _ in range(20):
+            dismiss = quiet.get_by_role("button", name=re.compile("Dismiss suggestion"))
+            if not dismiss.count():
+                break
+            with quiet.expect_response(lambda r: r.request.method == "POST"):
+                dismiss.first.click()
+            expect(quiet.locator(".ra-attention-section")).to_have_attribute("aria-busy", "false")
+        expect(quiet.get_by_text("Nothing worth suggesting yet.")).to_be_visible()
+        close_receipt = quiet.get_by_role("button", name="Close dismissal receipt")
+        if close_receipt.is_visible():
+            close_receipt.click()
+        for width in (1280,390):
+            quiet.set_viewport_size({"width":width,"height":860})
+            expect(quiet.locator(".ra-composer textarea:visible")).to_have_count(1)
+            if args.screenshots:
+                quiet.screenshot(path=str(args.screenshots / f"home-quiet-{width}.png"))
+        quiet.close()
         chromium.close()

@@ -2,6 +2,8 @@
 
 import { createContext, useCallback, useContext, useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import { usePathname, useRouter } from "next/navigation";
+import InterfaceIcon from "./InterfaceIcon";
+import ActivityArt from "./ActivityArt";
 import WorkspaceNavigation from "./WorkspaceNavigation";
 import HomeCapture, { type ComposerHandle } from "./HomeCapture";
 import { starters } from "@/lib/dialogue-intents";
@@ -81,34 +83,37 @@ export default function ConversationEntry({ children, people, footer, personal, 
   return <div className="ra-shell">
     <WorkspaceNavigation personal={personal} onDestination={() => { if (active) close(active); }}/>
     <div className="ra-workspace">
-      <main id="main-content" tabIndex={-1} className="ra-content">
-        <div className={focused ? "ra-dialogue-focused" : ""}>
+      <main id="main-content" tabIndex={-1} className={"ra-content" + (focused || path === "/" ? " ra-docked" : "")}>
+        <div hidden={focused} className="ra-route-pane">
           {!focused && path === "/" && <>
-            <h1 id="workspace-title" tabIndex={-1} className="ra-section-title mb-4">Home</h1>
+            <h1 id="workspace-title" tabIndex={-1} className="ra-display mb-5">Home</h1>
             {capabilities.networkQuestionAvailable && <div className="ra-starters" aria-label="Activities">
               {starters.map((starter, index) => <button type="button" id={"activity-"+index} key={starter} onClick={() => {
                 composers.current.get(fresh.id)?.start(starter);
-              }}>{starter}</button>)}
+              }}>
+                <ActivityArt activity={starter} />
+                <span className="ra-activity-label">{starter}<InterfaceIcon name="arrow" /></span>
+              </button>)}
             </div>}
           </>}
           {!focused && sessions.filter(s => s.path === path || s.sourcePath === path).map(s =>
             <button key={s.id} type="button" className="ra-resume" onClick={() => engage(s)}>
               Resume {s.label} conversation{s.task && s.task !== s.label ? " · " + s.task : ""}
             </button>)}
-          {mounted.map(session => {
-            const visible = session.id === visibleId;
-            return <div key={session.id} hidden={!visible || (!focused && path !== "/")}>
-              <HomeCapture {...capabilities} people={people} contextRelationshipId={session.personId}
-                moments={session.path === "/moments"} compact={!focused || !visible} focused={focused && visible}
-                originLabel={session.label} onEngage={() => engage(session)} onFinish={finish}
-                onInspect={href => close(session, new URL(href, window.location.href).pathname)}
-                ref={handle => { if (handle) composers.current.set(session.id, handle); else composers.current.delete(session.id); }} />
-            </div>;
-          })}
+          <OpenConversation.Provider value={() => engage(fresh)}>
+            <div className="ra-route-content">{children}</div>
+          </OpenConversation.Provider>
         </div>
-        <OpenConversation.Provider value={() => engage(fresh)}>
-          <div hidden={focused} className="ra-route-content">{children}</div>
-        </OpenConversation.Provider>
+        {mounted.map(session => {
+          const visible = session.id === visibleId;
+          return <div className={focused ? "ra-dialogue-focused" : "ra-entry-dock"} key={session.id} hidden={!visible || (!focused && path !== "/")}>
+            <HomeCapture {...capabilities} people={people} contextRelationshipId={session.personId}
+              moments={session.path === "/moments"} compact={!focused || !visible} focused={focused && visible}
+              originLabel={session.label} onEngage={() => engage(session)} onFinish={finish}
+              onInspect={href => close(session, new URL(href, window.location.href).pathname)}
+              ref={handle => { if (handle) composers.current.set(session.id, handle); else composers.current.delete(session.id); }} />
+          </div>;
+        })}
       </main>
       {footer}
     </div>

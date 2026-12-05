@@ -126,8 +126,8 @@ export default function HomeCapture({
   const prompt = clarification?.question ?? (contactReview ? "Review the contact changes" :
     dialogue.awaiting ? prompts[dialogue.awaiting] :
     dialogue.introductionSource ? "How did you meet?" : dialogue.offeredGmail ? "Would you like to review Gmail?" :
-    currentPersonLabel ? "Ask or add something about " + currentPersonLabel :
-    moments ? "What would you like me to remember?" : "Ask a question or add a memory…");
+    currentPersonLabel ? "Ask or update · " + currentPersonLabel :
+    moments ? "What would you like me to remember?" : "Ask or tell me something…");
   useEffect(() => {
     if (!focused || saving || importing) return;
     const field = clarification && formRef.current?.querySelector<HTMLElement>("select, input");
@@ -417,7 +417,12 @@ export default function HomeCapture({
           <p className="ra-user-turn"><strong>You</strong> {item.user}</p>
           <div className="ra-agent-turn"><strong>Assistant</strong> {item.message} {item.href && <Link href={item.href} className="ra-inline-link underline">View record</Link>}{item.answer && <AnswerSources answer={item.answer} personId={item.personId}/>}</div></li>)}
       </ol>}
-      <form ref={formRef} className="ra-composer border p-2" onSubmit={submit}>
+      {focused && originPersonId && !history.length && <p className="ra-scoped-hint">
+        Ask about a saved memory or update contact details. Try “Email: name@example.test” or “Title: Studio Director”.
+        {!captureAvailable && " Free-form AI edits are unavailable offline."}
+      </p>}
+      <form ref={formRef} className="ra-composer border p-2" onSubmit={submit}
+        data-expanded={!!(photo || clarification || contactReview || importNotice || showDate || moments || text.length > 100 || text.includes("\n"))}>
         {clarification && !photo && (
           <div className="mx-2 mb-3 space-y-3 rounded-xl border border-stone-200 bg-stone-50 p-4 sm:mx-3"
             aria-live="polite">
@@ -503,9 +508,9 @@ export default function HomeCapture({
             event.preventDefault();
             if (!saving && !importing && canSubmit && (text.trim() || photo)) event.currentTarget.form?.requestSubmit();
           }}
-          rows={compact ? 2 : 3} disabled={saving || importing}
+          rows={compact || text.length < 80 && !text.includes("\n") ? 1 : 4} disabled={saving || importing}
           placeholder={prompt}
-          className={(compact ? "min-h-16 " : "min-h-28 sm:min-h-32 ") + "ra-composer-input w-full resize-y px-3 py-3 text-base leading-relaxed outline-none disabled:opacity-70 sm:px-4"}
+          className="ra-composer-input w-full resize-y px-2 py-2 text-base leading-relaxed disabled:opacity-70"
         />
 
         {!photo && text.length > 80_000 && (
@@ -549,19 +554,16 @@ export default function HomeCapture({
           <label className="block mt-2">Reference link <input type="url" maxLength={2048} value={momentUrl} onChange={e=>setMomentUrl(e.target.value)} className="border rounded p-1" /></label>
           <label className="block mt-2"><input type="checkbox" checked={considerMoment} onChange={e=>setConsiderMoment(e.target.checked)} /> Allow private connection review</label>
         </details>}
-        <div className="flex flex-wrap items-center justify-between gap-3 border-t border-stone-100 px-2 pt-3 sm:px-3">
-          <div className="flex flex-wrap items-center gap-x-4 gap-y-2 text-xs font-medium text-stone-600">
             <input ref={attachmentRef} type="file" accept={captureAttachmentAccept}
               onChange={chooseAttachment} disabled={saving || importing} className="hidden" />
             <button type="button" disabled={saving || importing}
               aria-label="Attach a photo or text file"
               title="Attach or drop a photo or text file, or paste an image (JPEG, PNG, WebP, TXT, MD, CSV)"
               onClick={() => attachmentRef.current?.click()}
-              className="flex size-8 items-center justify-center rounded-full border border-stone-200 text-lg leading-none text-stone-600 hover:border-stone-400 hover:text-stone-900 disabled:opacity-40">
+              className="ra-attach flex size-11 items-center justify-center rounded-full border border-stone-200 text-lg leading-none text-stone-600 hover:border-stone-400 hover:text-stone-900 disabled:opacity-40">
               <span aria-hidden="true">+</span>
             </button>
 
-          </div>
           <button type="submit" disabled={saving || importing || !canSubmit}
             aria-label={contactReview?"Apply contact changes":clarification?"Continue":"Submit request"}
             aria-busy={saving || importing}
@@ -571,9 +573,8 @@ export default function HomeCapture({
             {importing ? "Reading…" : saving ? "Working…" : contactReview?"Apply changes":clarification ? "Continue" : null}
             {!saving && !importing && !clarification&&!contactReview
               ? <span aria-hidden="true" className="text-lg leading-none">↑</span>
-              : <span aria-hidden="true" className="ml-2">↗</span>}
+              : <span aria-hidden="true" className="ml-2">→</span>}
           </button>
-        </div>
       </form>
 
       {!canSubmit && (text.trim() || photo) && <p id={inputId+"-availability"} role="status" className="mt-2 px-3 text-sm">{unavailableMessage}</p>}

@@ -115,22 +115,21 @@ export default function HomeAttentionSection({items}:{items:AttentionItem[]}) {
   const visible=items;
   return (
     <div className="ra-attention-section" aria-busy={pending}>
-      {visible.length>0?<ul className="ra-opportunity-grid">
+      {visible.length>0?<ul className="ra-attention-list">
         {visible.map(item=><li key={item.token} className={"ra-tile ra-attention-card "+(item.kind==="commitment"?"ra-attention-commitment":"ra-attention-cadence")}>
-          <div className="ra-attention-heading">
+          <span aria-hidden="true" className="ra-avatar">{item.personLabel.split(/\s+/).slice(0,2).map(word=>word[0]).join("")}</span>
+          <div className="ra-attention-copy">
             <Link className="ra-attention-person" href={"/relationships/"+encodeURIComponent(item.personId)}>{item.personLabel}</Link>
-            <div className="ra-attention-tools">
-              <Explanation item={item}/>
-              <button type="button" className="ra-attention-icon" aria-label={"Dismiss suggestion for "+item.personLabel}
-                title="Dismiss" disabled={pending} onClick={()=>respond(item,"dismiss")}><span aria-hidden="true">×</span></button>
-            </div>
+            <h3 className="ra-attention-title">{item.kind === "role-update" ? "You said you’d update " + item.personLabel + " if you accepted a new role." : item.topic}</h3>
+            {item.kind === "role-update" && <p className="text-sm text-stone-600">You’ve since accepted one.</p>}
           </div>
-          <h3 className="ra-attention-title">{item.kind === "role-update" ? "You said you’d update " + item.personLabel + " if you accepted a new role." : item.topic}</h3>
-          {item.kind === "role-update" && <p className="text-sm text-stone-600">You’ve since accepted one.</p>}
-          {item.kind==="commitment"&&<div className="ra-attention-primary">
-            <button type="button" className="ra-attention-done" disabled={pending} onClick={()=>respond(item,"done")}
-              aria-label={"Mark commitment for "+item.personLabel+" done"}><span aria-hidden="true">✓</span> Done</button>
-          </div>}
+          <div className="ra-attention-tools">
+            <Explanation item={item}/>
+            {item.kind==="commitment"&&<button type="button" className="ra-attention-done" disabled={pending} onClick={()=>respond(item,"done")}
+              aria-label={"Mark commitment for "+item.personLabel+" done"}><span aria-hidden="true">✓</span> Done</button>}
+            <button type="button" className="ra-attention-icon" aria-label={"Dismiss suggestion for "+item.personLabel}
+              title="Dismiss" disabled={pending} onClick={()=>respond(item,"dismiss")}><span aria-hidden="true">×</span></button>
+          </div>
         </li>)}
       </ul>:<p className="ra-quiet-state">Nothing worth suggesting yet.</p>}
       {receipt&&<div ref={receiptRegion} tabIndex={-1} role="region" aria-label="Dismissal receipt" className="ra-attention-receipt">

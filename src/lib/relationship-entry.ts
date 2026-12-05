@@ -188,7 +188,7 @@ function asksWhereTheyLive(text:string):boolean {
 }
 
 function offlineLookup(text:string,evidence:AnswerEvidence[],personLabel:string,today:string):PersonEntryAnswer{
-  if(scopedInputGuard(text)!=="question")return answer("This fictional preview supports read-only memory lookup. Nothing was saved.",[],true,true);
+  if(scopedInputGuard(text)!=="question")return answer("For an offline contact update, use an explicit field such as “Title: Studio Director”. Free-form memory extraction requires AI. Nothing was saved.",[],true,true);
   const query=words(text);
   for(const name of words(personLabel))query.delete(name);
   if(query.has("email"))query.delete("address");

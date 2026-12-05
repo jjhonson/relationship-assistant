@@ -1,4 +1,4 @@
-import type { Metadata } from "next";
+import type { Metadata, Viewport } from "next";
 import Link from "next/link";
 import "./globals.css";
 import { getDatasetMode } from "../../scripts/dataset-profile.mjs";
@@ -7,6 +7,8 @@ import ConversationEntry from "./ConversationEntry";
 
 // Mode is runtime configuration, not a label baked into the build.
 export const dynamic = "force-dynamic";
+
+export const viewport: Viewport = { interactiveWidget: "resizes-content" };
 
 export const metadata: Metadata = {
   title: "Relationship Agent",
