@@ -36,9 +36,14 @@ export function extractAttributedTurns(turns: string) {
   const owner: OwnerObservation[] = [];
   const extraction: InteractionExtraction = { summary: "", relationshipContexts: [], relationshipRoles: [], tags: [],
     durableFacts: [], activeThreads: [], openLoops: [], stewardshipOpportunities: [], unknowns: [] };
-  for (const line of turns.split("\n")) {
+  const lines = turns.split("\n");
+  const qualified = new Set(lines.flatMap(line => {
+    const match = /^(Me|Them): (?:Actually\b|Correction\b|I (?:was wrong|misspoke|no longer)\b|That was (?:wrong|an example))/.exec(line);
+    return match ? [match[1]] : [];
+  }));
+  for (const line of lines) {
     const turn = /^(Me|Them): (.+)$/.exec(line);
-    if (!turn) continue;
+    if (!turn || qualified.has(turn[1])) continue;
     const statement = turn[2].trim();
     if (turn[1] === "Me") {
       const observation = ownerObservation(statement);

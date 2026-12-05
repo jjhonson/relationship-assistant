@@ -49,6 +49,7 @@ describe("deliberate dialogue through the capture and evidence store",()=>{
     expect(await submit(frame,{...request,choices})).toMatchObject({state:"saved"});
     expect(await submit(frame,{...request,choices:{...choices,ownerSpeaker:"Speaker 1"}})).toMatchObject({state:"failed"});
     const [person]=await listRelationships();
+    expect(await submit(frame,{choices:{...choices,relationshipId:person.id,ownerSpeaker:"Speaker 1"}})).toMatchObject({state:"failed"});
     expect(person.lastInteractionAt).toBe("2026-11-11");
     expect(person.durableFacts.map(f=>f.value)).toEqual(["Ellis"]);
     expect(person.openLoops).toEqual([]);
@@ -156,6 +157,7 @@ describe("deliberate dialogue through the capture and evidence store",()=>{
     expect(await submit(frame)).toMatchObject({state:"clarify",field:"person"});
     expect(await submit(frame,{contextRelationshipId:people[2].id})).toMatchObject({state:"answer",retainInput:true});
     expect(await submit(frame.replace("with Rowan Vale","with Rowan Vale and Lane Moss"))).toMatchObject({state:"answer",retainInput:true});
+    expect(await submit(frame+"\nAn unattributed continuation")).toMatchObject({state:"answer",retainInput:true});
     expect(await submit("“"+frame+"”")).toMatchObject({state:"answer",retainInput:true});
     expect(await submit("What if I said: “"+frame+"”?")).toMatchObject({state:"answer"});
     expect(framedDay(framedMeeting(frame.replace("November 11","January 11"))!,"2026-12-04").automatic).toBe("");

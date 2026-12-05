@@ -85,7 +85,7 @@ export async function saveUniversalCaptureWithoutRedirect(
         bytes, mimeType: rawPhoto.type, note, contextPersonLabel: context?.personLabel,
       }, { apiKey, model: process.env.OPENAI_RELATIONSHIP_MODEL });
       // The original image is not saved anywhere; only extracted text and observations remain.
-      const event = await saveNewImageCapture({ note, ...observation }, contextRelationshipId,requestId);
+      const event = await saveNewImageCapture({ note, ...observation }, contextRelationshipId,requestId,context?.personLabel);
       eventId = event.id;
     } catch (error) {
       if (error instanceof Error && (

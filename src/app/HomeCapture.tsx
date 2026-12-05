@@ -81,6 +81,7 @@ export default function HomeCapture({
   const [considerMoment,setConsiderMoment] = useState(false);
   const contextRelationshipId = originPersonId ?? dialogue.personId;
   const contextPersonLabel = people.find((person) => person.id === contextRelationshipId)?.label ?? "";
+  const [draftPerson,setDraftPerson] = useState<HomePersonChoice>();
   const [text, setText] = useState("");
   const turnsEnd = useRef<HTMLLIElement>(null);
   useEffect(()=>{ const list=turnsEnd.current?.parentElement; if (list) list.scrollTop=list.scrollHeight; },[history]);
@@ -117,7 +118,7 @@ export default function HomeCapture({
   // the submitted date against the configured user-local day.
   const localDay=new Intl.DateTimeFormat("sv-SE",{year:"numeric",month:"2-digit",day:"2-digit"}).format(new Date());
   const knownMeeting=!photo&&!clarification&&parseMeetingExport(text);
-  const frame = clarification?.field === "person" ? framedMeeting(text) : null;
+  const frame = clarification ? framedMeeting(text) : null;
   const previewTurns = frame && attributedMeeting(frame);
   const details = previewTurns ? extractAttributedTurns(previewTurns).extraction.durableFacts.slice(0,3) : [];
   const proposedDay=knownMeeting?meetingHeaderDay(text,localDay):null;
@@ -131,6 +132,7 @@ export default function HomeCapture({
     setContactReview(null);
     setReply(null);
     setText(next);
+    setDraftPerson(previous => next || photo ? previous ?? people.find(person=>person.id===contextRelationshipId) : undefined);
     onDraftChange?.(next.length > 0 || !!photo);
     if (!next.trim()) setImportedTextFile(false);
     setClarification(null);
@@ -144,6 +146,7 @@ export default function HomeCapture({
   function attachPhoto(file: File) {
     setContactReview(null);
     setPhoto(file);
+    setDraftPerson(previous=>previous ?? people.find(person=>person.id===contextRelationshipId));
     onDraftChange?.(true);
     setClarification(null);
     setChoices({});
@@ -223,6 +226,7 @@ export default function HomeCapture({
     }
     // Hold the original scope while an asynchronous file read is in flight,
     // including when navigating with an otherwise empty draft.
+    setDraftPerson(previous=>previous ?? people.find(person=>person.id===contextRelationshipId));
     setImporting(true);
     onDraftChange?.(true);
     try {
@@ -274,6 +278,7 @@ export default function HomeCapture({
     setReply(null);
     function finish(destination: string, message = "Saved.", next?: DialogueContext) {
       setContactReview(null);
+      setDraftPerson(undefined);
       setText(""); setPhoto(null); setClarification(null); setChoices({});
       setImportedTextFile(false); setImportNotice(""); submissionRef.current = null;
       onDraftChange?.(false);
@@ -291,6 +296,7 @@ export default function HomeCapture({
           const form = new FormData();
           form.set("note", text);
           form.set("photo", photo);
+          if (draftPerson) form.set("expectedPersonLabel",draftPerson.label);
           form.set("submissionId",submissionRef.current);
           const result = await saveHomePhotoInput(form, contextRelationshipId);
           finish(result.destination,result.replayed ? "This photo submission already has a saved receipt." : "Photo memory saved.");
@@ -303,7 +309,8 @@ export default function HomeCapture({
           text:contactReview?.confirmationText??text,
           submissionId: submissionRef.current, choices, importedTextFile,
           contextRelationshipId: starter && !originPersonId ? undefined : contextRelationshipId,
-          dialogue:starter ? {} : dialogue, moments, momentUrl, considerMoment,
+          dialogue:starter ? {} : draftPerson ? {...dialogue,personId:draftPerson.id,personLabel:draftPerson.label} : dialogue,
+          moments, momentUrl, considerMoment,
         });
         if (result.state === "failed") {
           setError(result.message);
@@ -322,6 +329,7 @@ export default function HomeCapture({
           if (!result.retainInput) remember(result.message,"gmailHref" in result && typeof result.gmailHref === "string" ? result.gmailHref : "personHref" in result && typeof result.personHref === "string" ? result.personHref : undefined,result);
           setClarification(null); setChoices({});
           if (!result.retainInput) {
+            setDraftPerson(undefined);
             setText(""); setImportNotice(""); setImportedTextFile(false); submissionRef.current=null;
             onDraftChange?.(false);
           }
@@ -369,7 +377,7 @@ export default function HomeCapture({
             {clarification.field === "speaker" && <label className="block text-sm">Your speaker label
               <select value={choices.ownerSpeaker ?? ""} className="block mt-1 p-2 border rounded" onChange={e=>setChoices({...choices,ownerSpeaker:e.target.value})}>
                 <option value="">Choose your label</option>
-                {framedMeeting(text)?.labels.map(label=><option key={label}>{label}</option>)}
+                {frame?.labels.filter(label=>attributedMeeting(frame,label)).map(label=><option key={label}>{label}</option>)}
               </select></label>}
             {clarification.field === "kind" && (
               <label className="block">
@@ -462,7 +470,7 @@ export default function HomeCapture({
           <div className="mx-2 mb-3 flex flex-wrap items-center gap-3 rounded-xl border border-stone-200 bg-stone-50 px-3 py-2 text-xs sm:mx-3">
             <AttachmentThumbnail file={photo} />
             <span className="min-w-0 break-all font-medium text-stone-700">Image: {photo.name || "Clipboard image"}</span>
-            <button type="button" disabled={saving || importing} onClick={() => { setPhoto(null); setError(null); onDraftChange?.(text.length > 0); }}
+            <button type="button" disabled={saving || importing} onClick={() => { setPhoto(null); if (!text) setDraftPerson(undefined); setError(null); onDraftChange?.(text.length > 0); }}
               className="font-medium text-stone-500 underline-offset-4 hover:underline">Remove</button>
           </div>
         )}

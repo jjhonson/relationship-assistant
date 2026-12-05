@@ -254,7 +254,7 @@ export async function previousImageReceipt(requestId:string, personId:string | n
 
 export async function saveNewImageCapture(
   input: { note: string; sourceText: string; visualDetails: string },
-  contextRelationshipId: string | null = null, requestId?:string,
+  contextRelationshipId: string | null = null, requestId?:string, expectedLabel?:string,
 ) {
   validateSubmissionId(requestId);
   const event = newImageCaptureEvent(input, contextRelationshipId);
@@ -262,7 +262,7 @@ export async function saveNewImageCapture(
   return mutateStore((store) => {
     const prior=requestId && previousImage(store,requestId,contextRelationshipId);
     if(prior) return prior;
-    if (contextRelationshipId && !store.relationships.some((record) => record.id === contextRelationshipId)) {
+    if (contextRelationshipId && !store.relationships.some((record) => record.id === contextRelationshipId && (!expectedLabel || record.personLabel===expectedLabel))) {
       throw new Error("The selected relationship was not found.");
     }
     store.captures.push(event);
@@ -536,7 +536,7 @@ export async function saveConfirmedConnectionEvents(
  */
 export async function saveInferredConversation(
   relationshipId: string, extraction: InteractionExtraction, source: RelationshipSource,
-  requestId?: string, initialRecord?: RelationshipRecord, expectedLabel?: string,
+  requestId?: string, initialRecord?: RelationshipRecord, guard?: { expectedLabel:string; alternateName?:string; otherSpeakerDigests:string[] },
 ) {
   validateSubmissionId(requestId);
   if (initialRecord && (!requestId || initialRecord.id !== requestId ||
@@ -554,7 +554,11 @@ export async function saveInferredConversation(
       store.relationships.push(mergeInteractionIntoRelationship(initialRecord, extraction, source));
       return { relationshipId, duplicate: false as const, sourceId: source.id };
     }
-    if (expectedLabel && store.relationships[index].personLabel !== expectedLabel) throw new Error("Person changed during extraction.");
+    if (guard?.alternateName && store.relationships.some(p=>p.personLabel.toLowerCase()===guard.alternateName?.toLowerCase()))
+      throw new Error("The participant match changed.");
+    if (guard && store.relationships[index].sources.some(s=>s.submissionDigest && guard.otherSpeakerDigests.includes(s.submissionDigest)))
+      throw new Error("The speaker assignment conflicts with the saved source.");
+    if (guard && store.relationships[index].personLabel !== guard.expectedLabel) throw new Error("Person changed during extraction.");
     const existing = store.relationships[index].sources.find((item) => item.id === source.id);
     if (existing) {
       if (!requestId || !source.submissionDigest ||

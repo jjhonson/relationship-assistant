@@ -325,6 +325,9 @@ async function learnConversation(record: RelationshipRecord, formData: FormData,
   // extraction call. Original new-person digests also bind the supplied name.
   const repeated=!createNew&&requestId&&existing?exactPreviouslyPastedConversation(existing,{transcript,interactionDate,sourceLabel,ownerSpeaker}):undefined;
   if(repeated)return {relationshipId:id,sourceId:repeated.id};
+  const otherSpeakerDigests = frame ? frame.labels.filter(label=>label!==ownerSpeaker && attributedMeeting(frame,label) && attributedMeeting(frame,label)!==turns)
+    .flatMap(label => [undefined,record.personLabel].map(newPersonLabel=>pastedSubmissionDigest({transcript,interactionDate,sourceLabel,ownerSpeaker:label,newPersonLabel}))) : [];
+  if (existing?.sources.some(s=>s.submissionDigest && otherSpeakerDigests.includes(s.submissionDigest))) throw new CapturePipelineError("validate");
   const apiKey = process.env.OPENAI_API_KEY ?? "";
   const local = !apiKey && observations && process.env.NODE_ENV === "development" &&
     process.env.RA_DATASET_MODE === "fictional" && process.env.RA_STORAGE_BACKEND === "json" ? observations : null;
@@ -371,7 +374,8 @@ async function learnConversation(record: RelationshipRecord, formData: FormData,
 
   // A replay with this same request ID never recreates sourced memory, and
   // the merge uses the freshest committed relationship record.
-  const saved=await saveInferredConversation(id, result.extraction, source, requestId, createNew ? record : undefined, record.personLabel)
+  const saved=await saveInferredConversation(id, result.extraction, source, requestId, createNew ? record : undefined,
+    {expectedLabel:record.personLabel,alternateName:alternative ? frame.name : undefined,otherSpeakerDigests})
     .catch(()=>{throw new CapturePipelineError("save");});
 
   try{

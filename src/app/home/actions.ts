@@ -7,7 +7,7 @@ import { interpretConversationalCapture, introducedEmail, looksLikePastedConvers
 import { suggestHomePerson, transcriptParticipantHint } from "@/lib/home-identity";
 import type { DialogueContext } from "@/lib/dialogue-intents";
 import { canReviewGmail, handleDialogueTurn } from "@/lib/dialogue-turn";
-import { framedMeeting, hasMeetingIntroduction } from "@/lib/framed-meeting";
+import { attributedMeeting, framedMeeting, hasMeetingIntroduction } from "@/lib/framed-meeting";
 import { priorPastedReceipt, pastedCaptureDestination } from "@/lib/pasted-submission";
 import { parseContactAssertions, priorContactAssertionReceipt, contactAssertionDestination, ContactAssertionEmailConflictError } from "@/lib/contact-assertions";
 import { mayProposeContactEdit } from "@/lib/contact-edit-review";
@@ -133,8 +133,10 @@ export async function saveHomeInput(input: ReviewedHomeInput) {
 /** Same one-input Home, existing photo pipeline; nothing is stored until the user clicks Save. */
 export async function saveHomePhotoInput(formData: FormData, contextRelationshipId?: string) {
   requirePrivateAlphaRuntime();
-  if (contextRelationshipId && !(await getRelationship(contextRelationshipId))) {
-    throw new Error("The selected relationship is no longer available.");
+  if (contextRelationshipId) {
+    const person = await getRelationship(contextRelationshipId);
+    const expectedLabel = formData.get("expectedPersonLabel");
+    if (!person || (expectedLabel && expectedLabel !== person.personLabel)) throw new Error("The selected relationship changed.");
   }
   if (typeof formData.get("note") === "string" && scopedInputGuard(String(formData.get("note"))) !== "none") {
     throw new Error("Questions or corrections with photo attachments are not supported. Nothing was saved.");
@@ -207,6 +209,10 @@ export async function submitHomeText(input: {
   };
   if (frame && (frame.labels.length !== 2 || frame.participants.length > 2)) return {
     state:"answer" as const, message:"Please separate the two-person conversation and identify both speaker labels.", evidence:[], offline:false, retainInput:true,
+  };
+  if (frame && !frame.labels.some(label => attributedMeeting(frame,label))) return {
+    state:"answer" as const,message:"I can’t separate the speaker turns in this copy. Put each speaker’s label at the start of their turn and submit it again.",
+    evidence:[],offline:false,retainInput:true,
   };
   if(hasMultipleMeetingTranscriptSections(frame?.document ?? input.text))return {state:"answer" as const,message:"I found more than one transcript section. Please confirm which meeting you want to save. Nothing was saved; your input is still here.",evidence:[],offline:false,retainInput:true};
   const pageContext = input.contextRelationshipId
