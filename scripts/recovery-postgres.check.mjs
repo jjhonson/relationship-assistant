@@ -228,9 +228,9 @@ test("historical v1 archives and a growing integrated dataset survive SQL restor
       const after = read(targetPort,targetId);
       const edited = await store.getRelationship(person.id);
       assert.equal(edited.intention.desiredOutcome,"Trade fictional reading notes");
-      const editedIndex = expected.relationships.findIndex(p => p.id === person.id);
-      expected.relationships[editedIndex] = {...expected.relationships[editedIndex],intention:edited.intention,updatedAt:edited.updatedAt};
-      assert.deepEqual(after.document,expected, "editing one field must preserve all restored content");
+      const expectedAfterEdit = {...expected, relationships: expected.relationships.map(record =>
+        record.id === person.id ? {...record,intention:edited.intention,updatedAt:edited.updatedAt} : record)};
+      assert.deepEqual(after.document,expectedAfterEdit, "editing one field must preserve all restored content");
       assert.throws(() => write(targetPort,targetId,0,recovered.document), /changed|conflict/i);
       assert.equal(documentDigest(read(targetPort,targetId).document), documentDigest(after.document));
       assert.equal(read(targetPort,archive.sourceOwnerId),null);
