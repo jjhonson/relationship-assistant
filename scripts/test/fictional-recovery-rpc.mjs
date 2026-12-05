@@ -18,3 +18,12 @@ if (process.env.RA_TEST_INTERRUPT_PUBLICATION) {
   fs.link = async () => { process.kill(process.pid, "SIGKILL"); };
   syncBuiltinESMExports();
 }
+
+if (process.env.RA_TEST_DAMAGE_TEMPORARY) {
+  const open = fs.open;
+  fs.open = async (path, ...args) => {
+    if (path.endsWith("/archive") && typeof args[0] === "number") await fs.truncate(path, 12);
+    return open(path, ...args);
+  };
+  syncBuiltinESMExports();
+}

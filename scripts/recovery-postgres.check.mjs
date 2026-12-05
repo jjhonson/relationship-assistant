@@ -233,7 +233,8 @@ test("historical v1 archives and a growing integrated dataset survive SQL restor
       assert.deepEqual(after.document,expected, "editing one field must preserve all restored content");
       assert.throws(() => write(targetPort,targetId,0,recovered.document), /changed|conflict/i);
       assert.equal(documentDigest(read(targetPort,targetId).document), documentDigest(after.document));
-      assert.equal(read(targetPort,sourceId),null);
+      assert.equal(read(targetPort,archive.sourceOwnerId),null);
+      if (large) assert.deepEqual(read(sourcePort,sourceId).document, archive.document);
       assert.equal(read(sourcePort,targetId),null);
     }
   } finally {

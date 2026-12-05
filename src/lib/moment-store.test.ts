@@ -79,6 +79,9 @@ describe("private local personal moment persistence", () => {
   });
 
   it.each([
+    { relationships: [{...createManualRelationshipRecord("Fictional"), durableFacts:null}] },
+    { roleAcceptances:[{requests:{}, matches:[]}] },
+    { captures: [{people:{}}] },
     { captures: null }, { roleAcceptances: {} }, { raDatasetPurpose: "personal" },
     { relationships: [{ ...createManualRelationshipRecord("Fictional"), identities: "broken" }] },
   ])("refuses to read or update a malformed or foreign local dataset", async (overrides) => {

@@ -295,7 +295,7 @@ export default function ConnectionJournal({
         router.refresh();
       } catch (cause) {
         setError(cause instanceof Error && /subject|relationship/i.test(cause.message)
-          ? cause.message : "Could not start the connection.");
+          ? cause.message : "The new connection could not be confirmed. Check the journal before retrying.");
       }
     });
   }

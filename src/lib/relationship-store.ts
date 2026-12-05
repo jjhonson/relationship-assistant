@@ -1,6 +1,7 @@
 import "server-only";
 import { isSupabaseStorageEnabled, readSupabaseDocument, mutateSupabaseDocument } from "./supabase-document-store";
 import { mkdir, readFile, rename, open, unlink, rmdir } from "node:fs/promises";
+import { validateRecordCollections } from "../../scripts/store-collections.mjs";
 import { assertDatasetPurpose } from "../../scripts/dataset-profile.mjs";
 import path from "node:path";
 import {
@@ -74,11 +75,12 @@ function normalizeStore(raw: unknown): StoreFile {
     return value;
   }
   if (parsed.roleAcceptances !== undefined) collection(parsed.roleAcceptances, "role update");
+  const captures = collection(parsed.captures, "captures");
+  const moments = collection(parsed.moments, "personal moments");
+  const connectionJourneys = collection(parsed.connectionJourneys, "connection journal");
+  validateRecordCollections(parsed);
   return {
-    ...parsed,
-    captures: collection(parsed.captures, "captures"),
-    moments: collection(parsed.moments, "personal moments"),
-    connectionJourneys: collection(parsed.connectionJourneys, "connection journal"),
+    ...parsed, captures, moments, connectionJourneys,
     relationships: parsed.relationships.map((relationship) => ({
       ...relationship,
       identities: collection(relationship.identities, "identities"),
@@ -168,11 +170,19 @@ type SubmissionKind = "pasted" | "contact-assertion" | "profile" | "role-update"
 function checkSubmissionScope(store: StoreFile, id:string | undefined, kind:SubmissionKind, personId?:string | null) {
   if (!id) return;
   const prefixes = ["pasted", "contact-assertion", "profile", "role-update", "introduction"];
-  const collision = store.roleAcceptances?.some(event => event.requests.some(request => request.id === id &&
-      (kind !== "role-update" || request.scope !== (personId ?? "home")))) || store.captures.some(c=>c.requestId===id && (kind!=="capture" || c.contextRelationshipId!==personId)) ||
-    store.moments.some(m=>m.requestId===id && kind!=="moment") ||
-    store.relationships.some(p=>p.sources.some(source=>prefixes.some(prefix=>source.id===prefix+":"+id &&
-      (prefix!==kind || p.id!==personId))));
+  // Keep original v1 spellings readable. A differently cased spelling of an
+  // already-used UUID must never mint another receipt, even on the same path.
+  const conflicts = (saved: string | undefined, sameScope: boolean) =>
+    saved?.toLowerCase() === id.toLowerCase() && (saved !== id || !sameScope);
+  const collision = store.roleAcceptances?.some(event => event.requests.some(request =>
+    conflicts(request.id, kind === "role-update" && request.scope === (personId ?? "home")))) ||
+    store.captures.some(c => conflicts(c.requestId, kind === "capture" && c.contextRelationshipId === personId)) ||
+    store.moments.some(m => conflicts(m.requestId, kind === "moment")) ||
+    store.relationships.some(p => p.sources.some(source => {
+      const separator = source.id.indexOf(":");
+      const prefix = source.id.slice(0, separator);
+      return prefixes.includes(prefix) && conflicts(source.id.slice(separator + 1), prefix === kind && p.id === personId);
+    }));
   if (collision) throw new Error("This save request belongs to different material.");
 }
 
@@ -249,7 +259,7 @@ export async function saveCaptureWithReceipt(
     if (id) {
       const existing = store.captures.find((capture) => capture.requestId === id);
       if (existing) {
-        if (existing.submissionDigest !== options.submissionDigest || existing.source === "user-image" || existing.note !== event.note ||
+        if ((existing.submissionDigest && existing.submissionDigest !== options.submissionDigest) || existing.source === "user-image" || existing.note !== event.note ||
             existing.contextRelationshipId !== contextRelationshipId ||
             (existing.reportedInteractionAt ?? "") !== (options.reportedInteractionAt ?? "")) {
           throw new Error("This save request was already used for different text.");
@@ -427,7 +437,7 @@ export async function savePersonalMoment(input: PersonalMomentInput) {
         if (existing.description !== moment.description ||
             existing.reflection !== moment.reflection || existing.url !== moment.url ||
             (existing.submittedConsideration ?? existing.consideration) !== moment.consideration ||
-            existing.submissionDigest !== moment.submissionDigest) {
+            (existing.submissionDigest && existing.submissionDigest !== moment.submissionDigest)) {
           throw new Error("This save request was already used for different text.");
         }
         return existing;
@@ -451,7 +461,10 @@ export async function setPersonalMomentConsideration(
   return mutateStore((store) => {
     const index = store.moments.findIndex((moment) => moment.id === id);
     if (index < 0) throw new Error("Saved moment not found.");
-    store.moments[index] = { ...store.moments[index], consideration };
+    const current = store.moments[index];
+    store.moments[index] = { ...current, consideration,
+      ...(current.requestId ? { submittedConsideration: current.submittedConsideration ?? current.consideration } : {}),
+    };
     return store.moments[index];
   });
 }

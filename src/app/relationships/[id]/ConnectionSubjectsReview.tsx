@@ -59,7 +59,7 @@ export default function ConnectionSubjectsReview({ relationshipId, children, mod
         });
         router.refresh();
       } catch {
-        setError("The suggestion could not be dismissed. Nothing was changed.");
+        setError("The dismissal could not be confirmed. Check the saved suggestions before retrying.");
       }
     });
   }

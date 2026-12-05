@@ -22,8 +22,9 @@ def exercise(command, path, outcome="success"):
     original = termios.tcgetattr(slave)
     args = [sys.argv[1], "--import", "./scripts/test/fictional-recovery-rpc.mjs",
             "scripts/relationship-recovery.mjs", command, "--output" if command == "backup" else "--input", path]
+    faults = {"kill": "RA_TEST_INTERRUPT_PUBLICATION", "damage": "RA_TEST_DAMAGE_TEMPORARY"}
     process = subprocess.Popen(args, cwd=root, stdin=slave, stdout=slave, stderr=slave,
-                               env={**env, **({"RA_TEST_INTERRUPT_PUBLICATION": "1"} if outcome == "kill" else {})})
+                               env={**env, **({faults[outcome]: "1"} if outcome in faults else {})})
     transcript = bytearray()
     deadline = time.monotonic() + 15
 
@@ -67,6 +68,8 @@ with tempfile.TemporaryDirectory(prefix="ra-tty-") as directory:
     previous = archive.read_bytes()
     exercise("verify", archive, "cancel")
     pending = folder / "next.raenc"
+    exercise("backup", pending, "damage")
+    assert not pending.exists() and not list(folder.glob(".ra-backup-*"))
     exercise("backup", pending, "kill")
     assert not pending.exists()
     assert archive.read_bytes() == previous

@@ -185,18 +185,21 @@ test("encrypted backup file is private and never silently overwritten", async ()
 test("canonical base64, audit-sized ciphertext and both v1 size limits", () => {
   const doc = { version: 1, relationships: [], captures: Array.from({length: 1024}, () =>
     ({id: randomUUID(), note: "F".repeat(4285)})) };
-  let encoded = encrypted({document: doc});
-  assert.ok(encoded.length > 5_927_000);
+  doc.captures[0].note += "F".repeat(37);
+  assert.equal(Buffer.byteLength(JSON.stringify(doc)), 4_445_266);
+  const source = {document:doc, sourceProjectUrl:"https://source.supabase.co"};
+  let encoded = encrypted(source);
+  assert.equal(encoded.length, 5_927_635);
   assert.deepEqual(decryptSnapshot(encoded, passphrase).document, doc);
   const bytes = Buffer.from(JSON.parse(encoded).ciphertext, "base64").length;
   // Use an unknown field to reach the exact authenticated cleartext ceiling.
   doc.padding = "";
   doc.padding = "F".repeat(MAX_DOCUMENT_BYTES - bytes - ',"padding":""'.length);
-  encoded = encrypted({document: doc});
+  encoded = encrypted(source);
   assert.equal(Buffer.from(JSON.parse(encoded).ciphertext, "base64").length, MAX_DOCUMENT_BYTES);
   assert.equal(decryptSnapshot(encoded.padEnd(MAX_FILE_BYTES), passphrase).documentSha256, documentDigest(doc));
   doc.padding += "x";
-  assert.throws(() => encrypted({document: doc}), /supported size/);
+  assert.throws(() => encrypted(source), /supported size/);
   assert.throws(() => decryptSnapshot(encoded.padEnd(MAX_FILE_BYTES + 1), passphrase), /oversized/);
 
   const small = JSON.parse(encrypted());
@@ -245,6 +248,17 @@ test("backup source follows the active backend, owner and purpose", async () => 
     await assert.rejects(selectedBackupSnapshot(env, async () => Response.json({
       revision:4,document:{...remote,raDatasetPurpose:"personal"}})), /different or unverified/);
     await assert.rejects(selectedBackupSnapshot(env, async () => {throw Error();}), /failed/);
+    const privateEnv = {...env, RA_DATASET_MODE:"personal", RA_PERSONAL_DATA_ENABLED:"yes",
+      RA_PERSONAL_DB_OWNER_ID:restoreOwner, RA_PERSONAL_SUPABASE_URL:"https://example.supabase.co",
+      RA_PERSONAL_SUPABASE_SECRET_KEY:"sb_secret_personal_fixture"};
+    const personal = await selectedBackupSnapshot(privateEnv, async (url, init) => {
+      assert.equal(url,privateEnv.RA_PERSONAL_SUPABASE_URL + "/rest/v1/rpc/ra_store_read");
+      assert.equal(init.headers.apikey,privateEnv.RA_PERSONAL_SUPABASE_SECRET_KEY);
+      assert.equal(JSON.parse(init.body).p_owner_id,restoreOwner);
+      return Response.json({revision:1, document:{...remote,raDatasetPurpose:"personal"}});
+    });
+    assert.equal(personal.ownerId, restoreOwner);
+    assert.equal(personal.document.raDatasetPurpose,"personal");
     assert.equal(await readFile(".data/relationships.json","utf8"), local);
   } finally { process.chdir(previous); await rm(folder,{recursive:true,force:true}); }
 });

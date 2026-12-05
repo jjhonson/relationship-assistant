@@ -19,7 +19,8 @@ function endpoint(url, secret) {
       !/^sb_secret_[A-Za-z0-9_-]+$/.test(secret)) {
     throw new Error("A private Supabase project URL and server-only secret key are required.");
   }
-  const parsed = new URL(url);
+  let parsed;
+  try { parsed = new URL(url); } catch { throw new Error("Invalid private Supabase project address."); }
   if (parsed.protocol !== "https:" || parsed.username || parsed.password ||
       parsed.pathname !== "/" || parsed.port || parsed.search || parsed.hash ||
       !/^[a-z0-9-]+\.supabase\.co$/.test(parsed.hostname)) {
@@ -66,7 +67,7 @@ export async function readRemoteSnapshot(config, ownerId, send = fetch) {
 }
 
 export async function restoreToEmptyDataset(config, targetOwnerId, backup, send = fetch) {
-  if (config.base === backup.sourceProjectUrl) {
+  if (new URL(config.base).origin === backup.sourceProjectUrl) {
     throw new Error("Independent recovery requires a different Supabase project.");
   }
   if (!isUuid(targetOwnerId) || targetOwnerId.toLowerCase() === backup.sourceOwnerId.toLowerCase()) {
@@ -291,7 +292,7 @@ export async function restoreIntoDisposablePostgres(snapshot) {
     const recovered = read();
     if (!recovered || recovered.revision !== 0 ||
         documentDigest(recovered.document) !== expectedDigest) {
-      throw new Error("Restored document did not match the encrypted backup.");
+      throw new Error("Recovery is unconfirmed. The restored document differs from the verified archive.");
     }
     // Require an occupied destination to reject a second create, and prove
     // that rejection did not modify any of the original recovered content.

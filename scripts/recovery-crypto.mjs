@@ -7,6 +7,7 @@
  * inside the authenticated ciphertext. The unencrypted header is just crypto
  * metadata. Changes to any header field fail validation or authentication.
  */
+import { evidenceCollections, optionalList, validateRecordCollections } from "./store-collections.mjs";
 import {
   createCipheriv, createDecipheriv, createHash, randomBytes, scryptSync,
 } from "node:crypto";
@@ -20,13 +21,6 @@ const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-
 
 export function isUuid(value) {
   return typeof value === "string" && UUID.test(value);
-}
-
-function optionalList(object, key) {
-  if (!object || typeof object !== "object" || Array.isArray(object)) throw new Error("Invalid record shape.");
-  if (!Object.hasOwn(object, key)) return [];
-  if (!Array.isArray(object[key])) throw new Error("Unsupported collection shape in " + key + ".");
-  return object[key];
 }
 
 function checkReferences(ids, known) {
@@ -55,8 +49,15 @@ export function validateStore(document) {
       seen.add(record.id.toLowerCase());
     }
   }
+  validateRecordCollections(document);
   const sourcesByPerson = new Map();
   const captureIds = new Set((document.captures ?? []).map(capture => capture.id));
+  const journalEvents = new Map();
+  for (const journey of document.connectionJourneys ?? []) {
+    const events = journalEvents.get(journey.relationshipId) ?? new Set();
+    for (const event of optionalList(journey, "events")) events.add(event.id);
+    journalEvents.set(journey.relationshipId, events);
+  }
   const submissionIds = new Set();
   function request(id) {
     if (!isUuid(id) || submissionIds.has(id.toLowerCase())) throw new Error("Invalid or duplicate submission identity.");
@@ -70,17 +71,17 @@ export function validateStore(document) {
       if (typeof source?.id !== "string" || !source.id || ids.has(source.id)) throw new Error("Invalid or duplicate evidence ID.");
       ids.add(source.id);
       if (source.id.startsWith("capture:")) checkReferences([source.id.slice(8)], captureIds);
+      if (source.id.startsWith("connection-event:") && !journalEvents.get(person.id)?.has(source.id.slice(17))) {
+        throw new Error("Connection evidence references a missing journal event.");
+      }
       const [kind, id] = source.id.split(":");
       if (["profile", "pasted", "introduction", "role-update", "contact-assertion"].includes(kind) && isUuid(id) && source.id === kind + ":" + id) request(id);
-      optionalList(source, "ownerObservations");
     }
     sourcesByPerson.set(person.id, ids);
     for (const source of sources) {
       if (source.roleUpdateBasis !== undefined) checkReferences([source.roleUpdateBasis], ids);
     }
-    for (const key of ["identities", "durableFacts", "openLoops", "activeThreads", "reasonsToEngage",
-      "stewardshipOpportunities", "inferredRelationshipRoles", "inferredRelationshipContexts",
-      "actionableMemoryFeedback", "dismissedConnectionSubjects"]) {
+    for (const key of evidenceCollections) {
       for (const item of optionalList(person, key)) {
         checkReferences(optionalList(item, "sourceIds"), ids);
         if (item.completionEvidence !== undefined) checkReferences([item.completionEvidence?.sourceId], ids);
@@ -106,7 +107,6 @@ export function validateStore(document) {
     checkReferences(optionalList(journey, "basisSourceIds"), sources);
   }
   for (const event of document.roleAcceptances ?? []) {
-    if (!Array.isArray(event.matches) || !Array.isArray(event.requests)) throw new Error("Invalid role update collections.");
     for (const receipt of event.requests) {
       request(receipt.id);
       if (receipt.scope !== "home") checkReferences([receipt.scope], sourcesByPerson);

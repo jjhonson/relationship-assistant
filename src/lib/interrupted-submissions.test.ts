@@ -5,7 +5,7 @@ import { submitHomeText } from "../app/home/actions";
 import { saveUserMoment } from "../app/moments/actions";
 import { saveQuickCaptureWithoutRedirect } from "../app/relationships/capture-actions";
 import { createManualRelationshipRecord } from "./relationship-record";
-import { listPersonalMoments, saveRelationship, setPersonalMomentConsideration } from "./relationship-store";
+import { listPersonalMoments, savePersonalMoment, saveRelationship, setPersonalMomentConsideration } from "./relationship-store";
 
 vi.mock("next/cache", () => ({revalidatePath: vi.fn()}));
 vi.mock("next/navigation", () => ({redirect: vi.fn()}));
@@ -97,4 +97,29 @@ it("replaying an authored capture uses its scoped receipt without another model 
   await expect(saveQuickCaptureWithoutRedirect(other.id,form)).rejects.toThrow("different material");
   expect(document.captures).toHaveLength(1);
   expect(model).toHaveBeenCalledTimes(1);
+});
+
+it("the Home classifier is called once when a note commits but both acknowledgements are unavailable", async () => {
+  const person = await saveRelationship(createManualRelationshipRecord("Fictional Rowan"));
+  vi.stubEnv("OPENAI_API_KEY", "synthetic-key");
+  model.mockImplementation(() => Response.json({output:[{content:[{type:"output_text",text:JSON.stringify({
+    kind:"note", source:"unspecified", dateEvidence:"unknown", interactionDate:"", summary:"A fictional note", question:"",
+  })}]}]}));
+  const input = {text:"Fictional Rowan makes ceramics.",submissionId:randomUUID(),choices:{kind:"note" as const,relationshipId:person.id}};
+  const before = writes;
+  loseAck = true;
+  expect(await submitHomeText(input)).toMatchObject({state:"failed",stage:"save"});
+  expect(model).toHaveBeenCalledTimes(1);
+  readsUnavailable = false;
+  expect(await submitHomeText(input)).toMatchObject({state:"saved",destination:"/captures/" + document.captures[0].id});
+  expect(await submitHomeText({...input,choices:{...input.choices,relationshipId:randomUUID()}})).toMatchObject({state:"failed"});
+  expect(model).toHaveBeenCalledTimes(1);
+  expect(writes).toBe(before + 1);
+});
+
+it("case-equivalent request IDs cannot produce a second receipt", async () => {
+  const id = "eeeeeeee-eeee-4eee-8eee-eeeeeeeeeeee";
+  await savePersonalMoment({description:"Fictional note", requestId:id});
+  await expect(savePersonalMoment({description:"Another note", requestId:id.toUpperCase()})).rejects.toThrow("different material");
+  expect(document.moments).toHaveLength(1);
 });

@@ -90,10 +90,14 @@ for (const [field, action, values] of edits) {
     expect(redirect).toHaveBeenCalledWith("/relationships/" + person.id + "?editConflict=" + field);
     expect(document).toEqual(changed);
   });
-  it(field + " survives evidence and decisions committed after the edit", async () => {
+  it(field + " survives a concurrent decision that retries after the edit commits", async () => {
+    const original = structuredClone(document);
     await edit();
     const edited = structuredClone(document.relationships[0]);
+    competing = document;
+    document = original;
     await evidenceAndDecisions();
+    expect(conflicts).toBe(1);
     expect(document.relationships[0]).toMatchObject({personLabel: edited.personLabel,
       relationshipContexts: edited.relationshipContexts, relationshipRoles: edited.relationshipRoles,
       ...(edited.intention ? { intention: edited.intention } : {}), openLoops: []});
@@ -109,4 +113,21 @@ it("exhausted conflicts and a duplicate create leave committed data intact", asy
   await expect(correctRelationshipName(person.id, relationshipEditBasis(person, "name"), form)).rejects.toThrow("retry");
   expect(conflicts).toBe(4);
   expect(document).toEqual(original);
+});
+
+it("concurrent owner labels and intention are retained in either commit order", async () => {
+  for (const order of [[edits[1], edits[2]], [edits[2], edits[1]]]) {
+    const initial = structuredClone(document);
+    for (const [index, [field, action, values]] of order.entries()) {
+      const form = new FormData();
+      for (const [key, value] of Object.entries(values)) form.set(key, value);
+      if (index === 1) { competing = document; document = initial; }
+      await action(person.id, relationshipEditBasis(person, field), form);
+    }
+    expect(document.relationships[0]).toMatchObject({
+      relationshipContexts: ["Family"], relationshipRoles: ["Friend"], intention: {mode:"Stay Close"},
+    });
+    document = initial;
+  }
+  expect(conflicts).toBe(2);
 });
