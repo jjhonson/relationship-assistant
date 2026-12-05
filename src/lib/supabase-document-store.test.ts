@@ -108,6 +108,23 @@ describe("server-only Supabase relationship document adapter", () => {
     expect(JSON.parse(mock.mock.calls[1][1].body).p_expected_revision).toBe(-1);
   });
 
+  it.each(["network", "gateway", "invalid-revision"])("confirms a lost %s acknowledgement only by exact read-back", async (failure) => {
+    configure();
+    const initial = {version:1, relationships:[]};
+    const next = {version:1, relationships:["Fictional"]};
+    for (const confirmed of [true, false]) {
+      const gateway = vi.fn().mockResolvedValueOnce(reply({revision:0, document:initial}));
+      if (failure === "network") gateway.mockRejectedValueOnce(Error());
+      else gateway.mockResolvedValueOnce(failure === "gateway" ? reply({},502) : reply(0));
+      gateway.mockResolvedValueOnce(reply({revision:1, document:confirmed ? next : initial}));
+      vi.stubGlobal("fetch", gateway);
+      const save = mutateSupabaseDocument(x => x as typeof next, d => {d.relationships.push("Fictional"); return 7;});
+      if (confirmed) await expect(save).resolves.toBe(7);
+      else await expect(save).rejects.toThrow("could not be confirmed");
+      expect(gateway.mock.calls.filter(([url]) => url.endsWith("ra_store_write"))).toHaveLength(1);
+    }
+  });
+
   it("never silently writes to local JSON if the remote database fails", async () => {
     configure();
     const mock = vi.fn()

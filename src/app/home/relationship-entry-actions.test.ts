@@ -6,6 +6,7 @@ const mocks=vi.hoisted(()=>({
   revalidatePath:vi.fn(),
 }));
 vi.mock("@/lib/relationship-store",()=>({
+  readHomeSubmission: async () => ({people: await mocks.listRelationships()}),
   listRelationships:mocks.listRelationships,getRelationship:mocks.getRelationship,getCapture:mocks.getCapture,listCapturesForRelationship:mocks.listCapturesForRelationship,
   savePersonalMoment:mocks.savePersonalMoment,saveContactAssertion:mocks.saveContactAssertion,
 }));

@@ -21,7 +21,9 @@ export async function saveUserMoment(formData: FormData) {
   const reflection = String(formData.get("reflection") ?? "");
   const url = String(formData.get("url") ?? "");
   const consideration = formData.get("consider") === "on" ? "consider-people" : "private";
-  const moment = await savePersonalMoment({ description, reflection, url, consideration });
+  const requestId = formData.get("submissionId");
+  if (typeof requestId !== "string" || !requestId) throw new Error("A private save request identifier is required.");
+  const moment = await savePersonalMoment({ description, reflection, url, consideration, requestId });
   revalidatePath("/moments");
   redirect("/moments?saved=" + encodeURIComponent(moment.id));
 }

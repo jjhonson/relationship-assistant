@@ -232,9 +232,9 @@ export async function editRelationshipField(id: string, field: EditableRelations
 }
 
 /** An explicit request ID is retried atomically, never recreated after a lost response. */
-export async function saveNewCapture(
+export async function saveCaptureWithReceipt(
   note: string, contextRelationshipId: string | null = null,
-  options: { requestId?: string; reportedInteractionAt?: string } = {},
+  options: { requestId?: string; reportedInteractionAt?: string; submissionDigest?: string } = {},
 ) {
   validateSubmissionId(options.requestId);
   if (options.reportedInteractionAt && !validDay(options.reportedInteractionAt)) {
@@ -247,12 +247,12 @@ export async function saveNewCapture(
     if (id) {
       const existing = store.captures.find((capture) => capture.requestId === id);
       if (existing) {
-        if (existing.source === "user-image" || existing.note !== event.note ||
+        if (existing.submissionDigest !== options.submissionDigest || existing.source === "user-image" || existing.note !== event.note ||
             existing.contextRelationshipId !== contextRelationshipId ||
             (existing.reportedInteractionAt ?? "") !== (options.reportedInteractionAt ?? "")) {
           throw new Error("This save request was already used for different text.");
         }
-        return existing;
+        return {event: existing, replayed: true};
       }
 
     }
@@ -278,8 +278,21 @@ export async function saveNewCapture(
           }],
       };
     }
-    return event;
+    return {event, replayed: false};
   });
+}
+
+export async function saveNewCapture(...args: Parameters<typeof saveCaptureWithReceipt>) {
+  return (await saveCaptureWithReceipt(...args)).event;
+}
+
+export async function readHomeSubmission(id: string) {
+  const store = await readStore();
+  return {
+    people: [...store.relationships].sort((a, b) => a.personLabel.localeCompare(b.personLabel)),
+    capture: store.captures.find(item => item.requestId === id),
+    moment: store.moments.find(item => item.requestId === id),
+  };
 }
 
 function previousImage(store:StoreFile, requestId:string, personId:string | null) {
@@ -411,7 +424,8 @@ export async function savePersonalMoment(input: PersonalMomentInput) {
       if (existing) {
         if (existing.description !== moment.description ||
             existing.reflection !== moment.reflection || existing.url !== moment.url ||
-            existing.consideration !== moment.consideration) {
+            (existing.submittedConsideration ?? existing.consideration) !== moment.consideration ||
+            existing.submissionDigest !== moment.submissionDigest) {
           throw new Error("This save request was already used for different text.");
         }
         return existing;

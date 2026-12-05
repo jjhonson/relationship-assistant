@@ -13,7 +13,7 @@ import {
   saveCaptureInterpretation,
   saveCapturePersonResolution,
   saveConnectionDismissal,
-  saveNewCapture,
+  saveCaptureWithReceipt,
   saveNewImageCapture, previousImageReceipt,
   editRelationshipField,
 } from "@/lib/relationship-store";
@@ -98,9 +98,14 @@ export async function saveUniversalCaptureWithoutRedirect(
   } else {
     if (!note || note.length > 5_000) return { error: "Write a note of up to 5,000 characters or choose a photo." };
     try {
-      eventId = (await saveNewCapture(note, contextRelationshipId)).id;
+      const key = formData.get("submissionId");
+      const { event, replayed } = await saveCaptureWithReceipt(note, contextRelationshipId, {
+        requestId: typeof key === "string" && key ? key : undefined,
+      });
+      eventId = event.id;
+      if (replayed) return {error: null, captureId: eventId, replayed};
     } catch {
-      return { error: "The note could not be saved. Please try again." };
+      return { error: "The note save could not be confirmed. Check the record or retry this submission." };
     }
   }
 
@@ -119,12 +124,14 @@ export async function saveQuickCaptureWithoutRedirect(
   if (typeof raw !== "string") throw new Error("Note text is required.");
   const requestId = formData.get("submissionId");
   const reportedInteractionAt = formData.get("reportedInteractionAt");
-  const event = await saveNewCapture(raw, contextRelationshipId, {
+  const digest = formData.get("submissionDigest");
+  const { event, replayed } = await saveCaptureWithReceipt(raw, contextRelationshipId, {
+    submissionDigest: typeof digest === "string" ? digest : undefined,
     requestId: typeof requestId === "string" && requestId ? requestId : undefined,
     reportedInteractionAt: typeof reportedInteractionAt === "string" && reportedInteractionAt
       ? reportedInteractionAt : undefined,
   });
-  await interpretIfAvailable(event.id);
+  if (!replayed) await interpretIfAvailable(event.id);
   revalidatePath("/relationships");
   if (contextRelationshipId) revalidatePath("/relationships/" + contextRelationshipId);
   return { captureId: event.id };

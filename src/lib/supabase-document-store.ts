@@ -1,8 +1,12 @@
 import "server-only";
+import { isDeepStrictEqual } from "node:util";
 import { assertDatasetPurpose, getDatasetMode, prepareDatasetForWrite, resolveDatasetProfile, type DatasetProfile } from "../../scripts/dataset-profile.mjs";
 
 type Snapshot = { revision: number; document: unknown };
 class Conflict extends Error {}
+class UnconfirmedWrite extends Error {
+  constructor() { super("The save could not be confirmed. Check the saved record before retrying this submission."); }
+}
 export function isSupabaseStorageEnabled(): boolean {
   const purpose = getDatasetMode();
   if (purpose === "personal" && process.env.NODE_ENV !== "production")
@@ -25,7 +29,10 @@ async function rpc(profile: DatasetProfile, name: "ra_store_read" | "ra_store_wr
       headers: { apikey: secret, "Content-Type": "application/json", Accept: "application/json" },
       body: JSON.stringify(body), cache: "no-store",
     });
-  } catch { throw new Error("Private database unavailable. Nothing was saved."); }
+  } catch {
+    if (name === "ra_store_write") throw new UnconfirmedWrite();
+    throw new Error("Private database unavailable during read.");
+  }
   if (!response.ok) {
     let code = "";
     try {
@@ -34,10 +41,14 @@ async function rpc(profile: DatasetProfile, name: "ra_store_read" | "ra_store_wr
           typeof data.code === "string") code = data.code;
     } catch { /* Do not expose provider errors or credentials. */ }
     if (code === "40001" || code === "23505") throw new Conflict();
-    throw new Error("Private database request failed. Nothing was saved.");
+    if (name === "ra_store_write" && (response.status >= 500 || response.status === 408)) throw new UnconfirmedWrite();
+    throw new Error(name === "ra_store_write" ? "Private database rejected the write. Nothing was saved." : "Private database read failed.");
   }
   try { return await response.json() as unknown; }
-  catch { throw new Error("Invalid private database response."); }
+  catch {
+    if (name === "ra_store_write") throw new UnconfirmedWrite();
+    throw new Error("Invalid private database response.");
+  }
 }
 async function read(profile: DatasetProfile): Promise<Snapshot | null> {
   const result = await rpc(profile, "ra_store_read", { p_owner_id: profile.ownerId });
@@ -55,11 +66,19 @@ export async function readSupabaseDocument(): Promise<Snapshot | null> {
 }
 async function write(profile: DatasetProfile, document: unknown, previous: number) {
   const prepared = prepareDatasetForWrite(document, profile.mode, previous);
-  const result = await rpc(profile, "ra_store_write", {
-    p_owner_id: profile.ownerId, p_expected_revision: previous, p_document: prepared,
-  });
-  if (typeof result !== "number" || !Number.isSafeInteger(result) || result !== previous + 1)
-    throw new Error("Invalid committed database revision.");
+  try {
+    const result = await rpc(profile, "ra_store_write", {
+      p_owner_id: profile.ownerId, p_expected_revision: previous, p_document: prepared,
+    });
+    if (result !== previous + 1) throw new UnconfirmedWrite();
+  } catch (error) {
+    if (!(error instanceof UnconfirmedWrite)) throw error;
+    // A lost response can follow COMMIT. Read only, using the same project,
+    // purpose and owner. Never replay an indeterminate write automatically.
+    const receipt = await read(profile).catch(() => null);
+    if (receipt?.revision !== previous + 1 ||
+        !isDeepStrictEqual(receipt.document, JSON.parse(JSON.stringify(prepared)))) throw error;
+  }
 }
 /** Rebase each domain mutation against fresh data on a concurrent write. */
 export async function mutateSupabaseDocument<TDoc, TResult>(

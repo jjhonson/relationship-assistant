@@ -1,6 +1,6 @@
 "use client";
 
-import { useActionState } from "react";
+import { useActionState, useRef } from "react";
 import { saveUniversalCapture } from "@/app/relationships/capture-actions";
 
 export default function QuickCaptureForm({
@@ -10,6 +10,7 @@ export default function QuickCaptureForm({
   contextRelationshipId?: string | null;
   compact?: boolean;
 }) {
+  const requestId = useRef("");
   const [state, action, pending] = useActionState(
     saveUniversalCapture.bind(null, contextRelationshipId), { error: null },
   );
@@ -21,7 +22,11 @@ export default function QuickCaptureForm({
         Write what you remember or choose a photo of a card, note, or other memento. Tell us who it&apos;s about if the photo alone isn&apos;t clear.
         You can use dictation. No contact details required.
       </p>
-      <form action={action} className="mt-4 space-y-3">
+      <form action={form => {
+        if (!requestId.current) requestId.current = crypto.randomUUID();
+        form.set("submissionId", requestId.current);
+        action(form);
+      }} onChange={() => { requestId.current = ""; }} className="mt-4 space-y-3">
         <label className="block text-sm font-medium text-stone-700" htmlFor={contextRelationshipId ? "note-person" : "note-all"}>
           Your note or context (optional with a photo)
         </label>
