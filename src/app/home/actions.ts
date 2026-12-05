@@ -5,6 +5,9 @@ import { requirePrivateAlphaRuntime } from "@/lib/private-alpha-runtime";
 import { revalidatePath } from "next/cache";
 import { interpretConversationalCapture, introducedEmail, looksLikePastedConversation, type CaptureKind, type CaptureSource } from "@/lib/conversational-capture";
 import { suggestHomePerson, transcriptParticipantHint } from "@/lib/home-identity";
+import type { DialogueContext } from "@/lib/dialogue-intents";
+import { canReviewGmail, handleDialogueTurn } from "@/lib/dialogue-turn";
+import { attributedMeeting, conflictingParticipant, hasAssignableExport, exportAssignment, framedMeeting, hasMeetingIntroduction, needsSpeakerLabels } from "@/lib/framed-meeting";
 import { priorPastedReceipt, pastedCaptureDestination } from "@/lib/pasted-submission";
 import { parseContactAssertions, priorContactAssertionReceipt, contactAssertionDestination, ContactAssertionEmailConflictError } from "@/lib/contact-assertions";
 import { mayProposeContactEdit } from "@/lib/contact-edit-review";
@@ -19,6 +22,12 @@ import { saveReviewedPersonCapture } from "@/app/relationships/conversational-ac
 import { learnFromNewPastedConversation } from "@/app/relationships/actions";
 import { saveQuickCaptureWithoutRedirect, saveUniversalCaptureWithoutRedirect } from "@/app/relationships/capture-actions";
 import { interpretRelationshipEntry, scopedInputGuard } from "@/lib/relationship-entry";
+
+function pastedReceiptReply(people: Array<{id:string;personLabel:string}>, receipt:{relationshipId:string;sourceId:string}) {
+  const person = people.find(item=>item.id===receipt.relationshipId)!;
+  return {state:"saved" as const,destination:pastedCaptureDestination(person.id,receipt.sourceId),
+    dialogue:{personId:person.id,personLabel:person.personLabel},message:"This conversation was already saved."};
+}
 
 function localToday() {
   return new Intl.DateTimeFormat("en-CA", {
@@ -55,7 +64,9 @@ export type ReviewedHomeInput = {
   relationshipId: string;
   newPersonLabel?: string;
   submissionId?: string;
+  matchedFrameId?: string;
   fromRelationshipRecord?: boolean;
+  ownerSpeaker?: string;
 };
 
 /** A confirmed input uses one existing retention path, never an automatic relationship merge. */
@@ -92,6 +103,7 @@ export async function saveHomeInput(input: ReviewedHomeInput) {
     form.set("source", input.source);
     form.set("interactionDate", input.interactionDate);
     form.set("transcript", input.text);
+    if (input.ownerSpeaker) form.set("ownerSpeaker",input.ownerSpeaker);
     if (input.submissionId) form.set("submissionId", input.submissionId);
     const saved = await learnFromNewPastedConversation(input.newPersonLabel, form);
     revalidatePath("/");
@@ -116,6 +128,8 @@ export async function saveHomeInput(input: ReviewedHomeInput) {
     source: input.source,
     interactionDate: input.interactionDate,
     submissionId: input.submissionId,
+    ...(input.matchedFrameId ? {matchedFrameId:input.matchedFrameId} : {}),
+    ...(input.ownerSpeaker ? {ownerSpeaker:input.ownerSpeaker} : {}),
     ...(input.fromRelationshipRecord === true ? { returnToRelationship: true } : {}),
   });
   revalidatePath("/");
@@ -125,10 +139,12 @@ export async function saveHomeInput(input: ReviewedHomeInput) {
 /** Same one-input Home, existing photo pipeline; nothing is stored until the user clicks Save. */
 export async function saveHomePhotoInput(formData: FormData, contextRelationshipId?: string) {
   requirePrivateAlphaRuntime();
-  if (contextRelationshipId && !(await getRelationship(contextRelationshipId))) {
-    throw new Error("The selected relationship is no longer available.");
+  if (contextRelationshipId) {
+    const person = await getRelationship(contextRelationshipId);
+    const expectedLabel = formData.get("expectedPersonLabel");
+    if (!person || (expectedLabel && expectedLabel !== person.personLabel)) throw new Error("The selected relationship changed.");
   }
-  if (contextRelationshipId && typeof formData.get("note") === "string" && scopedInputGuard(String(formData.get("note"))) !== "none") {
+  if (typeof formData.get("note") === "string" && scopedInputGuard(String(formData.get("note"))) !== "none") {
     throw new Error("Questions or corrections with photo attachments are not supported. Nothing was saved.");
   }
   const file = formData.get("photo");
@@ -140,7 +156,7 @@ export async function saveHomePhotoInput(formData: FormData, contextRelationship
     throw new Error(result.error ?? "Photo save could not be confirmed.");
   }
   revalidatePath("/");
-  return { destination: await savedCaptureDestination(result.captureId, contextRelationshipId, getCapture) };
+  return { destination: await savedCaptureDestination(result.captureId, contextRelationshipId, getCapture), ...(result.replayed ? {replayed:true} : {}) };
 }
 
 /**
@@ -152,6 +168,11 @@ export async function submitHomeText(input: {
   text: string;
   submissionId: string;
   choices?: HomeCaptureChoices;
+  dialogue?: DialogueContext;
+  moments?: boolean;
+  momentUrl?: string;
+  considerMoment?: boolean;
+  useRoleForHome?: boolean;
   importedTextFile?: boolean;
   contextRelationshipId?: string;
 }) {
@@ -165,24 +186,62 @@ export async function submitHomeText(input: {
   let stage: CaptureFailureStage = "read";
   try {
   const today = localToday();
+  if (/^\s*(?:>|["“])/.test(input.text)) return {state:"answer" as const,message:"Is this a conversation you want to save? Introduce the person and date in your own words.",offline:false,evidence:[],retainInput:true};
   const known = await listRelationships();
+  if(input.contextRelationshipId && !known.some(person=>person.id===input.contextRelationshipId))
+    throw new Error("The open relationship is no longer available.");
+  const turn = await handleDialogueTurn(input,known,today);
+  if (turn) {
+    if (turn.state === "saved") { revalidatePath("/","layout"); }
+    return turn;
+  }
+  if (input.moments && !framedMeeting(input.text)) return {state:"answer" as const, message:"For copied material, introduce a dated conversation and identify the speakers. To save a private moment, enter your own account.",offline:false,evidence:[],retainInput:true};
   const corrected=priorContactAssertionReceipt(known,input);
   if(corrected.kind==="saved")return {state:"saved" as const,destination:contactAssertionDestination(corrected.relationshipId,input.submissionId)};
   if(corrected.kind==="conflict")return {state:"failed" as const,stage:"validate" as const,message:"This save attempt belongs to different saved material."};
   const receipt=priorPastedReceipt(known,input);
-  if(receipt.kind==="saved")return {state:"saved" as const,destination:pastedCaptureDestination(receipt.relationshipId,receipt.sourceId)};
+  if(receipt.kind==="saved")return pastedReceiptReply(known,receipt);
   if(receipt.kind==="conflict")return {state:"failed" as const,stage:"validate" as const,
     message:"This save attempt is already associated with different saved material. Check the relationship before starting a new entry."};
   if(!input.contextRelationshipId&&!input.importedTextFile&&!looksLikePastedConversation(input.text)){
     const networkAnswer=answerNetworkQuestion(input.text,known,today);
     if(networkAnswer)return networkAnswer;
   }
+  if (!input.contextRelationshipId && !introducedEmail(input.text) && !parseMeetingExport(input.text) && !hasMeetingIntroduction(input.text) &&
+      scopedInputGuard(input.text) !== "none") return {state:"answer" as const,message:"Use a person’s record for a question, or ask me to prepare for a conversation with their full name.",offline:false,evidence:[],retainInput:true};
   stage="validate";
-  if(hasMultipleMeetingTranscriptSections(input.text))return {state:"answer" as const,message:"I found more than one transcript section. Please confirm which meeting you want to save. Nothing was saved; your input is still here.",evidence:[],offline:false,retainInput:true};
-  const pageContext = input.contextRelationshipId
-    ? known.find((person) => person.id === input.contextRelationshipId) : undefined;
-  if (input.contextRelationshipId && !pageContext) {
-    throw new Error("The open relationship is no longer available.");
+  const pageContext = known.find(person => person.id === input.contextRelationshipId);
+  const chosenLabel = known.find(person => person.id === input.choices?.relationshipId)?.personLabel
+    ?? input.choices?.newPersonLabel;
+  const ownerName = process.env.RELATIONSHIP_USER_LABEL ?? "Jason";
+  const offlinePreview = !process.env.OPENAI_API_KEY && process.env.NODE_ENV === "development" &&
+    process.env.RA_DATASET_MODE === "fictional" && process.env.RA_STORAGE_BACKEND === "json";
+  const frame = framedMeeting(input.text) ?? exportAssignment(input.text, pageContext?.personLabel ?? chosenLabel, ownerName, offlinePreview);
+  if (hasMultipleMeetingTranscriptSections(frame?.document ?? input.text)) return {
+    state:"answer" as const,message:"There is more than one transcript. Select one meeting to save.",evidence:[],offline:false,retainInput:true,
+  };
+  if (!frame && hasMeetingIntroduction(input.text) && input.text.includes("\n")) return {
+    state:"answer" as const,message:"Please name one focal person in the introduction and identify the two speakers.",evidence:[],offline:false,retainInput:true,
+  };
+  if (frame && conflictingParticipant(frame,known,ownerName)) return {
+    state:"answer" as const,message:"The meeting roster names a different saved participant. Check the selected meeting.",evidence:[],offline:false,retainInput:true,
+  };
+  if (frame && (frame.labels.length !== 2 || frame.participants.length > 2 || !frame.turns)) return {
+    state:"answer" as const, message:"I couldn’t identify two complete speaker turns. Check the first speaker label and any additional speakers.", evidence:[], offline:false, retainInput:true,
+  };
+  if (frame && !frame.labels.some(label => attributedMeeting(frame,label,ownerName))) return {
+    state:"answer" as const,message:"The speaker labels conflict with the named participants. Check the labels in this copy.",
+    evidence:[],offline:false,retainInput:true,
+  };
+  if (!frame && offlinePreview && hasAssignableExport(input.text) && !pageContext && !chosenLabel && !input.choices?.relationshipId) {
+    return {state:"clarify" as const,field:"person" as const,kind:"conversation" as const,question:"Who was this meeting with?",choices:{kind:"conversation" as const}};
+  }
+  if (!frame && !introducedEmail(input.text) && looksLikePastedConversation(input.text) &&
+      needsSpeakerLabels(input.text,pageContext?.personLabel,ownerName)) {
+    if (!pageContext && !chosenLabel && parseMeetingExport(input.text) && !input.choices?.relationshipId) return {
+      state:"clarify" as const,field:"person" as const,kind:"conversation" as const,question:"Who was this meeting with?",choices:{kind:"conversation" as const},
+    };
+    return {state:"answer" as const,message:"I couldn’t identify which statements belong to whom. Check the participant names and speaker boundaries.",evidence:[],offline:false,retainInput:true};
   }
   const chosenId = input.choices?.relationshipId;
   const chosenPerson = chosenId && chosenId !== "__new__"
@@ -204,7 +263,16 @@ export async function submitHomeText(input: {
     !!reviewedSource&&["meeting","email","messages","notes","unspecified"].includes(reviewedSource)&&
     looksLikePastedConversation(input.text)&&scopedInputGuard(input.text)==="none";
   stage="interpret";
-  if (pageContext) {
+  if (frame) {
+    const exact = people.filter(person => person.label.toLowerCase() === frame.name.toLowerCase());
+    if ((chosenId==="__new__" && input.choices?.newPersonLabel?.trim().toLowerCase() !== frame.name.toLowerCase()) ||
+        (pageContext && !exact.some(person => person.id === pageContext.id)) ||
+        (pageContext && chosenId && chosenId !== pageContext.id) ||
+        (chosenId && exact.length && !exact.some(person => person.id === chosenId))) {
+      return {state:"answer" as const,message:"The named participant conflicts with the selected record. Check the introduction or open the correct person.",evidence:[],offline:false,retainInput:true};
+    }
+    interpretation = {kind:"conversation" as const,source:"meeting" as const,interactionDate:"",dateEvidence:"unknown" as const,summary:"Introduced conversation",question:""};
+  } else if (pageContext) {
     const sender=introduced?.counterparty.toLowerCase().trim();
     const exact=sender?known.filter(person=>person.personLabel.trim().toLowerCase()===sender):[];
     const matches=sender?(exact.length?exact:sender.includes(" ")?[]:known.filter(person=>person.personLabel.trim().toLowerCase().split(/\s+/)[0]===sender)):[];
@@ -276,6 +344,7 @@ export async function submitHomeText(input: {
   stage="validate";
   const plan = planHomeCapture({
     text: input.text,
+    frame, ownerName,
     interpretation,
     people: known.map((person) => ({ id: person.id, label: person.personLabel })),
     today,
@@ -300,8 +369,22 @@ export async function submitHomeText(input: {
     interactionDate: plan.interactionDate,
     submissionId: input.submissionId,
     fromRelationshipRecord: !!pageContext,
+    ownerSpeaker: plan.choices.ownerSpeaker,
+    matchedFrameId: frame && !pageContext && chosenPerson ? chosenPerson.id : undefined,
   });
-  return { state: "saved" as const, destination: saved.destination };
+  const destinationPerson = /^\/relationships\/([^/?#]+)/.exec(saved.destination)?.[1];
+  const captureId = /^\/captures\/([^/?#]+)/.exec(saved.destination)?.[1];
+  const capture = captureId && plan.relationshipId ? await getCapture(decodeURIComponent(captureId)) : null;
+  const linkedId = capture?.contextRelationshipId === plan.relationshipId && capture?.people.some(p=>p.resolution==="linked" && p.relationshipId===plan.relationshipId)
+    ? plan.relationshipId : null;
+  const savedPerson = destinationPerson ? await getRelationship(decodeURIComponent(destinationPerson)) : linkedId ? await getRelationship(linkedId) : undefined;
+  const source = savedPerson?.sources.find(s=>s.id==="pasted:"+input.submissionId);
+  const askOrigin = !!source && savedPerson?.sources.filter(s=>s.id.startsWith("pasted:")).length === 1 && !savedPerson.durableFacts.some(f=>/shared history|how we met/i.test(f.label));
+  const offerGmail = !!source && !!savedPerson && !askOrigin && canReviewGmail(savedPerson.id);
+  const receiptText = frame && !options.apiKey ? "Recorded the meeting and recognized details using local phrase matching." : "Saved.";
+  return { state: "saved" as const, destination: saved.destination,
+    ...(savedPerson ? {dialogue:{personId:savedPerson.id,personLabel:savedPerson.personLabel,...(askOrigin ? {introductionSource:source.id} : {}),...(offerGmail ? {offeredGmail:true} : {})}} : {}),
+    message:receiptText+(askOrigin ? " How did you meet?" : offerGmail ? " Would you like to review Gmail enrichment for this person?" : "") };
   }catch(cause){
     if(cause instanceof ContactAssertionEmailConflictError)
       return {state:"answer" as const,message:"That email address is already associated with another saved person. Nothing was changed; your input is still here.",evidence:[],offline:false,retainInput:true};
@@ -312,7 +395,7 @@ export async function submitHomeText(input: {
         const correction=priorContactAssertionReceipt(savedPeople,input);
         if(correction.kind==="saved")return {state:"saved" as const,destination:contactAssertionDestination(correction.relationshipId,input.submissionId)};
         const receipt=priorPastedReceipt(savedPeople,input);
-        if(receipt.kind==="saved")return {state:"saved" as const,destination:pastedCaptureDestination(receipt.relationshipId,receipt.sourceId)};
+        if(receipt.kind==="saved")return pastedReceiptReply(savedPeople,receipt);
       }catch{/* Cannot establish a receipt; never claim the write did not happen. */}
     }
     return {state:"failed" as const,stage:failure,message:captureFailureMessage(failure,cause instanceof CapturePipelineError?cause.modelFailure:captureModelFailure(cause))};

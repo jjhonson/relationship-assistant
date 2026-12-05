@@ -25,12 +25,12 @@ export function isUuid(value) {
 export function validateStore(document) {
   if (!document || typeof document !== "object" || Array.isArray(document) ||
       document.version !== 1 || !Array.isArray(document.relationships) ||
-      ["captures", "moments", "connectionJourneys"].some(
+      ["captures", "moments", "connectionJourneys", "roleAcceptances"].some(
         (name) => document[name] !== undefined && !Array.isArray(document[name])
       )) {
     throw new Error("Unsupported relationship data version or collection shape.");
   }
-  for (const name of ["relationships", "captures", "moments", "connectionJourneys"]) {
+  for (const name of ["relationships", "captures", "moments", "connectionJourneys", "roleAcceptances"]) {
     const seen = new Set();
     for (const record of document[name] ?? []) {
       if (!record || typeof record !== "object" || Array.isArray(record) ||

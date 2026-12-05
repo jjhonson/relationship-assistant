@@ -1,5 +1,5 @@
 import type { RelationshipRecord, RelationshipSource } from "./relationship-record";
-import { isRoutineCourtesy } from "./contact-normalization";
+import { isConditionalIntention, isRoutineCourtesy } from "./contact-normalization";
 
 /**
  * On-demand, read-only connection ideas. This is deliberately not an outreach
@@ -152,7 +152,7 @@ export function buildConnectionCandidates(
   for (const [index, commitment] of (record.openLoops ?? []).slice(0, 10).entries()) {
     // Never offer another person's promise as a task for this user.
     if (commitment.status === "Unclear" || !userOwnsCommitment(commitment.owner, userLabel) ||
-        (!commitment.userConfirmed && isRoutineCourtesy(commitment.commitment))) continue;
+        (!commitment.userConfirmed && (isRoutineCourtesy(commitment.commitment) || isConditionalIntention(commitment.commitment)))) continue;
     candidates.push({
       id: "commitment:" + index, kind: "commitment",
       description: commitment.commitment, observedAt: "",

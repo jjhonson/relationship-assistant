@@ -72,7 +72,7 @@ function matchPerson(person:RelationshipRecord,query:RoleQuery,today:string):Hit
       const primary=field.primary===item;
       const confirmed=primary&&!!field.userConfirmedOn;
       const sources=item.observations.filter(source=>source.attribution==="value"&&validPastDate(source.observedAt,today))
-        .map(({label,source,observedAt})=>({label,source,observedAt}));
+        .map(({id,label,source,observedAt})=>({id,label,source,observedAt}));
       add(item.value,item.observedAt,
         confirmed?"User-confirmed title"+(field.newerContradiction?"; newer evidence differs":""):
           primary?"Latest recorded title; not verified current":
@@ -88,7 +88,7 @@ function matchPerson(person:RelationshipRecord,query:RoleQuery,today:string):Hit
     const sources=fact.sourceIds.flatMap(id=>{
       const s=known.get(id);
       return s&&s.observedAt===fact.lastObservedAt&&validPastDate(s.observedAt,today)?
-        [{label:s.label,source:s.source,observedAt:s.observedAt}]:[];
+        [{id:s.id,label:s.label,source:s.source,observedAt:s.observedAt}]:[];
     });
     add("code" in role?role.title:fact.value,fact.lastObservedAt,"Explicitly recorded former role",1,sources);
   }
@@ -105,7 +105,7 @@ export function findNetworkRoleMatches(query:RoleQuery,people:readonly Relations
 export function answerNetworkRoleQuestion(text:string,people:readonly RelationshipRecord[],today:string):PersonEntryAnswer|null{
   const query=parseNetworkRoleQuery(text);
   if(!query)return null;
-  const base={state:"answer" as const,offline:false,retainInput:false};
+  const base={state:"answer" as const,offline:false,retainInput:false,peopleResult:true};
   if("message" in query)return {...base,message:query.message,evidence:[]};
   const matches=findNetworkRoleMatches(query,people,today);
   const latest=matches.filter(hit=>hit.rank===0).length;

@@ -3,7 +3,7 @@ import { createHash, randomUUID } from "node:crypto";
 import { validPastDate } from "./connection-journey";
 import { captureLocalDay } from "./capture-calendar";
 import { locationMeaning } from "./location-meaning";
-import { workContactField } from "./contact-normalization";
+import { isConditionalIntention, isRoutineCourtesy, workContactField } from "./contact-normalization";
 import type {
   RelationshipContextValue,
   RelationshipInference,
@@ -23,6 +23,9 @@ export type RelationshipSource = {
   label: string;
   // Hash of unsaved pasted transcript + dated/source metadata, solely for retry identity.
   submissionDigest?: string;
+  roleUpdateBasis?: string;
+  roleUpdateDismissed?: true;
+  ownerObservations?: import("./meeting-observations").OwnerObservation[];
   /** The source supplied month/day but omitted the year. */
   assumedMeetingYear?: true;
   /** The supplied event date conflicts with, or cannot verify, the source header. */
@@ -685,7 +688,7 @@ function mergeActiveOpenLoops(
   const result = [...record.openLoops];
   const sources = new Map(record.sources.map(item => [item.id, item]));
   for (const item of incoming) {
-    if (!item.commitment.trim() || !item.owner.trim()) continue;
+    if (!item.commitment.trim() || !item.owner.trim() || isConditionalIntention(item.commitment) || isRoutineCourtesy(item.commitment)) continue;
     const key = openLoopKey(item);
     if (wasActionableMemoryRetired(record, key, source.id) ||
         record.actionableMemoryFeedback?.some(feedback => feedback.kind === "open-loop" &&

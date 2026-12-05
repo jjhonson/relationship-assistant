@@ -2,9 +2,10 @@ import { createHash } from "node:crypto";
 import type { RelationshipRecord } from "./relationship-record";
 import type { HomeCaptureChoices } from "./home-direct-capture";
 
-export function pastedSubmissionDigest(input: {transcript:string;interactionDate:string;sourceLabel:string;newPersonLabel?:string}) {
+export function pastedSubmissionDigest(input: {transcript:string;interactionDate:string;sourceLabel:string;newPersonLabel?:string;ownerSpeaker?:string}) {
   return createHash("sha256").update(JSON.stringify({
     interactionDate:input.interactionDate,sourceLabel:input.sourceLabel,transcript:input.transcript.trim(),
+    ...(input.ownerSpeaker ? {ownerSpeaker:input.ownerSpeaker} : {}),
     ...(input.newPersonLabel === undefined ? {} : {newPersonLabel:input.newPersonLabel}),
   })).digest("hex");
 }
@@ -24,7 +25,7 @@ export function priorPastedReceipt(people:readonly RelationshipRecord[], input: 
        (!!choices.newPersonLabel&&choices.newPersonLabel.trim()!==person.personLabel)))||
      (choices?.interactionDate&&choices.interactionDate!==source.observedAt)||
      !source.submissionDigest)return {kind:"conflict"};
-  const fields={transcript:input.text,interactionDate:source.observedAt,sourceLabel:source.label};
+  const fields={ownerSpeaker:choices?.ownerSpeaker,transcript:input.text,interactionDate:source.observedAt,sourceLabel:source.label};
   const existing=pastedSubmissionDigest(fields);
   const created=person.id===input.submissionId?pastedSubmissionDigest({...fields,newPersonLabel:person.personLabel}):null;
   if(source.submissionDigest!==existing&&source.submissionDigest!==created)return {kind:"conflict"};
@@ -37,7 +38,7 @@ export function priorPastedReceipt(people:readonly RelationshipRecord[], input: 
  * Legacy new-person captures bind the originally supplied person label.
  */
 export function exactPreviouslyPastedConversation(record:RelationshipRecord,input:{
-  transcript:string;interactionDate:string;sourceLabel:string;
+  transcript:string;interactionDate:string;sourceLabel:string;ownerSpeaker?:string;
 }) {
   const digest=pastedSubmissionDigest(input);
   const created=pastedSubmissionDigest({...input,newPersonLabel:record.personLabel});

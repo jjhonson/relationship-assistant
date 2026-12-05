@@ -17,6 +17,9 @@ export function codespaceServerActionOrigins(env: {
 
 const codespaceOrigins = codespaceServerActionOrigins(process.env);
 const nextConfig: NextConfig = {
+  ...(process.env.RA_RELEASE_PREVIEW === "fictional" ? { devIndicators: false as const } : {}),
+  // Development action traces can include form arguments and private notes.
+  logging: { serverFunctions: false },
   experimental: {
     // Still bounded by MAX_CAPTURE_IMAGE_BYTES in server-side validation.
     serverActions: {

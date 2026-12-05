@@ -14,7 +14,7 @@ import {
   saveCapturePersonResolution,
   saveConnectionDismissal,
   saveNewCapture,
-  saveNewImageCapture,
+  saveNewImageCapture, previousImageReceipt,
   saveRelationship,
 } from "@/lib/relationship-store";
 
@@ -68,6 +68,12 @@ export async function saveUniversalCaptureWithoutRedirect(
 
   let eventId: string;
   if (rawPhoto instanceof File && rawPhoto.size > 0) {
+    const key = formData.get("submissionId");
+    const requestId = typeof key === "string" && key ? key : undefined;
+    if (requestId) {
+      const previous = await previousImageReceipt(requestId,contextRelationshipId);
+      if (previous) return {error:null,captureId:previous,replayed:true};
+    }
     const apiKey = process.env.OPENAI_API_KEY ?? "";
     if (!apiKey) return { error: "Photo capture needs OpenAI configured. Nothing was saved." };
     if (rawPhoto.size > MAX_CAPTURE_IMAGE_BYTES) return { error: "Choose a photo smaller than 4 MB." };
@@ -79,7 +85,7 @@ export async function saveUniversalCaptureWithoutRedirect(
         bytes, mimeType: rawPhoto.type, note, contextPersonLabel: context?.personLabel,
       }, { apiKey, model: process.env.OPENAI_RELATIONSHIP_MODEL });
       // The original image is not saved anywhere; only extracted text and observations remain.
-      const event = await saveNewImageCapture({ note, ...observation }, contextRelationshipId);
+      const event = await saveNewImageCapture({ note, ...observation }, contextRelationshipId,requestId,context?.personLabel);
       eventId = event.id;
     } catch (error) {
       if (error instanceof Error && (
@@ -87,7 +93,7 @@ export async function saveUniversalCaptureWithoutRedirect(
         error.message.startsWith("The photo did not yield"))) {
         return { error: error.message + " The image was not saved." };
       }
-      return { error: "We could not interpret that photo. Nothing was saved. Try another image or a text note." };
+      return { error: "The photo save could not be confirmed. Check the record or retry this submission." };
     }
   } else {
     if (!note || note.length > 5_000) return { error: "Write a note of up to 5,000 characters or choose a photo." };

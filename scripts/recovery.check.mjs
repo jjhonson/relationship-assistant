@@ -22,7 +22,7 @@ const fixture = {
     id: personId,
     personLabel: "Fictional Judy",
     lastInteractionAt: "2026-11-23",
-    sources: [{ id: "capture:" + captureId, label: "Fictional running conversation", observedAt: "2026-11-22" }],
+    sources: [{ id: "capture:" + captureId, label: "Fictional running conversation", observedAt: "2026-11-22", ownerObservations: [{kind:"Interest",value:"oral history"}] }],
     durableFacts: [{ id: "fact:running", category: "Interest", value: "Considering a December 5K",
       sourceIds: ["capture:" + captureId] }],
     actionableMemoryFeedback: [{ id: "decision:fictional", disposition: "Edit",
@@ -38,6 +38,9 @@ const fixture = {
     events: [{ id: "77777777-7777-4777-8777-777777777777", kind: "reply_received",
       outcome: "Still considering a 5K" }],
   }],
+  roleAcceptances: [{id:"88888888-8888-4888-8888-888888888888",day:"2026-11-23",
+    requests:[{id:"88888888-8888-4888-8888-888888888888",scope:"home"}],
+    matches:[{personId,sourceId:"capture:"+captureId}]}],
   unknownFutureRootProperty: { retained: true },
 };
 

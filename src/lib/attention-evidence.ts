@@ -8,7 +8,7 @@ export function savedEvidenceHref(personId: string, sourceId: string) {
 export function homeAttentionReason(item: HomeOpportunity): string {
   // The card already displays the commitment. Do not reconstruct dialogue,
   // assert that the work is unfinished, or repeat the reminder.
-  if (item.kind === "cadence") return item.context;
+  if (item.kind !== "commitment") return item.context;
   return item.context === "Recorded as overdue" ? "Saved as overdue" : "Saved interpretation";
 }
 
@@ -19,7 +19,7 @@ export function homeAttentionSources(item: HomeOpportunity) {
     id: source.id,
     label: source.label + (item.kind === "cadence" && source.observedAt === item.observedAt
       ? "" : " · " + homeInteractionDate(source.observedAt)),
-    href: savedEvidenceHref(item.relationshipId, source.id),
+    href: source.href ?? savedEvidenceHref(item.relationshipId, source.id),
   }));
 }
 
@@ -29,6 +29,7 @@ export function inspectSavedEvidence(record: RelationshipRecord, id: string) {
   const source = record.sources.find(item => item.id === id);
   if (!source) return null;
   const details = [
+    ...(source.ownerObservations ?? []).map(item=>({label:"Your "+item.kind.toLowerCase()+(item.correctedAt ? " · Corrected "+item.correctedAt.slice(0,10) : ""),value:item.value})),
     ...record.openLoops.filter(loop => loop.sourceIds.includes(id)).map(loop => ({
       label: "Current recorded commitment · " + loop.owner + " · " + loop.status, value: loop.commitment,
     })),
