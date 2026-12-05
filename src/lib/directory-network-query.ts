@@ -26,10 +26,10 @@ function applied(kind:"employer"|"title",subject:string,mode:Mode,hits:RankedEvi
 
 /** Share the Home matchers, without Home's 50-result answer-display limit.
  * Never send records, source labels or transcript contents to the client. */
-export function resolveDirectoryQuestion(text:string,people:readonly RelationshipRecord[],today:string,lookup?:CityLookup):DirectoryQuestionResult{
+export function resolveDirectoryQuestion(text:string,people:readonly RelationshipRecord[],today:string,lookup?:CityLookup,selectedCityId?:number):DirectoryQuestionResult{
   if(typeof text!=="string"||!text.trim()||text.length>180||/[\r\n]/.test(text))
     return unsupported("Ask one short question about a saved employer, job title or geographic radius.");
-  const radius=resolveNetworkRadiusQuery(text,people,today,lookup);
+  const radius=resolveNetworkRadiusQuery(text,people,today,lookup,selectedCityId);
   if(radius)return radius;
   const employer=parseNetworkEmployerQuery(text);
   if(employer){

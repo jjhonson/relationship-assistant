@@ -1,5 +1,47 @@
 # Functional reliability release preview
 
+## Conversational candidate
+
+Use Mac Terminal and the GitHub CLI from the existing private SSH workflow. Copy the pinned command from the [draft PR](https://github.com/jjhonson/relationship-assistant/pull/108), or set `rev` below to its full candidate SHA. The Mac uses its existing SSH identity and needs no Node installation.
+
+```bash
+rev=PASTE_FULL_CANDIDATE_SHA
+launcher=$(gh api -H 'Accept: application/vnd.github.raw+json' "repos/jjhonson/relationship-assistant/contents/scripts/preview-release-mac.sh?ref=$rev") &&
+  bash -c "$launcher" preview "$rev"
+```
+
+Wait for the launcher to report readiness. Open Home at `http://127.0.0.1:3002/` in a private browser window. Control+C closes the tunnel and disposable fictional dataset. The launcher checks port privacy and binds both ends to loopback.
+
+### Acceptance checklist
+
+Use the same fictional workspace throughout. Start at desktop width, then repeat the navigation and source checks at 390px.
+
+1. **Start and return.** Home offers four activities above the free-form input. Select **Prepare for a conversation**, or paste `Can you help me get ready for my next chat?`. Enter Rowan Vale. With Sources closed, look for the November 15 contact, the studio booking and the field guide. The submitted interview notes and completed budget should be absent from open promises. Open Sources by keyboard, follow a dated link, then use **Resume Home conversation**. **Return to Home** shows the activities again. Try Kit Finch for the sparse answer.
+2. **Capture and recall.** Paste the fictional meeting below on Home. Confirm Ari Reed and choose **Room West** for your speaker label. Type or paste `What is their spouse’s name?`. The question stays readable and the answer is **Ellis.** Inspect the extracted memory in Source. Repeat the meeting as a text attachment with the same speaker assignment and check Ari’s History for one conversation. Try a conflicting participant on another person’s page.
+3. **Explore a person.** In People, compare Ari’s spouse and ceramic bowls, Rowan’s shared context and work, and Kit’s sparse record. Expand **Contact details** for alternatives, missing fields and evidence. Open **History and cadence** and **All memories, settings and sources**. Use **Conversation ideas** on Rowan and Kit. Open and close the saved topics beside the button. Select **Ask or update · Rowan Vale**, submit `Email: rowan.updated@example.test`, return to Rowan and expand **Contact details**. Submit `Title: Studio Director` and `Company: Vale Studio` on separate lines in one turn. Check the receipt and confirm the November 15 last contact. Enter an unsent draft, visit Moments, and return to Rowan. Resume should restore that draft. A fresh Home activity starts separately. Reload clears the session. Check attachment removal, Shift+Enter, long input and source expansion at narrow width.
+4. **Find people.** From fresh Home ask `Who has acquisition integration experience?`. Rowan led an integration and Avery supported one. Their names and reasons should be visible with sources closed. Paste `Only leaders` and check that only Rowan remains. In People try List, Map and `Who do I know within 50 miles of Denver?`. Check the Denver, CO chip and Rowan’s result. Remove the radius, add a Rowan keyword filter, then try `Within 36 km of Springfield`. Cancel once, submit again and choose a state. Removing that radius restores the keyword-filtered result.
+5. **Check private context and attention.** For two matches, save the same meeting with Bea Shore in place of Ari. On Moments select **Add a moment** and enter `I just accepted the job offer.` with the role-update box unchecked. Confirm the private moment and absence of a role event. On fresh Home paste the same report. The receipt should identify the applicable people. Inspect the intention and shared event links on their Home cards. Dismiss one and undo. In **Moments → Your world → Plans**, remove one person’s intention. Retract the role update to remove the remaining card. A separate explicit role update with **Record this role update for Home suggestions** selected can surface the remaining eligible intention. Only an outstanding user promise has **Done**.
+
+The optional browser regression, `scripts/preview-acceptance.py`, exercises a fresh loopback fictional preview from a test machine with Python Playwright and Chromium. It also simulates a committed save whose reply was lost. The Mac review workflow above requires only the launcher.
+
+```text
+Here’s a November 11th chat with Ari Reed.
+Meeting Title: Fictional studio visit
+Date: Nov. 11
+Transcript:
+Speaker 1:
+My spouse’s name is Ellis.
+
+I enjoy making
+ceramic bowls.
+Room West:
+I’ll let you know if I accept a new role.
+```
+
+Use a past meeting date when simulating on a different calendar day. Older dates without a year and conflicting dates require confirmation. The fictional preview uses local matching for supported statements and explicit speaker assignments. It can omit unrecognized details. Ambiguous boundaries or multiple meetings stay in the draft. Network search supports saved employers, titles and acquisition-integration experience. Role acceptance is the only proactive event. Matching uses earlier attributable saved intentions, remains eligible for 14 days, and initiates no outreach. Personal Moments are separate from these structured role updates. Image interpretation and Gmail import require their existing approved provider configurations and are unavailable in this preview.
+
+## Earlier reliability release
+
 Paste the launch block from PR #107 into Mac Terminal. It uses the authenticated GitHub CLI and SSH identity from the existing private Codespace workflow. The block below shows how the two commands pin both the launcher and the application to the same commit.
 
 ```bash

@@ -33,6 +33,7 @@ export const INTERACTION_INFERENCE_SYSTEM_PROMPT = [
   "- Open loops require a genuine, meaningful actionable commitment or unresolved promise. Routine courtesy (say hello, pass along greetings, give my regards, vague let's catch up, don't be a stranger) is relationship context, not a reminder. Preserve explicitly user-confirmed reminders and substantive promises.",
   "- Keep structured contact fields concise: job title alone, not a sentence, employer, employment status or dates. Preserve work history and tenure in separate attributed facts; distinguish an old position from a current one. For locations, preserve known city, region and country; do not invent a region or confuse workplace and home.",
   "- Return openLoops ONLY for genuine NEW or explicitly renewed promises supported by this source. Do not repeat prior unresolved commitments merely because they are in memory; they remain saved. Omission never establishes completion.",
+  "- A conditional intention to notify someone if circumstances change belongs in dated context. Do not strip the condition or turn it into an open loop. Routine courtesies are not commitments.",
   "- Some earlier commitments have an opaque completionToken. For completedCommitments, copy that exact token only when the attributed newly supplied material establishes actual, complete fulfillment of that particular promise. Quote a complete, short, affirmative sentence from the newly submitted dialogue or authored message. Include the action and its object. Never cite prior memory, headers, a generated summary or quoted mail history. A plan, question, partial delivery, quoted earlier material, ambiguity, conditional action or unrelated contact is not completion. Do not infer supersession merely from changed topics. If no token is available, leave the commitment unresolved. Empty array is valid and preferred to speculation.",
   "- A documented sent email can fulfill a prior commitment to send that follow-up or information. Match the specific action and timing to the existing commitment; do not close a separate obligation to deliver work or meet, or one created after the email. A suggested plan, question, aspiration, conditional next step or offer is not by itself a new commitment. Do not require a reply to establish that the user sent an email.",
   "- Stewardship opportunities are possible future reasons to engage. Do not manufacture a cadence. Prefer a concrete future change, milestone, or relevance trigger. An empty list is valid.",
@@ -218,6 +219,13 @@ export async function inferInteractionWithOpenAI(
     const parsed = JSON.parse(result.text) as InteractionExtraction & { completedCommitments?: unknown };
     validateExtraction(parsed);
     const { completedCommitments, ...extraction } = parsed;
+    // A model can omit the condition from a proposed notification. Require an
+    // independent unconditional notification turn before accepting that loop.
+    if (/\b(?:let you know|tell you|notify you|update you) if\b/i.test(input.transcript) &&
+        !/^Me: I(?: will|['’]ll) (?:tell|notify|update|let) [^.!?\n]+[.!]?$/im.test(
+          input.transcript.split("\n").filter(line=>!/\bif\b/i.test(line)).join("\n"))) {
+      extraction.openLoops = extraction.openLoops.filter(loop => !/\b(?:tell|notify|update|inform|let .+ know|new role)\b/i.test(loop.commitment));
+    }
     // Always overwrite any tokens returned directly by the model. Only tokens
     // from this request with evidence in the new interaction can reach storage.
     extraction.completedCommitmentTokens = pastedCompletionTokens(input.transcript, input.personLabel,

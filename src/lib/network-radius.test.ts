@@ -14,6 +14,7 @@ const lookup=createGeoNamesLookup({version:1,provider:"GeoNames",dataset:"cities
   [2,"Boulder","Boulder","US","United States","USA","CO","Colorado","Colorado","Boulder","Boulder",40.02,-105.27,1000],
   [3,"Boston","Boston","US","United States","USA","MA","Massachusetts","Massachusetts","Suffolk","Suffolk",42.36,-71.06,1000],
   [4,"Springfield","Springfield","US","United States","USA","MA","Massachusetts","Massachusetts","Example","Example",42.1,-72.58,1000],
+  [6,"Denver","Denver","US","United States","USA","PA","Pennsylvania","Pennsylvania","Example","Example",40.23,-76.14,2000],
   [5,"Springfield","Springfield","US","United States","USA","IL","Illinois","Illinois","Example","Example",39.78,-89.65,1000],
 ]});
 function fixture(id:string,city:string,title:string,label="Home city"){
@@ -45,8 +46,34 @@ describe("local city-radius criteria",()=>{
     expect(filterNetworkDirectory(people,defaultDirectoryFilters,[result.criterion]).map(p=>p.id)).toEqual(["a","b"]);
     expect(JSON.stringify(records)).toBe(before);
   });
-  it("requires explicit destination qualification, does not infer user location, and leaves unsupported questions unchanged",()=>{
-    for(const text of ["Who do I know within 50 miles of Springfield?","Who do I know within 50 miles of Denver?","Who do I know within 50 miles of me?","Who do I know near Boston?","Which CFOs do I know within 50 miles of Denver, CO?","Within 0 miles of Denver, CO","Within 6000 miles of Denver, CO"])
+  it("resolves common search centers independently of population and respects explicit qualifiers",()=>{
+    for (const [text,city] of [
+      ["Who do I know within 50 miles of Denver?", "Denver, CO"],
+      ["Which of these are within 50 miles of DENVER", "Denver, CO"],
+      ["Show me contacts in a 50-mile radius of Boston.", "Boston, MA"],
+      ["Within 50 miles of Denver, PA", "Denver, PA"],
+      ["Within 50 miles from Denver PA", "Denver, PA"],
+    ]) {
+      expect(resolveDirectoryQuestion(text,records,today,lookup)).toMatchObject({
+        state:"applied",criterion:{label:"Within 50 mi of "+city, unknownIds:["d","e","f"]},
+      });
+    }
+  });
+  it("requires a qualified choice for other names, even a single fixture hit",()=>{
+    const question = "Which of these are within 38 km of Springfield?";
+    expect(resolveDirectoryQuestion(question,records,today,lookup)).toMatchObject({
+      state:"choose-city",options:[{id:4,label:"Springfield, MA"},{id:5,label:"Springfield, IL"}],
+    });
+    expect(resolveDirectoryQuestion(question,records,today,lookup,5)).toMatchObject({
+      state:"applied",criterion:{label:"Within 38 km of Springfield, IL"},
+    });
+    expect(resolveDirectoryQuestion(question,records,today,lookup,3)).toMatchObject({state:"unsupported"});
+    expect(resolveDirectoryQuestion("Within 50 miles of Boulder",records,today,lookup)).toMatchObject({
+      state:"choose-city",options:[{label:"Boulder, CO"}],
+    });
+  });
+  it("does not infer user location and leaves unresolved or unsupported questions unchanged",()=>{
+    for(const text of ["Who do I know within 50 miles of Missingville?","Who do I know within 50 miles of me?","Who do I know near Boston?","Which CFOs do I know within 50 miles of Denver, CO?","Within 0 miles of Denver, CO","Within 6000 miles of Denver, CO"])
       expect(resolveDirectoryQuestion(text,records,today,lookup),text).toMatchObject({state:"unsupported"});
     expect(resolveDirectoryQuestion("Within 50 miles of Denver, CO",records,today,()=>({kind:"unavailable"}))).toMatchObject({state:"unsupported"});
     expect(resolveDirectoryQuestion("Within 50 miles of Denver, CO",[],today,lookup)).toMatchObject({state:"applied",criterion:{kind:"radius",matches:[],unknownIds:[]}});

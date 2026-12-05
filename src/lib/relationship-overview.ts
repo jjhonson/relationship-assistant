@@ -46,7 +46,7 @@ export type ContactField = {
   userConfirmedOn?: string;
   newerContradiction?: boolean;
 };
-type MemoryLine = { id: string; value: string; date: string; label: string };
+type MemoryLine = { sourceId?: string; id: string; value: string; date: string; label: string };
 export type PortraitGroup = { label: string; items: MemoryLine[] };
 export type RelationshipHistoryEntry = {
   id: string;
@@ -293,13 +293,13 @@ export function relationshipPortrait(record: RelationshipRecord, today: string):
             : meaning === "work" || fact.category === "Work" ? "Work & projects"
               : fact.category === "Location" ? "Places & plans"
                 : "Other things to remember";
-    add(group, { id: "fact:" + fact.id, label: meaning ? locationDisplayLabel(meaning) : fact.label, value: fact.value, date: fact.lastObservedAt });
+    add(group, { id: "fact:" + fact.id, label: meaning ? locationDisplayLabel(meaning) : fact.label, value: fact.value, date: fact.lastObservedAt, sourceId: fact.sourceIds.find(id=>known.get(id)?.observedAt===fact.lastObservedAt) });
   }
   for (const thread of record.activeThreads) {
     if (!thread.state.trim() || !dateLabel(thread.lastObservedAt, today) ||
         !evidenceFor(thread.sourceIds, known, today).length) continue;
     add("Looking ahead", { id: "thread:" + thread.id, label: thread.topic, value: thread.state,
-      date: thread.lastObservedAt });
+      date: thread.lastObservedAt, sourceId: thread.sourceIds.find(id=>known.get(id)?.observedAt===thread.lastObservedAt) });
   }
   const order = ["Interests & activities", "Family & life", "Shared history", "Looking ahead",
     "Work & projects", "Earlier chapters", "Places & plans", "Other things to remember"];

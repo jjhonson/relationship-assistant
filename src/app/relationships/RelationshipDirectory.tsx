@@ -3,11 +3,11 @@
 import Link from "next/link";
 import NetworkMap from "./NetworkMap";
 import type { DirectoryMapCity } from "@/lib/network-map";
-import { useRef,useState,type FormEvent } from "react";
+import { useEffect,useRef,useState } from "react";
 import { searchDirectoryQuestion } from "./directory-search-actions";
 import { addDirectoryCriterion,isDirectoryQuestionDraft,keywordCriterion } from "@/lib/directory-query-input";
 import InterfaceIcon from "@/app/InterfaceIcon";
-import { defaultDirectoryFilters,directoryFacets,filterNetworkDirectory,radiusDistanceLabel,type DirectoryRadiusCriterion,type DirectoryCriterion,type DirectoryFilters,type DirectoryPerson,type DirectorySort } from "@/lib/network-directory";
+import { defaultDirectoryFilters,directoryFacets,filterNetworkDirectory,radiusDistanceLabel,type DirectoryQuestionResult,type DirectoryRadiusCriterion,type DirectoryCriterion,type DirectoryFilters,type DirectoryPerson,type DirectorySort } from "@/lib/network-directory";
 
 const selectClass="mt-1 w-full rounded-lg border border-stone-300 bg-white px-3 py-2 text-sm text-stone-800 focus-visible:outline-2 focus-visible:outline-stone-500";
 
@@ -18,7 +18,13 @@ export default function RelationshipDirectory({ people,cityPoints }: { people: D
   const [criteria,setCriteria]=useState<DirectoryCriterion[]>([]);
   const [searching,setSearching]=useState(false);
   const inFlight=useRef(false);
+  const searchInput=useRef<HTMLInputElement>(null);
+  const firstCity=useRef<HTMLButtonElement>(null);
+  const [cityChoice,setCityChoice]=useState<Extract<DirectoryQuestionResult,{state:"choose-city"}> | null>(null);
   const [notice,setNotice]=useState("");
+  useEffect(() => {
+    if (cityChoice && !searching) firstCity.current?.focus();
+  }, [cityChoice, searching]);
   function set<K extends keyof DirectoryFilters>(key:K,value:DirectoryFilters[K]){
     setFilters(previous=>({...previous,[key]:value}));
   }
@@ -41,8 +47,7 @@ export default function RelationshipDirectory({ people,cityPoints }: { people: D
     setCriteria(previous=>previous.filter(item=>item.key!==key));
     setNotice("");
   }
-  async function applySearch(event:FormEvent<HTMLFormElement>){
-    event.preventDefault();
+  async function applySearch(selectedCityId?:number){
     const text=filters.query.trim();
     if(!text||inFlight.current)return;
     setNotice("");
@@ -54,11 +59,14 @@ export default function RelationshipDirectory({ people,cityPoints }: { people: D
     inFlight.current=true;
     setSearching(true);
     try{
-      const result=await searchDirectoryQuestion(text);
+      const result=await searchDirectoryQuestion(text,selectedCityId);
+      if(result.state==="choose-city"){setCityChoice(result);return;}
+      setCityChoice(null);
       if(result.state==="unsupported"){setNotice(result.message);return;}
       setCriteria(previous=>addDirectoryCriterion(previous,result.criterion));
       set("query","");
       setNotice(result.note??"");
+      if (selectedCityId !== undefined) searchInput.current?.focus();
     }catch{
       setNotice("Search could not be completed. Your existing criteria are unchanged.");
     }finally{
@@ -68,11 +76,11 @@ export default function RelationshipDirectory({ people,cityPoints }: { people: D
   }
   return (
     <section aria-label="Saved relationships" className="space-y-3">
-      <form onSubmit={applySearch} className="flex items-center gap-3 rounded-xl border border-stone-300 bg-white px-4 py-3 focus-within:ring-2 focus-within:ring-stone-200">
+      <form onSubmit={event=>{event.preventDefault();void applySearch();}} className="flex items-center gap-3 rounded-xl border border-stone-300 bg-white px-4 py-3 focus-within:ring-2 focus-within:ring-stone-200">
         <InterfaceIcon name="search" className="size-5 shrink-0 text-stone-500" />
         <label htmlFor="relationship-search" className="sr-only">Search or ask about your network</label>
-        <input id="relationship-search" type="search" value={filters.query} disabled={searching}
-          onChange={event=>{set("query",event.target.value);setNotice("");}}
+        <input ref={searchInput} id="relationship-search" type="search" value={filters.query} readOnly={searching}
+          onChange={event=>{set("query",event.target.value);setCityChoice(null);setNotice("");}}
           placeholder="Search or ask about your network" autoComplete="off"
           className="min-w-0 flex-1 bg-transparent text-sm text-stone-900 outline-none placeholder:text-stone-500" />
         <button type="submit" aria-label="Add search criterion" aria-busy={searching} disabled={searching||!filters.query.trim()}
@@ -80,7 +88,19 @@ export default function RelationshipDirectory({ people,cityPoints }: { people: D
           {searching?"Searching…":<span aria-hidden="true" className="text-lg leading-none">↑</span>}
         </button>
       </form>
-      {questionDraft&&!searching&&<p className="px-1 text-xs text-stone-500">Press Enter to add this question as a filter.</p>}
+      {questionDraft&&!searching&&!cityChoice&&<p className="px-1 text-xs text-stone-500">Press Enter to add this question as a filter.</p>}
+      {cityChoice && <fieldset className="rounded-xl border border-stone-300 bg-white p-3">
+        <legend className="px-1 text-sm font-medium" aria-live="polite">{cityChoice.message}</legend>
+        <div className="flex flex-wrap items-center gap-2">
+          {cityChoice.options.map((option, index) => <button ref={index === 0 ? firstCity : undefined} key={option.id} type="button" disabled={searching}
+            className="rounded-lg border border-stone-300 px-3 min-h-11 text-sm" onClick={() => void applySearch(option.id)}>
+            {option.label}
+          </button>)}
+          <button type="button" disabled={searching} className="px-2 min-h-11 text-sm underline" onClick={() => {
+            setCityChoice(null); set("query",""); setNotice("City search cancelled."); searchInput.current?.focus();
+          }}>Cancel</button>
+        </div>
+      </fieldset>}
       {notice&&<p role="status" className="px-1 text-xs text-stone-600">{notice}</p>}
       <div className="flex flex-wrap items-center gap-2">
         <button type="button" aria-expanded={expanded} aria-controls="network-filters" onClick={()=>setExpanded(!expanded)}
@@ -102,7 +122,7 @@ export default function RelationshipDirectory({ people,cityPoints }: { people: D
             className={"ra-focus-inset px-3 py-2 font-medium "+(view===mode?"bg-stone-800 text-white":"text-stone-600 hover:bg-stone-50")}
             onClick={()=>setView(mode)}>{mode==="list"?"List":"Map"}</button>)}
         </div>
-        {changed&&<button type="button" disabled={searching} onClick={()=>{setFilters(defaultDirectoryFilters);setCriteria([]);setNotice("");}}
+        {changed&&<button type="button" disabled={searching} onClick={()=>{setFilters(defaultDirectoryFilters);setCriteria([]);setCityChoice(null);setNotice("");}}
           className="text-sm text-stone-600 underline-offset-4 hover:underline">Clear all</button>}
       </div>
       {active>0&&<div aria-label="Active search criteria" className="flex flex-wrap gap-2">

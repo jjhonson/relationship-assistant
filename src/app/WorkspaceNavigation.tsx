@@ -10,15 +10,15 @@ const destinations = [
   { href: "/moments", label: "Moments" },
 ] as const;
 
-export default function WorkspaceNavigation({ personal }: { personal: boolean }) {
+export default function WorkspaceNavigation({ personal, onDestination }: { personal: boolean; onDestination: () => void }) {
   const pathname = usePathname();
   const active = workspaceSection(pathname);
   return (
     <header className="ra-rail">
-      <Link href="/" className="ra-wordmark">Relationship Agent</Link>
+      <Link onNavigate={onDestination} href="/" className="ra-wordmark">Relationship Agent</Link>
       <nav className="ra-navigation" aria-label="Primary navigation">
         {destinations.map(({href,label}) => (
-          <Link key={href} href={href} className="ra-nav-link"
+          <Link onNavigate={onDestination} key={href} href={href} className="ra-nav-link"
             aria-current={active === href ? pathname === href ? "page" : "location" : undefined}>
             {label}
           </Link>

@@ -1,37 +1,10 @@
 import type {RelationshipRecord} from "./relationship-record";
-import type {CityLookup} from "./geonames-lookup";
+import type {CityLookup, GeoCity} from "./geonames-lookup";
 import type {DirectoryQuestionResult} from "./network-directory";
 import {projectDirectoryEntry} from "./network-directory-projection";
 import {mapPoint,type DirectoryMapCity} from "./network-map";
-
-type RadiusQuery={destination:string;distance:number;unit:"mi"|"km"};
-type ParsedRadius=RadiusQuery|{message:string};
-const example="Ask, for example, Who do I know within 50 miles of Denver, CO?";
-const distanceUnit="(?:miles?|mi|kilomet(?:ers?|res?)|km)";
-const radiusWords=new RegExp("\\b(?:within|in)\\s+(?:a\\s+)?[+-]?\\d[\\d.]*\\s*(?:-\\s*)?"+distanceUnit+"\\b","i");
-const radiusPattern=new RegExp("^(.*?)\\b(?:within|in)\\s+(?:a\\s+)?(\\d+(?:\\.\\d+)?)\\s*(?:-\\s*)?("+distanceUnit+")(?:\\s+radius)?\\s+(?:of|from)\\s+(.+)$","i");
-const prefixPattern=/^(?:who (?:do i know(?: (?:who|that) (?:live|lives|is|are))?|lives?|in my (?:network|contacts|relationships)(?: (?:is|are|live|lives))?)|which of (?:these|those)(?: people| contacts| relationships)?(?: (?:are|live))?|how many(?: of (?:these|those)(?: people| contacts| relationships)?)?(?: (?:are|live))?|show me(?: people| contacts| relationships)?|find me(?: people| contacts| relationships)?|people|contacts|relationships)?$/i;
-
-export function parseNetworkRadiusQuery(text:string):ParsedRadius|null{
-  const line=text.trim().replace(/\?$/,"").trim();
-  if(!line||line.length>180||/[\r\n]/.test(line))return null;
-  const match=radiusPattern.exec(line);
-  if(!match){
-    if(radiusWords.test(line)||/^(?:who do i know|which of (?:these|those)|how many of (?:these|those))\b.*\b(?:near|around)\b/i.test(line))
-      return {message:"Please specify a distance and destination city. "+example};
-    return null;
-  }
-  if(!prefixPattern.test(match[1].trim()))
-    return {message:"Add the role, company or other criterion separately, then ask for a radius. "+example};
-  const distance=Number(match[2]);
-  const unit=/^(?:mi|mile)/i.test(match[3])?"mi":"km";
-  const destination=match[4].trim();
-  if(!Number.isFinite(distance)||distance<=0||distance>5000)
-    return {message:"Enter a radius greater than zero and no more than 5,000 miles or kilometers."};
-  if(/^(?:me|here|my (?:home|location|current location)|where i (?:am|live))$/i.test(destination))
-    return {message:"Use a city as the center of the search, such as Erie, CO. This app does not use your live location."};
-  return {destination,distance,unit};
-}
+import {parseNetworkRadiusQuery} from "./network-query-intent";
+export {parseNetworkRadiusQuery};
 
 /** Mean spherical Earth approximation, using city reference points, not
  * addresses or driving distances. Handles antimeridian crossings. */
@@ -43,20 +16,47 @@ export function cityDistanceKm(a:DirectoryMapCity,b:DirectoryMapCity):number|nul
   const h=Math.sin(dlat/2)**2+Math.cos(latA)*Math.cos(latB)*Math.sin(dlon/2)**2;
   return 6371.0088*2*Math.asin(Math.sqrt(Math.min(1,Math.max(0,h))));
 }
+// Common search centers only. A bare name outside this bounded list always
+// needs a choice, even when a small preview reference returns only one hit.
+const commonCenters = new Map([
+  ["denver", "Denver, CO, US"], ["boston", "Boston, MA, US"],
+  ["seattle", "Seattle, WA, US"], ["chicago", "Chicago, IL, US"],
+]);
 const unsupported=(message:string):DirectoryQuestionResult=>({state:"unsupported",message});
-export function resolveNetworkRadiusQuery(text:string,records:readonly RelationshipRecord[],today:string,lookup?:CityLookup):DirectoryQuestionResult|null{
+export function resolveNetworkRadiusQuery(text:string,records:readonly RelationshipRecord[],today:string,lookup?:CityLookup,selectedCityId?:number):DirectoryQuestionResult|null{
   const query=parseNetworkRadiusQuery(text);
   if(!query)return null;
   if("message" in query)return unsupported(query.message);
   if(!lookup)return unsupported("Radius search is not available in this view.");
-  const result=lookup(query.destination);
+  const destination = query.destination.replace(/\.$/, "").trim();
+  let result = lookup(destination);
+  // Accept an explicit postal qualifier without a comma, e.g. "Denver CO".
+  if (result.kind === "no-match") {
+    const qualified = /^([^,]+)\s+([a-z]{2})$/i.exec(destination);
+    if (qualified) result = lookup(qualified[1] + ", " + qualified[2]);
+  }
   if(result.kind==="unavailable")return unsupported("The local city reference is unavailable. No criteria changed.");
   if(!("candidates" in result))return unsupported("I couldn't resolve that destination. Use a city and state or country, such as Boston, MA.");
-  if(result.kind!=="qualified"||result.total!==1||result.candidates.length!==1){
-    const labels=[...new Set(result.candidates.map(c=>c.display))].join("; ");
-    return unsupported("Please specify the intended city with its state or country before applying the radius."+(labels?" Possible matches: "+labels+".":"")+" No criteria changed.");
+  let origin: GeoCity | undefined;
+  if (selectedCityId !== undefined) {
+    origin = result.candidates.find(city => city.id === selectedCityId);
+    if (!origin) return unsupported("That city choice is no longer available. Search again.");
+  } else if (result.kind === "qualified" && result.total === 1) {
+    origin = result.candidates[0];
+  } else {
+    const reference = commonCenters.get(destination.toLowerCase());
+    const common = reference && lookup(reference);
+    if (common && common.kind === "qualified" && common.total === 1) origin = common.candidates[0];
   }
-  const origin=result.candidates[0];
+  if (!origin) {
+    const options = result.candidates.filter(city => mapPoint(city)).map(city => ({
+      id: city.id, label: result.candidates.some(other => other.id !== city.id && other.display === city.display)
+        ? [city.display, city.district, "GeoNames " + city.id].filter(Boolean).join(" · ") : city.display,
+    }));
+    if (!options.length) return unsupported("No usable city reference was found for that destination.");
+    return {state:"choose-city", options, message:"Which city should center the " + query.distance + " " + query.unit +
+      " search?" + (result.total > options.length ? " More places match. Enter a state or country to narrow the choices." : "")};
+  }
   if(!mapPoint(origin))return unsupported("The destination has no usable city reference. No criteria changed.");
   const matches:{id:string;distance:number}[]=[],unknownIds:string[]=[];
   for(const record of records){

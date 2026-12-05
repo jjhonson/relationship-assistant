@@ -3,7 +3,7 @@ import { createManualRelationshipRecord } from "./relationship-record";
 import { reviewPersonGmailMemory } from "./gmail/person-import-removal";
 import { relationshipContactFields } from "./relationship-overview";
 import {
-  correctSavedActionableMemory, getRelationship, listConnectionJourneys,
+  addNamedPerson, correctOwnerObservation, saveInferredConversation, saveRoleUpdate, listRoleUpdates, retractRoleUpdate, correctSavedActionableMemory, getRelationship, listConnectionJourneys,
   saveRelationshipCadence, dismissSavedConnectionSuggestion,
   listPersonalMoments, saveConfirmedConnectionEvents,
   savePersonalMoment, saveRelationship, startConnectionJourney, savePersonGmailMemory, removePersonGmailSources, saveContactAssertion, saveNewCapture,
@@ -45,6 +45,24 @@ describe("fictional Next.js domain operations with remote storage selected", () 
   afterEach(() => {
     vi.unstubAllGlobals();
     vi.unstubAllEnvs();
+  });
+
+  it("round trips source-attributed owner context and applies an exact correction through the revisioned document", async () => {
+    const id = await addNamedPerson("Rowan Vale","55555555-5555-4555-8555-555555555555");
+    const plan = {kind:"Plan" as const,value:"Tell this person if I accept a new role"};
+    const source = {id:"pasted:fixture",source:"manual" as const,label:"Fictional meeting",observedAt:"2026-11-11",ownerObservations:[plan]};
+    await saveInferredConversation(id,{summary:"",openLoops:[],durableFacts:[],activeThreads:[],tags:[],relationshipRoles:[],relationshipContexts:[],unknowns:[],stewardshipOpportunities:[]},source);
+    const update = await saveRoleUpdate(id,"Rowan Vale","66666666-6666-4666-8666-666666666666","2026-11-12");
+    expect(await listRoleUpdates()).toMatchObject([{id:update.id,matches:[{personId:id,sourceId:source.id}]}]);
+    const global = await saveRoleUpdate(undefined,undefined,"77777777-7777-4777-8777-777777777777","2026-11-12");
+    expect(global.id).toBe(update.id);
+    expect(await listRoleUpdates()).toHaveLength(1);
+    await retractRoleUpdate(update.id);
+    expect(await listRoleUpdates()).toEqual([]);
+    await correctOwnerObservation(id,source.id,plan,"I enjoy bookbinding.");
+    await expect(correctOwnerObservation(id,source.id,plan,"")).rejects.toThrow("changed");
+    expect((await getRelationship(id))?.sources.find(s=>s.id===source.id)?.ownerObservations).toMatchObject([{kind:"Interest",value:"bookbinding",correctedAt:expect.any(String)}]);
+    expect((await getRelationship(id))?.lastInteractionAt).toBe("2026-11-11");
   });
 
   it("preserves fictional people, moments, source corrections and two-event learning", async () => {

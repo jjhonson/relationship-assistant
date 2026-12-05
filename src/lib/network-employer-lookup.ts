@@ -42,7 +42,7 @@ function matchPerson(person:RelationshipRecord,query:EmployerQuery,today:string)
       const primary=field.primary===item;
       const confirmed=primary&&!!field.userConfirmedOn;
       const sources=item.observations.filter(s=>s.attribution==="value"&&validPastDate(s.observedAt,today))
-        .map(({label,source,observedAt})=>({label,source,observedAt}));
+        .map(({id,label,source,observedAt})=>({id,label,source,observedAt}));
       const rank=primary&&!field.newerContradiction?0:2;
       add(item.value,item.observedAt,
         confirmed?"User-confirmed employer"+(field.newerContradiction?"; newer evidence differs":""):
@@ -57,7 +57,7 @@ function matchPerson(person:RelationshipRecord,query:EmployerQuery,today:string)
     const sources=fact.sourceIds.flatMap(id=>{
       const s=known.get(id);
       return s&&s.observedAt===fact.lastObservedAt&&validPastDate(s.observedAt,today)
-        ?[{label:s.label,source:s.source,observedAt:s.observedAt}]:[];
+        ?[{id:s.id,label:s.label,source:s.source,observedAt:s.observedAt}]:[];
     });
     add(fact.value.replace(formerPrefix,""),fact.lastObservedAt,"Explicitly recorded former employer",1,sources);
   }
@@ -73,7 +73,7 @@ export function findNetworkEmployerMatches(query:EmployerQuery,people:readonly R
 export function answerNetworkEmployerQuestion(text:string,people:readonly RelationshipRecord[],today:string):PersonEntryAnswer|null{
   const query=parseNetworkEmployerQuery(text);
   if(!query)return null;
-  const base={state:"answer" as const,offline:false,retainInput:false};
+  const base={state:"answer" as const,offline:false,retainInput:false,peopleResult:true};
   if("message" in query)return {...base,message:query.message,evidence:[]};
   const hits=findNetworkEmployerMatches(query,people,today);
   const parts:string[]=[];

@@ -111,3 +111,7 @@ export function isRoutineCourtesy(value:string) {
   if(/\b(?:and|then|along with|as well as|also|by|before|after|send|email|call|book|schedule|introduce|deliver|share|document|report|update|review)\b/i.test(text))return false;
   return /^(?:(?:please |i (?:will|'ll) )?(?:say hi|say hello|give (?:my|their|his|her) regards|pass (?:along )?(?:[\p{L}\p{M} '-]{1,40}'s |my |their |his |her )?(?:hello|greetings|regards)(?: along)?)(?: to [\p{L}\p{M} .'-]{1,60})?|tell [\p{L}\p{M} .'-]{1,60} (?:i|he|she|they) said (?:hi|hello)|(?:let's|let us) catch up(?: sometime| soon)?|don't be a stranger)$/iu.test(text);
 }
+
+export function isConditionalIntention(text: string) {
+  return /\b(?:if|provided that|in case|contingent on|only when|should I accept)\b/i.test(text);
+}

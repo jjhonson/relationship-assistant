@@ -1,3 +1,5 @@
+import { roleOpportunities, type RoleAcceptance } from "./role-acceptance";
+import { roleEvent, roleIntention } from "./meeting-observations";
 import { buildConnectionCandidates } from "./connection-subjects";
 import type { ConnectionEvidence } from "./connection-subjects";
 import type { RelationshipRecord } from "./relationship-record";
@@ -12,8 +14,8 @@ export type HomeOpportunity = {
   topic: string;
   context: string;
   observedAt: string;
-  evidence: ConnectionEvidence[];
-  kind: "commitment" | "cadence";
+  evidence: (ConnectionEvidence & {href?: string})[];
+  kind: "commitment" | "cadence" | "role-update";
 };
 
 /** Treat malformed or impossible interaction dates as unknown. */
@@ -64,8 +66,12 @@ export function selectHomeOpportunities(
   userLabel: string,
   limit = 3,
   today = relationshipToday(),
+  roleEvents: RoleAcceptance[] = [],
 ): HomeOpportunity[] {
   const opportunities: Array<HomeOpportunity & { priority: number; daysPast: number }> = [];
+  const activeRoles = roleOpportunities(roleEvents,people,today,true);
+  const rolePeople = new Set(activeRoles.map(item => item.relationshipId));
+  const visibleRoles = roleOpportunities(roleEvents,people,today);
   for (const person of people) {
     const commitments = buildConnectionCandidates(person, userLabel, true)
       .filter((item) => item.kind === "commitment")
@@ -89,6 +95,20 @@ export function selectHomeOpportunities(
       });
       continue;
     }
+    if (rolePeople.has(person.id)) continue;
+    // Earlier v1 records can contain a person-scoped role source.
+    const event = person.sources.filter(s=>s.roleUpdateBasis && s.observedAt <= today &&
+      Date.parse(today)-Date.parse(s.observedAt) <= 14*86400000 &&
+      s.ownerObservations?.some(item=>item.kind==="Experience" && item.value===roleEvent)).sort((a,b)=>b.observedAt.localeCompare(a.observedAt))[0];
+    const basis = event && person.sources.find(s=>s.id===event.roleUpdateBasis && s.observedAt < event.observedAt &&
+      s.ownerObservations?.some(item=>!item.correctedAt && item.kind==="Plan" && item.value===roleIntention));
+    if (basis && event && !person.sources.some(s=>s.id.startsWith("pasted:") && s.observedAt>=event.observedAt &&
+        s.ownerObservations?.some(item=>item.value===roleEvent))) {
+      if (!event.roleUpdateDismissed) opportunities.push({kind:"role-update",id:event.id,relationshipId:person.id,personLabel:person.personLabel,
+        basisId:event.id,topic:"Consider sharing your new role",context:"You said you would tell "+person.personLabel+" if you accepted a role. You have now recorded accepting one.",
+        observedAt:event.observedAt,evidence:[basis,event].map(({id,label,observedAt})=>({id,label,observedAt})),priority:1,daysPast:0});
+      continue;
+    }
     const due = dueCadence(person, today);
     if (!due) continue;
     const last = person.lastInteractionAt!;
@@ -107,7 +127,7 @@ export function selectHomeOpportunities(
       priority: 2, daysPast: due.daysPast,
     });
   }
-  return opportunities.sort((a, b) => a.priority - b.priority || b.daysPast - a.daysPast ||
+  const ordinary = opportunities.sort((a, b) => a.priority - b.priority || b.daysPast - a.daysPast ||
     b.observedAt.localeCompare(a.observedAt) || a.personLabel.localeCompare(b.personLabel))
     .slice(0, Math.max(0, Math.min(limit, 3)))
     .map(({ priority: _priority, daysPast: _daysPast, ...item }) => {
@@ -115,4 +135,5 @@ export function selectHomeOpportunities(
       void _priority; void _daysPast;
       return item;
     });
+  return limit > 0 ? [...ordinary.filter(item => item.kind === "commitment"), ...visibleRoles, ...ordinary.filter(item => item.kind !== "commitment")] : [];
 }

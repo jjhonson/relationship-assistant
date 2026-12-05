@@ -34,6 +34,7 @@ export type DirectoryCriterion=
       matches:{id:string;value:string;status:string;observedAt:string}[]};
 export type DirectoryQuestionResult=
   | {state:"applied";criterion:Extract<DirectoryCriterion,{kind:"recorded"|"radius"}>;note?:string}
+  | {state:"choose-city";message:string;options:{id:number;label:string}[]}
   | {state:"unsupported";message:string};
 export type DirectorySort="last-name"|"first-name"|"recent"|"oldest";
 export type DirectoryFilters={
