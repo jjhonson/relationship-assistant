@@ -61,7 +61,7 @@ def check(browser, width, captures):
     def screenshot(name):
         assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
         if captures:
-            page.screenshot(path=str(captures / f"{name}-{width}.png"), animations="disabled", caret="initial")
+            page.screenshot(path=str(captures / f"{name}-{page.viewport_size['width']}.png"), animations="disabled", caret="initial")
 
     def open_person(name):
         nav("People")
@@ -206,7 +206,9 @@ def check(browser, width, captures):
     expect(details).not_to_have_attribute("open", "")
     assert address not in page.locator(".ra-identity").inner_text()
     details.locator(":scope > summary").press("Enter")
-    expect(details.locator("summary").filter(has_text=address)).to_be_visible()
+    email_field = details.locator("summary").filter(has_text=address)
+    unobscured(email_field)
+    screenshot("updated-contact")
     expect(page.locator("#history-heading > summary")).to_have_text(history_label)
 
     # Hold the actual scoped update, leave the origin, then lose its response.
@@ -455,6 +457,7 @@ def check(browser, width, captures):
     button("Add search criterion").click()
     expect(rowan_filter).to_be_visible()
     expect(page.get_by_role("link", name=re.compile("Rowan Vale"))).to_be_visible()
+    expect(button("Springfield, IL")).to_be_in_viewport()
     screenshot("city-choice")
     button("Springfield, IL").press("Enter")
     springfield = button("Remove Within 36 km of Springfield, IL")
