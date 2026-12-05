@@ -1,5 +1,6 @@
-import { addPattern, expertiseRequest, integrationTerm, prepPattern, starterFor, starterQuestions, type DialogueContext } from "./dialogue-intents";
+import { addPattern, personalNote, expertiseRequest, integrationTerm, prepPattern, starterFor, starterQuestions, type DialogueContext } from "./dialogue-intents";
 import { localAnswer, integrationMatches, prepareConversation } from "./dialogue-recall";
+import { reportsRoleAcceptance } from "./meeting-observations";
 import { isPersonName } from "./framed-meeting";
 import { addNamedPerson, saveHowWeMet, saveRoleUpdate, listCapturesForRelationship, savePersonalMoment } from "./relationship-store";
 import type { RelationshipRecord } from "./relationship-record";
@@ -9,7 +10,7 @@ import { localCaptureEvidence } from "./capture-calendar";
 import { personalGmailConfig, validPersonGmailId } from "./gmail/personal-session";
 import { answerNetworkQuestion } from "./network-lookup";
 
-type Input = {text:string;submissionId:string;contextRelationshipId?:string;dialogue?:DialogueContext;moments?:boolean;momentUrl?:string;considerMoment?:boolean;importedTextFile?:boolean};
+type Input = {text:string;submissionId:string;contextRelationshipId?:string;dialogue?:DialogueContext;moments?:boolean;momentUrl?:string;considerMoment?:boolean;useRoleForHome?:boolean;importedTextFile?:boolean};
 const continueWith = (message:string, dialogue:DialogueContext) => ({...localAnswer(message),dialogue});
 export function canReviewGmail(personId:string) {
   return validPersonGmailId(personId) && process.env.RA_DATASET_MODE === "personal" && !!personalGmailConfig();
@@ -33,10 +34,10 @@ export async function handleDialogueTurn(input:Input, people:RelationshipRecord[
       ...(available ? {gmailHref:"/relationships/"+encodeURIComponent(person.id)+"/gmail"} : {})};
   }
   if (person && /^(?:yes|no|okay|ok|sure)[.!]?$/i.test(line)) return localAnswer("Okay. You can ask about this person or add a memory.");
-  if (person && /^I (?:just )?accepted a new role today[.!]?$/i.test(line)) {
-    const sourceId = await saveRoleUpdate(person.id,person.personLabel,input.submissionId,today);
-    return {state:"saved" as const,message:"Saved your role update.",destination:"/relationships/"+encodeURIComponent(person.id)+"?evidence="+encodeURIComponent(sourceId)+"#saved-evidence",
-      dialogue:{personId:person.id,personLabel:person.personLabel}};
+  if (reportsRoleAcceptance(line) && (!input.moments || input.useRoleForHome === true) && state?.awaiting !== "Remember something") {
+    const event = await saveRoleUpdate(person?.id,person?.personLabel,input.submissionId,today);
+    return {state:"saved" as const,message:"Recorded your role update." + (event.count ? " Home has " + event.count + (event.count === 1 ? " earlier intention to review." : " earlier intentions to review.") : ""),
+      destination:event.href,dialogue:person ? {personId:person.id,personLabel:person.personLabel} : {}};
   }
   const introduction = /^(?:We (?:first )?met (at|through|during|in) |(At|Through|During|In) )([\p{L}][\p{L}\p{M} '-]{1,75})[.!]?$/u.exec(line);
   if (person && introduction && scopedInputGuard(line)==="none" &&
@@ -79,8 +80,8 @@ export async function handleDialogueTurn(input:Input, people:RelationshipRecord[
     const id = await addNamedPerson(name,input.submissionId);
     return {state:"saved" as const,destination:"/relationships/"+encodeURIComponent(id),dialogue:{personId:id,personLabel:name,introductionSource:"profile:"+id},message:"Created a record for "+name+"."+(planned ? "" : " How did you meet?")};
   }
-  const explicitMoment = /^my moment:\s*([\s\S]+)$/i.exec(line);
-  if (!person && (input.moments || explicitMoment)) {
+  const explicitMoment = /^my moment:\s*([\s\S]+)$/i.exec(line) ?? personalNote.exec(line);
+  if (!person && (input.moments || explicitMoment || state?.awaiting === "Remember something" && /^(?:I\b|My\b)/i.test(line))) {
     const note = explicitMoment?.[1] ?? line;
     if (looksLikePastedConversation(note) || /(?:^|\n)\s*(?:>|["“]|[\p{Lu}][\p{L} .-]{1,50}:)|\b(?:she|he|they) wrote:/iu.test(note) || scopedInputGuard(note) !== "none") {
       return {...localAnswer("Use your own words to save a private moment, or introduce a dated conversation with its speaker labels."),retainInput:true};

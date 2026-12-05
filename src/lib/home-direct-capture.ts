@@ -16,7 +16,7 @@ export type HomeCaptureChoices = {
 };
 export type HomeCapturePlan =
   | { state: "clarify"; field: "kind" | "person" | "date" | "speaker"; question: string;
-      kind?: KnownKind; choices: HomeCaptureChoices }
+      speakerOptions?: string[]; kind?: KnownKind; choices: HomeCaptureChoices }
   | { state: "ready"; kind: KnownKind; source: CaptureSource;
       relationshipId: string; interactionDate: string; choices: HomeCaptureChoices };
 
@@ -67,6 +67,8 @@ export function reportedConversationDay(text: string, localToday: string): strin
 
 export function planHomeCapture(input: {
   text: string;
+  frame?: ReturnType<typeof framedMeeting>;
+  ownerName?: string;
   interpretation: CaptureInterpretation;
   people: HomePersonChoice[];
   today: string;
@@ -114,7 +116,7 @@ export function planHomeCapture(input: {
     relationshipId: "", interactionDate: "", choices,
   };
 
-  const frame = kind === "conversation" ? framedMeeting(text) : null;
+  const frame = kind === "conversation" ? input.frame ?? framedMeeting(text) : null;
   const matches = frame ? people.filter(person => person.label.toLowerCase() === frame.name.toLowerCase()) : [];
   const scopedMatch = matches.find(person=>person.id===input.contextRelationshipId);
   const speaker = frame ? {id: scopedMatch?.id ?? (matches.length === 1 ? matches[0].id : null), ambiguous: !scopedMatch && matches.length > 1,
@@ -180,8 +182,9 @@ export function planHomeCapture(input: {
       choices: assumed ? { ...choices, interactionDate: assumed } : choices,
     };
   }
-  if (frame && !attributedMeeting(frame, choices.ownerSpeaker)) return {
+  if (frame && !attributedMeeting(frame, choices.ownerSpeaker, input.ownerName)) return {
     state: "clarify", field: "speaker", kind, question: "Which speaker label was yours? The other speaker will be attributed to " + frame.name + ".",
+    speakerOptions: frame.labels.filter(label => attributedMeeting(frame,label,input.ownerName)),
     choices: { ...choices, interactionDate: date, relationshipId: selected },
   };
   return {

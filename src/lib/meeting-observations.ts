@@ -21,10 +21,15 @@ const topicPatterns: Array<[OwnerObservation["kind"], RegExp]> = [
 export const roleIntention = "Tell this person if I accept a new role";
 export const roleEvent = "Accepted a new role";
 
+// Deliberate, unqualified first-person reports. No inference from journal text.
+export function reportsRoleAcceptance(text: string) {
+  return /^(?:today[, ]+)?I(?:['’]ve| have)? (?:just )?accepted (?:a new (?:role|job|position)|(?:a|the) job offer)(?: today)?[.!]?$/i.test(text.trim());
+}
+
 export function ownerObservation(statement: string): OwnerObservation | null {
   const text = statement.trim().replace(/[.!]$/, "");
   if (/^I(?:['’]ll| will) let you know if I accept a new role$/i.test(text)) return {kind:"Plan",value:roleIntention};
-  if (/^I (?:just )?accepted a new role(?: today)?$/i.test(text)) return {kind:"Experience",value:roleEvent};
+  if (reportsRoleAcceptance(text)) return {kind:"Experience",value:roleEvent};
   for (const [kind, pattern] of topicPatterns) {
     const value = pattern.exec(text)?.[1];
     if (value && topic(value)) return {kind, value};
@@ -36,7 +41,13 @@ export function extractAttributedTurns(turns: string) {
   const owner: OwnerObservation[] = [];
   const extraction: InteractionExtraction = { summary: "", relationshipContexts: [], relationshipRoles: [], tags: [],
     durableFacts: [], activeThreads: [], openLoops: [], stewardshipOpportunities: [], unknowns: [] };
-  const lines = turns.split("\n");
+  // Keep examples and reported speech intact. Split ordinary sentence
+  // boundaries only for the local grammar; the provider receives whole turns.
+  const lines = turns.split("\n").flatMap(line => {
+    const pair = /^(Me|Them): (.+)$/.exec(line);
+    if (!pair || /["“”>]|\b(?:if|example|hypothetical|pretend|imagine|said|says|wrote|quoted|actually|correction|misspoke|no longer|used to)\b/i.test(pair[2])) return [line];
+    return pair[2].split(/(?<=[.!?])\s+(?=[A-Z])/).map(sentence => pair[1] + ": " + sentence);
+  });
   const qualified = new Set(lines.flatMap(line => {
     const match = /^(Me|Them): (?:Actually\b|Correction\b|I (?:was wrong|misspoke|no longer)\b|That was (?:wrong|an example))/.exec(line);
     return match ? [match[1]] : [];

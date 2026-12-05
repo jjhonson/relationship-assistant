@@ -3,7 +3,7 @@
 import { requirePrivateAlphaRuntime } from "@/lib/private-alpha-runtime";
 
 import { randomUUID } from "node:crypto";
-import { attributedMeeting, framedMeeting, needsSpeakerLabels } from "@/lib/framed-meeting";
+import { attributedMeeting, conflictingParticipant, hasMeetingIntroduction, exportAssignment, framedMeeting, needsSpeakerLabels } from "@/lib/framed-meeting";
 import { extractAttributedTurns } from "@/lib/meeting-observations";
 import { pastedSubmissionDigest, exactPreviouslyPastedConversation, pastedCaptureDestination } from "@/lib/pasted-submission";
 import { introducedEmail, introducedEmailDate } from "@/lib/conversational-capture";
@@ -285,18 +285,24 @@ async function learnConversation(record: RelationshipRecord, formData: FormData,
     throw new Error("Invalid private save request identifier.");
   }
   const today = captureLocalDay(new Date().toISOString());
-  const frame = framedMeeting(transcript);
+  const ownerName = process.env.RELATIONSHIP_USER_LABEL ?? "Jason";
+  const offlinePreview = !process.env.OPENAI_API_KEY && process.env.NODE_ENV === "development" &&
+    process.env.RA_DATASET_MODE === "fictional" && process.env.RA_STORAGE_BACKEND === "json";
+  const frame = framedMeeting(transcript) ?? exportAssignment(transcript,record.personLabel,ownerName,offlinePreview);
+  if ((!frame && hasMeetingIntroduction(transcript)) || (frame && conflictingParticipant(frame,await listRelationships(),ownerName))) {
+    throw new CapturePipelineError("validate");
+  }
   const alternative = frame && frame.name.toLowerCase() !== record.personLabel.toLowerCase();
   if (alternative && (createNew || formData.get("matchedFrameId") !== record.id ||
       (await listRelationships()).some(person=>person.personLabel.toLowerCase()===frame.name.toLowerCase()))) {
     throw new CapturePipelineError("validate");
   }
   const ownerSpeaker = String(formData.get("ownerSpeaker") ?? "") || undefined;
-  const turns = frame && attributedMeeting(frame, ownerSpeaker);
+  const turns = frame && attributedMeeting(frame, ownerSpeaker, ownerName);
   if (frame && !turns || !frame && ownerSpeaker || interactionDate > today) throw new CapturePipelineError("validate");
   const observations = turns ? extractAttributedTurns(turns) : null;
   const email = introducedEmail(transcript);
-  if (!email && needsSpeakerLabels(transcript,record.personLabel)) throw new CapturePipelineError("validate");
+  if (!frame && !email && needsSpeakerLabels(transcript,record.personLabel,ownerName)) throw new CapturePipelineError("validate");
   const headerDay = frame ? meetingExportDay(frame.date || frame.headerDate,today) : email ? introducedEmailDate(email.dateText, today) : meetingHeaderDay(transcript, today);
   const hasDatedHeader = Boolean(frame?.date || frame?.headerDate || email?.dateText || (!email && parseMeetingExport(transcript)?.dateText));
   const conflictingDate = (headerDay ? headerDay.day !== interactionDate : hasDatedHeader) ||
@@ -326,7 +332,7 @@ async function learnConversation(record: RelationshipRecord, formData: FormData,
   // extraction call. Original new-person digests also bind the supplied name.
   const repeated=!createNew&&requestId&&existing?exactPreviouslyPastedConversation(existing,{transcript,interactionDate,sourceLabel,ownerSpeaker}):undefined;
   if(repeated)return {relationshipId:id,sourceId:repeated.id};
-  const otherSpeakerDigests = frame ? frame.labels.filter(label=>label!==ownerSpeaker && attributedMeeting(frame,label) && attributedMeeting(frame,label)!==turns)
+  const otherSpeakerDigests = frame ? frame.labels.filter(label=>label!==ownerSpeaker && attributedMeeting(frame,label,ownerName) && attributedMeeting(frame,label,ownerName)!==turns)
     .flatMap(label => [undefined,record.personLabel].map(newPersonLabel=>pastedSubmissionDigest({transcript,interactionDate,sourceLabel,ownerSpeaker:label,newPersonLabel}))) : [];
   if (existing?.sources.some(s=>s.submissionDigest && otherSpeakerDigests.includes(s.submissionDigest))) throw new CapturePipelineError("validate");
   const apiKey = process.env.OPENAI_API_KEY ?? "";

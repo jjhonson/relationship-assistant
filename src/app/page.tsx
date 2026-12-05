@@ -2,14 +2,12 @@ import Link from "next/link";
 import HomeAttentionSection from "./home/HomeAttentionActions";
 import { homeOpportunityToken } from "@/lib/home-opportunity-feedback";
 import { homeAttentionReason, homeAttentionSources } from "@/lib/attention-evidence";
-import { selectHomeOpportunities } from "@/lib/home-view";
-import { listRelationships } from "@/lib/relationship-store";
+import { homeAttention } from "@/lib/relationship-store";
 
 export const dynamic = "force-dynamic";
 
 export default async function HomePage() {
-  const people = await listRelationships();
-  const opportunities = selectHomeOpportunities(people, process.env.RELATIONSHIP_USER_LABEL ?? "Jason");
+  const {people,opportunities} = await homeAttention(process.env.RELATIONSHIP_USER_LABEL ?? "Jason");
   const byId = new Map(people.map(person => [person.id, person]));
 
   return (

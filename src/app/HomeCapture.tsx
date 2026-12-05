@@ -13,9 +13,11 @@ import { shouldSubmitComposerKey } from "@/lib/composer-keyboard";
 import { composerSubmissionAvailable } from "@/lib/composer-availability";
 import { meetingHeaderDay, recentAssumedMeetingDay, parseMeetingExport } from "@/lib/meeting-export";
 
-import { starters, starterFor, addPattern, prepPattern, integrationTerm, type DialogueContext } from "@/lib/dialogue-intents";
+import { starters, starterFor, personalNote, addPattern, prepPattern, integrationTerm, type DialogueContext } from "@/lib/dialogue-intents";
+import { reportsRoleAcceptance } from "@/lib/meeting-observations";
+import { dialogueInputLabel } from "@/lib/dialogue-input-label";
 import { extractAttributedTurns } from "@/lib/meeting-observations";
-import { attributedMeeting, framedMeeting, framedDay } from "@/lib/framed-meeting";
+import { attributedMeeting, exportAssignment, framedMeeting, framedDay } from "@/lib/framed-meeting";
 
 type Clarify = Extract<HomeCapturePlan, { state: "clarify" }>;
 
@@ -32,7 +34,7 @@ function AttachmentThumbnail({file}: {file:File}) {
   return <img ref={image} alt="Attached image preview" className="size-16 shrink-0 rounded-lg border border-stone-200 bg-white object-contain" />;
 }
 
-type Turn = {message:string; href?:string; answer?:PersonEntryAnswer; personId?:string};
+type Turn = {user:string; message:string; href?:string; answer?:PersonEntryAnswer; personId?:string};
 function TurnEvidence({turn}:{turn:Turn}) {
   const result = turn.answer;
   if (!result) return null;
@@ -78,6 +80,8 @@ export default function HomeCapture({
   const [dialogue,setDialogue] = useState<DialogueContext>({});
   const [history,setHistory] = useState<Turn[]>([]);
   const [momentUrl,setMomentUrl] = useState("");
+  const [useRoleForHome,setUseRoleForHome] = useState(false);
+  const pasted = useRef(false);
   const [considerMoment,setConsiderMoment] = useState(false);
   const contextRelationshipId = originPersonId ?? dialogue.personId;
   const contextPersonLabel = people.find((person) => person.id === contextRelationshipId)?.label ?? "";
@@ -106,8 +110,9 @@ export default function HomeCapture({
   // Reuse this key after network uncertainty; never create another record on retry.
   const submissionRef = useRef<string | null>(null);
   const attachmentRef = useRef<HTMLInputElement>(null);
-  const localTurn = networkQuestionAvailable && !photo && (!importedTextFile || !!framedMeeting(text)) && (moments || !!dialogue.awaiting || !!dialogue.network ||
-    !!starterFor(text) || addPattern.test(text) || prepPattern.test(text) || integrationTerm.test(text) || !!framedMeeting(text) || /^my moment:/i.test(text));
+  const localFrame = framedMeeting(text) ?? exportAssignment(text,contextPersonLabel || undefined,undefined,true);
+  const localTurn = networkQuestionAvailable && !photo && (!importedTextFile || !!localFrame || !!clarification) && (moments || !!dialogue.awaiting || !!dialogue.network ||
+    reportsRoleAcceptance(text) || !!localFrame || !!clarification || !!starterFor(text) || personalNote.test(text) || addPattern.test(text) || prepPattern.test(text) || integrationTerm.test(text) || /^my moment:/i.test(text));
   const canSubmit = localTurn || composerSubmissionAvailable({text,captureAvailable,questionAvailable,networkQuestionAvailable,
     hasContext:!!contextRelationshipId,hasPhoto:!!photo,importedTextFile});
   const networkOnly = !captureAvailable && networkQuestionAvailable;
@@ -118,14 +123,14 @@ export default function HomeCapture({
   // the submitted date against the configured user-local day.
   const localDay=new Intl.DateTimeFormat("sv-SE",{year:"numeric",month:"2-digit",day:"2-digit"}).format(new Date());
   const knownMeeting=!photo&&!clarification&&parseMeetingExport(text);
-  const frame = clarification ? framedMeeting(text) : null;
+  const frame = clarification ? framedMeeting(text) ?? exportAssignment(text,currentPersonLabel || choices.newPersonLabel) : null;
   const previewTurns = frame && attributedMeeting(frame);
   const details = previewTurns ? extractAttributedTurns(previewTurns).extraction.durableFacts.slice(0,3) : [];
   const proposedDay=knownMeeting?meetingHeaderDay(text,localDay):null;
   const showDate=!!proposedDay&&(!proposedDay.assumedYear||recentAssumedMeetingDay(proposedDay.day,localDay));
 
-  function remember(message:string,href?:string,answer?:PersonEntryAnswer) {
-    setHistory(previous=>[...previous.slice(-5),{message,href,answer,personId:contextRelationshipId}]);
+  function remember(user:string,message:string,href?:string,answer?:PersonEntryAnswer) {
+    setHistory(previous=>[...previous.slice(-5),{user,message,href,answer,personId:contextRelationshipId}]);
     onDraftChange?.(true);
   }
   function changeText(next: string) {
@@ -134,7 +139,8 @@ export default function HomeCapture({
     setText(next);
     setDraftPerson(previous => next || photo ? previous ?? people.find(person=>person.id===contextRelationshipId) : undefined);
     onDraftChange?.(next.length > 0 || !!photo);
-    if (!next.trim()) setImportedTextFile(false);
+    if (!next.trim()) {setImportedTextFile(false); pasted.current = false;}
+    setUseRoleForHome(false);
     setClarification(null);
     setChoices({});
     setPersonSearch("");
@@ -157,15 +163,16 @@ export default function HomeCapture({
   }
 
   function pasteAttachment(event: ClipboardEvent<HTMLTextAreaElement>) {
-    const pasted=clipboardPhoto(event.clipboardData);
-    if (pasted.kind === "none") return; // Ordinary text paste is unchanged.
+    pasted.current = true;
+    const pastedFile=clipboardPhoto(event.clipboardData);
+    if (pastedFile.kind === "none") return; // Ordinary text paste is unchanged.
     event.preventDefault();
     if (saving || importing) return;
-    if (pasted.kind === "unsupported") {
-      setError(pasted.message);
+    if (pastedFile.kind === "unsupported") {
+      setError(pastedFile.message);
       return;
     }
-    void acceptAttachment(pasted.file);
+    void acceptAttachment(pastedFile.file);
   }
 
   function enterDropArea(event: DragEvent<HTMLElement>) {
@@ -192,7 +199,7 @@ export default function HomeCapture({
     dragDepth.current = 0;
     setDraggingFile(false);
     const dropped = droppedCaptureFile(event.dataTransfer);
-    if (dropped.kind === "none") return; // Ordinary dragged text is unchanged.
+    if (dropped.kind === "none") {pasted.current = true; return;} // Ordinary dragged text is unchanged.
     event.preventDefault();
     event.stopPropagation();
     if (saving || importing) return;
@@ -251,6 +258,7 @@ export default function HomeCapture({
     send(text);
   }
   function send(text:string, starter = false) {
+    const generalStarter = !originPersonId && !!starterFor(text);
     if (saving || importing || (!canSubmit && !starter)) return;
     if (photo && text.trim().length > 1500) {
       setError("Keep the note with a photo under 1,500 characters.");
@@ -276,6 +284,11 @@ export default function HomeCapture({
 
     setError(null);
     setReply(null);
+    const userTurn = clarification ? (
+      clarification.field === "speaker" ? "Assigned the speaker labels" :
+      clarification.field === "date" ? "Confirmed the meeting date" :
+      clarification.field === "person" ? "Confirmed the participant" : "Confirmed the material type"
+    ) : dialogueInputLabel(text,{photo:!!photo,file:importedTextFile,pasted:pasted.current,privateNote:moments});
     function finish(destination: string, message = "Saved.", next?: DialogueContext) {
       setContactReview(null);
       setDraftPerson(undefined);
@@ -285,8 +298,8 @@ export default function HomeCapture({
       const personId = /^\/relationships\/([^/?#]+)/.exec(destination)?.[1];
       const linked = people.find(person=>person.id===personId);
       setDialogue(next ?? (linked ? {personId:linked.id,personLabel:linked.label} : {}));
-      setMomentUrl(""); setConsiderMoment(false);
-      remember(message,destination);
+      setMomentUrl(""); setConsiderMoment(false); setUseRoleForHome(false); pasted.current = false;
+      remember(userTurn,message,destination);
       router.refresh();
     }
     startSave(async () => {
@@ -308,9 +321,9 @@ export default function HomeCapture({
           // existing scoped parser and same retry ID, not model write authority.
           text:contactReview?.confirmationText??text,
           submissionId: submissionRef.current, choices, importedTextFile,
-          contextRelationshipId: starter && !originPersonId ? undefined : contextRelationshipId,
-          dialogue:starter ? {} : draftPerson ? {...dialogue,personId:draftPerson.id,personLabel:draftPerson.label} : dialogue,
-          moments, momentUrl, considerMoment,
+          contextRelationshipId: generalStarter ? undefined : contextRelationshipId,
+          dialogue:generalStarter ? {} : draftPerson ? {...dialogue,personId:draftPerson.id,personLabel:draftPerson.label} : dialogue,
+          moments, momentUrl, considerMoment, useRoleForHome,
         });
         if (result.state === "failed") {
           setError(result.message);
@@ -326,16 +339,17 @@ export default function HomeCapture({
           // rejected transcript before showing the explanation.
           setReply(result.retainInput ? result : null);
           if ("dialogue" in result && result.dialogue) setDialogue(result.dialogue);
-          if (!result.retainInput) remember(result.message,"gmailHref" in result && typeof result.gmailHref === "string" ? result.gmailHref : "personHref" in result && typeof result.personHref === "string" ? result.personHref : undefined,result);
+          if (!result.retainInput) remember(userTurn,result.message,"gmailHref" in result && typeof result.gmailHref === "string" ? result.gmailHref : "personHref" in result && typeof result.personHref === "string" ? result.personHref : undefined,result);
           setClarification(null); setChoices({});
           if (!result.retainInput) {
-            setDraftPerson(undefined);
+            setDraftPerson(undefined); pasted.current = false;
             setText(""); setImportNotice(""); setImportedTextFile(false); submissionRef.current=null;
             onDraftChange?.(false);
           }
           return;
         }
         if (result.state === "clarify") {
+          remember(userTurn,result.question);
           setClarification(result);
           setChoices(result.choices);
           return;
@@ -362,7 +376,9 @@ export default function HomeCapture({
         </div>
       )}
       {history.length > 0 && <ol className="ra-turns" aria-live="polite" aria-label="Session replies">
-        {history.map((item,index)=><li key={index} ref={index===history.length-1 ? turnsEnd : undefined}>{item.message} {item.href && <Link href={item.href} className="ra-inline-link underline">View record</Link>}{item.answer && (index===history.length-1 ? <TurnEvidence turn={item}/> : item.answer.evidence.length>0 && <details><summary>Earlier answer details</summary><TurnEvidence turn={item}/></details>)}</li>)}
+        {history.map((item,index)=><li key={index} ref={index===history.length-1 ? turnsEnd : undefined}>
+          <p className="ra-user-turn"><strong>You</strong> {item.user}</p>
+          <div className="ra-agent-turn"><strong>Assistant</strong> {item.message} {item.href && <Link href={item.href} className="ra-inline-link underline">View record</Link>}{item.answer && (index===history.length-1 ? <TurnEvidence turn={item}/> : item.answer.evidence.length>0 && <details><summary>Earlier answer details</summary><TurnEvidence turn={item}/></details>)}</div></li>)}
       </ol>}
       {!originPersonId && contextRelationshipId && <button className="float-right text-xs underline" disabled={saving || importing || !!text || !!photo} onClick={()=>{setDialogue({});setReply(null);}}>Leave person context</button>}
       {contextPersonLabel && (
@@ -377,7 +393,7 @@ export default function HomeCapture({
             {clarification.field === "speaker" && <label className="block text-sm">Your speaker label
               <select value={choices.ownerSpeaker ?? ""} className="block mt-1 p-2 border rounded" onChange={e=>setChoices({...choices,ownerSpeaker:e.target.value})}>
                 <option value="">Choose your label</option>
-                {frame?.labels.filter(label=>attributedMeeting(frame,label)).map(label=><option key={label}>{label}</option>)}
+                {clarification.speakerOptions?.map(label=><option key={label}>{label}</option>)}
               </select></label>}
             {clarification.field === "kind" && (
               <label className="block">
@@ -492,7 +508,11 @@ export default function HomeCapture({
           <button type="button" disabled={saving||importing} className="text-xs font-medium text-stone-600 underline underline-offset-4"
             onClick={()=>{setContactReview(null);setError(null);submissionRef.current=null;}}>Cancel review</button>
         </div>}
-        {moments && <details className="text-sm p-2">
+        {moments && !photo && reportsRoleAcceptance(text) && <label className="block px-3 py-2 text-sm">
+          <input type="checkbox" checked={useRoleForHome} onChange={e=>setUseRoleForHome(e.target.checked)}/>
+          {" "}Record this role update for Home suggestions
+        </label>}
+        {moments && !useRoleForHome && <details className="text-sm p-2">
           <summary>Moment options</summary>
           <label className="block mt-2">Reference link <input type="url" maxLength={2048} value={momentUrl} onChange={e=>setMomentUrl(e.target.value)} className="border rounded p-1" /></label>
           <label className="block mt-2"><input type="checkbox" checked={considerMoment} onChange={e=>setConsiderMoment(e.target.checked)} /> Allow private connection review</label>

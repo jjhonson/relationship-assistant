@@ -7,7 +7,7 @@ import { interpretConversationalCapture, introducedEmail, looksLikePastedConvers
 import { suggestHomePerson, transcriptParticipantHint } from "@/lib/home-identity";
 import type { DialogueContext } from "@/lib/dialogue-intents";
 import { canReviewGmail, handleDialogueTurn } from "@/lib/dialogue-turn";
-import { attributedMeeting, framedMeeting, hasMeetingIntroduction, needsSpeakerLabels } from "@/lib/framed-meeting";
+import { attributedMeeting, conflictingParticipant, exportAssignment, framedMeeting, hasMeetingIntroduction, needsSpeakerLabels } from "@/lib/framed-meeting";
 import { priorPastedReceipt, pastedCaptureDestination } from "@/lib/pasted-submission";
 import { parseContactAssertions, priorContactAssertionReceipt, contactAssertionDestination, ContactAssertionEmailConflictError } from "@/lib/contact-assertions";
 import { mayProposeContactEdit } from "@/lib/contact-edit-review";
@@ -172,6 +172,7 @@ export async function submitHomeText(input: {
   moments?: boolean;
   momentUrl?: string;
   considerMoment?: boolean;
+  useRoleForHome?: boolean;
   importedTextFile?: boolean;
   contextRelationshipId?: string;
 }) {
@@ -206,31 +207,39 @@ export async function submitHomeText(input: {
     const networkAnswer=answerNetworkQuestion(input.text,known,today);
     if(networkAnswer)return networkAnswer;
   }
-  if (!input.contextRelationshipId && !introducedEmail(input.text) && !parseMeetingExport(input.text) &&
+  if (!input.contextRelationshipId && !introducedEmail(input.text) && !parseMeetingExport(input.text) && !hasMeetingIntroduction(input.text) &&
       scopedInputGuard(input.text) !== "none") return {state:"answer" as const,message:"Use a person’s record for a question, or ask me to prepare for a conversation with their full name.",offline:false,evidence:[],retainInput:true};
   stage="validate";
-  const frame = framedMeeting(input.text);
+  const pageContext = known.find(person => person.id === input.contextRelationshipId);
+  const chosenLabel = known.find(person => person.id === input.choices?.relationshipId)?.personLabel
+    ?? input.choices?.newPersonLabel;
+  const ownerName = process.env.RELATIONSHIP_USER_LABEL ?? "Jason";
+  const offlinePreview = !process.env.OPENAI_API_KEY && process.env.NODE_ENV === "development" &&
+    process.env.RA_DATASET_MODE === "fictional" && process.env.RA_STORAGE_BACKEND === "json";
+  const frame = framedMeeting(input.text) ?? exportAssignment(input.text, pageContext?.personLabel ?? chosenLabel, ownerName, offlinePreview);
+  if (hasMultipleMeetingTranscriptSections(frame?.document ?? input.text)) return {
+    state:"answer" as const,message:"There is more than one transcript. Select one meeting to save.",evidence:[],offline:false,retainInput:true,
+  };
   if (!frame && hasMeetingIntroduction(input.text) && input.text.includes("\n")) return {
     state:"answer" as const,message:"Please name one focal person in the introduction and identify the two speakers.",evidence:[],offline:false,retainInput:true,
   };
-  if (frame && (frame.labels.length !== 2 || frame.participants.length > 2)) return {
-    state:"answer" as const, message:"Please separate the two-person conversation and identify both speaker labels.", evidence:[], offline:false, retainInput:true,
+  if (frame && conflictingParticipant(frame,known,ownerName)) return {
+    state:"answer" as const,message:"The meeting roster names a different saved participant. Check the selected meeting.",evidence:[],offline:false,retainInput:true,
   };
-  if (frame && !frame.labels.some(label => attributedMeeting(frame,label))) return {
-    state:"answer" as const,message:"I can’t separate the speaker turns in this copy. Put each speaker’s label at the start of their turn and submit it again.",
+  if (frame && (frame.labels.length !== 2 || frame.participants.length > 2 || !frame.turns)) return {
+    state:"answer" as const, message:"I couldn’t identify two complete speaker turns. Check the first speaker label and any additional speakers.", evidence:[], offline:false, retainInput:true,
+  };
+  if (frame && !frame.labels.some(label => attributedMeeting(frame,label,ownerName))) return {
+    state:"answer" as const,message:"The speaker labels conflict with the named participants. Check the labels in this copy.",
     evidence:[],offline:false,retainInput:true,
   };
-  if(hasMultipleMeetingTranscriptSections(frame?.document ?? input.text))return {state:"answer" as const,message:"I found more than one transcript section. Please confirm which meeting you want to save. Nothing was saved; your input is still here.",evidence:[],offline:false,retainInput:true};
-  const pageContext = input.contextRelationshipId
-    ? known.find((person) => person.id === input.contextRelationshipId) : undefined;
-  if (input.contextRelationshipId && !pageContext) {
-    throw new Error("The open relationship is no longer available.");
+  if (!frame && !introducedEmail(input.text) && looksLikePastedConversation(input.text) &&
+      needsSpeakerLabels(input.text,pageContext?.personLabel,ownerName)) {
+    if (!pageContext && !chosenLabel && parseMeetingExport(input.text) && !input.choices?.relationshipId) return {
+      state:"clarify" as const,field:"person" as const,kind:"conversation" as const,question:"Who was this meeting with?",choices:{kind:"conversation" as const},
+    };
+    return {state:"answer" as const,message:"I couldn’t identify which statements belong to whom. Check the participant names and speaker boundaries.",evidence:[],offline:false,retainInput:true};
   }
-  if (!introducedEmail(input.text) && looksLikePastedConversation(input.text) &&
-      needsSpeakerLabels(input.text,pageContext?.personLabel)) return {
-    state:"answer" as const,message:"Whose statements are these? Label your turns Me and the other person’s turns with their name. The date and the rest of your input can stay.",
-    evidence:[],offline:false,retainInput:true,
-  };
   const chosenId = input.choices?.relationshipId;
   const chosenPerson = chosenId && chosenId !== "__new__"
     ? known.find((person) => person.id === chosenId) : undefined;
@@ -332,6 +341,7 @@ export async function submitHomeText(input: {
   stage="validate";
   const plan = planHomeCapture({
     text: input.text,
+    frame, ownerName,
     interpretation,
     people: known.map((person) => ({ id: person.id, label: person.personLabel })),
     today,

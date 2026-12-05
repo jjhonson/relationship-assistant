@@ -1,3 +1,4 @@
+import { roleOpportunities, type RoleAcceptance } from "./role-acceptance";
 import { roleEvent, roleIntention } from "./meeting-observations";
 import { buildConnectionCandidates } from "./connection-subjects";
 import type { ConnectionEvidence } from "./connection-subjects";
@@ -13,7 +14,7 @@ export type HomeOpportunity = {
   topic: string;
   context: string;
   observedAt: string;
-  evidence: ConnectionEvidence[];
+  evidence: (ConnectionEvidence & {href?: string})[];
   kind: "commitment" | "cadence" | "role-update";
 };
 
@@ -65,8 +66,12 @@ export function selectHomeOpportunities(
   userLabel: string,
   limit = 3,
   today = relationshipToday(),
+  roleEvents: RoleAcceptance[] = [],
 ): HomeOpportunity[] {
   const opportunities: Array<HomeOpportunity & { priority: number; daysPast: number }> = [];
+  const activeRoles = roleOpportunities(roleEvents,people,today,true);
+  const rolePeople = new Set(activeRoles.map(item => item.relationshipId));
+  const visibleRoles = roleOpportunities(roleEvents,people,today);
   for (const person of people) {
     const commitments = buildConnectionCandidates(person, userLabel, true)
       .filter((item) => item.kind === "commitment")
@@ -90,6 +95,8 @@ export function selectHomeOpportunities(
       });
       continue;
     }
+    if (rolePeople.has(person.id)) continue;
+    // Earlier v1 records can contain a person-scoped role source.
     const event = person.sources.filter(s=>s.roleUpdateBasis && s.observedAt <= today &&
       Date.parse(today)-Date.parse(s.observedAt) <= 14*86400000 &&
       s.ownerObservations?.some(item=>item.kind==="Experience" && item.value===roleEvent)).sort((a,b)=>b.observedAt.localeCompare(a.observedAt))[0];
@@ -120,7 +127,7 @@ export function selectHomeOpportunities(
       priority: 2, daysPast: due.daysPast,
     });
   }
-  return opportunities.sort((a, b) => a.priority - b.priority || b.daysPast - a.daysPast ||
+  const ordinary = opportunities.sort((a, b) => a.priority - b.priority || b.daysPast - a.daysPast ||
     b.observedAt.localeCompare(a.observedAt) || a.personLabel.localeCompare(b.personLabel))
     .slice(0, Math.max(0, Math.min(limit, 3)))
     .map(({ priority: _priority, daysPast: _daysPast, ...item }) => {
@@ -128,4 +135,5 @@ export function selectHomeOpportunities(
       void _priority; void _daysPast;
       return item;
     });
+  return limit > 0 ? [...ordinary.filter(item => item.kind === "commitment"), ...visibleRoles, ...ordinary.filter(item => item.kind !== "commitment")] : [];
 }

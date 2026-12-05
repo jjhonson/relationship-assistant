@@ -14,16 +14,18 @@ import {
   type CaptureEvent,
   type CaptureExtraction,
 } from "./capture";
-import { ownerObservation, roleEvent, roleIntention, type OwnerObservation } from "./meeting-observations";
+import { ownerObservation, type OwnerObservation } from "./meeting-observations";
 import { captureLocalDay } from "./capture-calendar";
 import { createManualRelationshipRecord, commitmentCompletionCandidates, correctActionableMemory, mergeInteractionIntoRelationship, type InteractionExtraction,
   type RelationshipSource, type ActionableMemoryTarget,
   type ActionableMemoryDisposition, type RelationshipIdentity, type RelationshipRecord } from "./relationship-record";
 import { createPersonalMoment, type PersonalMoment, type PersonalMomentInput } from "./personal-moment";
-import { randomUUID } from "node:crypto";
+import { randomBytes, randomUUID } from "node:crypto";
 import { buildConnectionCandidates, dismissConnectionCandidate } from "./connection-subjects";
 import { applyCadencePreference, dismissCadenceCycle, relationshipToday } from "./relationship-cadence";
-import { applyHomeOpportunityFeedback, applyHomeDismissalFollowup, homeDismissalReceipt, type HomeFeedbackDecision, type HomeDismissalReceipt, type HomeDismissalFollowup } from "./home-opportunity-feedback";
+import { earlierRoleIntention, roleEventHref, roleOpportunities, type RoleAcceptance } from "./role-acceptance";
+import { selectHomeOpportunities } from "./home-view";
+import { homeOpportunityToken, applyHomeOpportunityFeedback, applyHomeDismissalFollowup, homeDismissalReceipt, type HomeFeedbackDecision, type HomeDismissalReceipt, type HomeDismissalFollowup } from "./home-opportunity-feedback";
 import { looksLikePastedConversation } from "./conversational-capture";
 import { applyPersonImportMemory, assessPersonImportMemory, hasPersonImportAddressConflict, type PersonImportMemoryInput } from "./gmail/person-import-memory";
 import { planGmailMemoryRemoval } from "./gmail/person-import-removal";
@@ -35,6 +37,7 @@ import {
 
 type StoreFile = {
   version: 1;
+  roleAcceptances?: RoleAcceptance[];
   relationships: RelationshipRecord[];
   // Optional in older version-1 files. No destructive migration required.
   captures: CaptureEvent[];
@@ -64,6 +67,7 @@ function normalizeStore(raw: unknown): StoreFile {
   if (parsed.version !== 1 || !Array.isArray(parsed.relationships)) {
     throw new Error("Unsupported relationship store format.");
   }
+  if (parsed.roleAcceptances !== undefined && !Array.isArray(parsed.roleAcceptances)) throw new Error("Unsupported role update format.");
   return {
     ...parsed,
     captures: Array.isArray(parsed.captures) ? parsed.captures : [],
@@ -139,7 +143,8 @@ type SubmissionKind = "pasted" | "contact-assertion" | "profile" | "role-update"
 function checkSubmissionScope(store: StoreFile, id:string | undefined, kind:SubmissionKind, personId?:string | null) {
   if (!id) return;
   const prefixes = ["pasted", "contact-assertion", "profile", "role-update", "introduction"];
-  const collision = store.captures.some(c=>c.requestId===id && (kind!=="capture" || c.contextRelationshipId!==personId)) ||
+  const collision = store.roleAcceptances?.some(event => event.requests.some(request => request.id === id &&
+      (kind !== "role-update" || request.scope !== (personId ?? "home")))) || store.captures.some(c=>c.requestId===id && (kind!=="capture" || c.contextRelationshipId!==personId)) ||
     store.moments.some(m=>m.requestId===id && kind!=="moment") ||
     store.relationships.some(p=>p.sources.some(source=>prefixes.some(prefix=>source.id===prefix+":"+id &&
       (prefix!==kind || p.id!==personId))));
@@ -717,6 +722,16 @@ export async function respondToSavedHomeOpportunity(relationshipId: string, toke
     if (index < 0) throw new Error("This attention item is no longer available.");
     const before = store.relationships[index];
     const today = relationshipToday();
+    const events = store.roleAcceptances ?? [];
+    const role = roleOpportunities(events,[before],today).find(item => homeOpportunityToken(before,item) === token);
+    if (role) {
+      if (decision !== "dismiss") throw new Error("A role suggestion only supports dismissal.");
+      const match = events.find(event => event.id === role.basisId)!.matches.find(match => match.personId === before.id)!;
+      match.dismissal = randomBytes(32).toString("hex");
+      return {record:before,receipt:{kind:role.kind,token,version:match.dismissal}};
+    }
+    if (!selectHomeOpportunities([before],userLabel,3,today,events).some(item => homeOpportunityToken(before,item) === token))
+      throw new Error("This attention item changed.");
     const updated = applyHomeOpportunityFeedback(before, token, decision, userLabel, today);
     const receipt = decision === "dismiss" ? homeDismissalReceipt(before,updated,token,userLabel,today) : null;
     store.relationships[index] = updated;
@@ -730,6 +745,17 @@ export async function followUpSavedHomeDismissal(relationshipId:string,receipt:H
   return mutateStore(store=>{
     const index=store.relationships.findIndex(record=>record.id===relationshipId);
     if(index<0) throw new Error("This dismissal has changed.");
+    const person = store.relationships[index];
+    if (receipt.kind === "role-update" && followup === "undo") {
+      const events = store.roleAcceptances ?? [];
+      const opportunity = roleOpportunities(events,[person],relationshipToday(),true)
+        .find(item => homeOpportunityToken(person,item) === receipt.token);
+      const match = events.find(event => event.id === opportunity?.basisId)?.matches.find(match => match.personId === person.id);
+      if (match && match.dismissal === receipt.version) {
+        delete match.dismissal;
+        return person;
+      }
+    }
     const updated=applyHomeDismissalFollowup(store.relationships[index],receipt,followup,userLabel,relationshipToday());
     store.relationships[index]=updated;
     return updated;
@@ -781,25 +807,59 @@ export async function addNamedPerson(label: string, requestId: string) {
   });
 }
 
-/** An owner-reported event is separate from an encounter with this person.
- * Bind a possible notice only to the intention present at write time. */
-export async function saveRoleUpdate(id:string, expectedLabel:string, requestId:string, today:string) {
+/** Record an explicit event once. Match only the eligible intentions present
+ * in this transaction. A retry cannot add people or undo a later retraction. */
+export async function saveRoleUpdate(personId: string | undefined, expectedLabel: string | undefined, requestId: string, today: string) {
   validateSubmissionId(requestId);
+  if (!validDay(today)) throw new Error("Invalid role update date.");
   return mutateStore(store => {
-    checkSubmissionScope(store,requestId,"role-update",id);
-    const person = store.relationships.find(p=>p.id===id && p.personLabel===expectedLabel);
-    if (!person) throw new Error("The selected person changed.");
-    const sourceId = "role-update:"+requestId;
-    const existing = person.sources.find(s=>s.id===sourceId || (s.id.startsWith("role-update:") && s.observedAt===today));
-    if (existing) return existing.id;
-    const basis = person.sources.filter(s=>s.observedAt < today && !s.uncertainInteractionDate &&
-      s.ownerObservations?.some(item=>item.kind==="Plan" && item.value===roleIntention))
-      .sort((a,b)=>b.observedAt.localeCompare(a.observedAt))[0];
-    person.sources.push({id:sourceId,source:"manual",observedAt:today,label:"Your role update",ownerObservations:[{kind:"Experience",value:roleEvent}],
-      ...(basis ? {roleUpdateBasis:basis.id} : {})});
-    person.updatedAt = new Date().toISOString();
-    return sourceId;
+    checkSubmissionScope(store,requestId,"role-update",personId);
+    if (personId && !store.relationships.some(person => person.id === personId && person.personLabel === expectedLabel))
+      throw new Error("The selected person changed.");
+    // A lost response from an older release can still have a scoped receipt.
+    const legacy = personId && store.relationships.find(person => person.id === personId)?.sources.find(source => source.id === "role-update:"+requestId);
+    if (legacy) return {id:legacy.id,href:"/relationships/"+encodeURIComponent(personId!)+"?evidence="+encodeURIComponent(legacy.id)+"#saved-evidence",count:0};
+    const receipt = (event:RoleAcceptance) => ({id:event.id,href:roleEventHref(event.id),
+      count:roleOpportunities([event],store.relationships,today).length});
+    const events = store.roleAcceptances ??= [];
+    const prior = events.find(event => event.requests.some(request => request.id === requestId));
+    if (prior) {
+      if (prior.retracted) throw new Error("This update was retracted.");
+      return receipt(prior);
+    }
+    const event: RoleAcceptance = events.find(item => item.day === today && !item.retracted) ??
+      {id:requestId, day:today, matches:[], requests:[]};
+    const scope = personId ?? "home";
+    const alreadyMatched = event.requests.some(request => request.scope === scope || request.scope === "home");
+    if (!alreadyMatched) {
+      for (const person of store.relationships) {
+        if (personId && person.id !== personId || event.matches.some(match => match.personId === person.id)) continue;
+        const basis = earlierRoleIntention(person,today);
+        if (basis) event.matches.push({personId:person.id,sourceId:basis.id});
+      }
+    }
+    event.requests.push({id:requestId,scope});
+    if (!events.includes(event)) events.push(event);
+    return receipt(event);
   });
+}
+
+export async function listRoleUpdates() {
+  return (await readStore()).roleAcceptances?.filter(event => !event.retracted) ?? [];
+}
+
+export async function retractRoleUpdate(id: string) {
+  return mutateStore(store => {
+    const event = store.roleAcceptances?.find(item => item.id === id);
+    if (!event) throw new Error("This update is unavailable.");
+    event.retracted = true;
+    event.matches = [];
+  });
+}
+
+export async function homeAttention(userLabel: string) {
+  const store = await readStore();
+  return {people:store.relationships, opportunities:selectHomeOpportunities(store.relationships,userLabel,3,relationshipToday(),store.roleAcceptances)};
 }
 
 /** Compare the displayed observation before changing it, including on CAS

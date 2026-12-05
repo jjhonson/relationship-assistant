@@ -6,6 +6,7 @@ import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 import { reviewPeopleForMoment } from "@/lib/moment-people";
 import {
+  retractRoleUpdate,
   correctOwnerObservation,
   getPersonalMoment,
   listRelationships,
@@ -64,4 +65,11 @@ export async function reviseOwnerContext(personId:string, sourceId:string, origi
   revalidatePath("/moments");
   revalidatePath("/");
   revalidatePath("/relationships/"+personId);
+}
+
+export async function retractUserRoleUpdate(id: string) {
+  requirePrivateAlphaRuntime();
+  await retractRoleUpdate(id);
+  revalidatePath("/");
+  revalidatePath("/moments");
 }

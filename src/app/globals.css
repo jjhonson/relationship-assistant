@@ -159,6 +159,10 @@ body {
 .ra-dialogue-focused .ra-dialogue { width: 100%; }
 .ra-content:has(.ra-dialogue-focused) > .ra-route-content { display: none; }
 .ra-turns { display: grid; gap: .65rem; max-height: 38svh; overflow: auto; padding: .75rem; }
-.ra-turns li { border-left: 2px solid #b43d22; padding-left: .75rem; }
+.ra-turns > li { display: grid; gap: .45rem; min-width: 0; }
+.ra-user-turn { justify-self: end; background: var(--ra-rail, #efede9); padding: .45rem .75rem; border-radius: .6rem; max-width: 92%; }
+.ra-agent-turn { border-left: 2px solid #b43d22; padding-left: .75rem; min-width: 0; }
+.ra-user-turn > strong, .ra-agent-turn > strong { display: block; font-size: .75rem; color: #64605b; }
+.ra-dialogue-focused .ra-turns { max-height: 48svh; }
 .ra-starters { display: flex; flex-wrap: wrap; gap: .5rem; margin: .75rem .5rem; }
 .ra-starters button { padding: .55rem .8rem; border: 1px solid #d7d1ca; border-radius: .45rem; background: #f8f6f3; }

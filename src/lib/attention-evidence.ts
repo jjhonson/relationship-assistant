@@ -19,7 +19,7 @@ export function homeAttentionSources(item: HomeOpportunity) {
     id: source.id,
     label: source.label + (item.kind === "cadence" && source.observedAt === item.observedAt
       ? "" : " · " + homeInteractionDate(source.observedAt)),
-    href: savedEvidenceHref(item.relationshipId, source.id),
+    href: source.href ?? savedEvidenceHref(item.relationshipId, source.id),
   }));
 }
 

@@ -38,6 +38,9 @@ const fixture = {
     events: [{ id: "77777777-7777-4777-8777-777777777777", kind: "reply_received",
       outcome: "Still considering a 5K" }],
   }],
+  roleAcceptances: [{id:"88888888-8888-4888-8888-888888888888",day:"2026-11-23",
+    requests:[{id:"88888888-8888-4888-8888-888888888888",scope:"home"}],
+    matches:[{personId,sourceId:"capture:"+captureId}]}],
   unknownFutureRootProperty: { retained: true },
 };
 

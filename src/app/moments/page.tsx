@@ -1,7 +1,7 @@
 import Link from "next/link";
-import { changeMomentConsideration, reviseOwnerContext } from "./actions";
+import { changeMomentConsideration, reviseOwnerContext, retractUserRoleUpdate } from "./actions";
 import MomentPeopleReview from "./MomentPeopleReview";
-import { listPersonalMoments, listRelationships } from "@/lib/relationship-store";
+import { listPersonalMoments, listRelationships, listRoleUpdates } from "@/lib/relationship-store";
 
 export const dynamic = "force-dynamic";
 
@@ -10,7 +10,7 @@ export default async function MomentsPage({
 }: {
   searchParams: Promise<{ saved?: string; updated?: string }>;
 }) {
-  const [moments, people, params] = await Promise.all([listPersonalMoments(), listRelationships(), searchParams]);
+  const [moments, people, params, events] = await Promise.all([listPersonalMoments(), listRelationships(), searchParams, listRoleUpdates()]);
   const observations = people.flatMap(person=>person.sources.flatMap(source=>(source.ownerObservations ?? []).map(item=>({person,source,item}))))
     .sort((a,b)=>b.source.observedAt.localeCompare(a.source.observedAt));
   const groups = Map.groupBy(observations,row=>row.item.kind);
@@ -29,6 +29,17 @@ export default async function MomentsPage({
           Explore your people →
         </Link>
       </header>
+
+      {events.length > 0 && <section aria-label="Role updates">
+        <h2 className="ra-section-title">Role updates</h2>
+        {events.map(event => <article id={"role-update-"+event.id} key={event.id} className="ra-tile p-4 mt-2">
+          <p>Accepted a new role · {event.day}</p>
+          <p className="text-sm">Reported by you. Earlier intentions can appear on Home.</p>
+          <form action={retractUserRoleUpdate.bind(null,event.id)}>
+            <button className="ra-inline-link">Retract this role update</button>
+          </form>
+        </article>)}
+      </section>}
 
       {groups.size > 0 && <section aria-label="Your world">
         <h2 className="ra-section-title">Your world</h2>
