@@ -20,9 +20,40 @@ export function matchNetworkEmployerQuestion(text:string){
   if(!match)return null;
   return match;
 }
+type RadiusQuery={destination:string;distance:number;unit:"mi"|"km"};
+type ParsedRadius=RadiusQuery|{message:string};
+const example="Ask, for example, Who do I know within 50 miles of Denver, CO?";
+const distanceUnit="(?:miles?|mi|kilomet(?:ers?|res?)|km)";
+const radiusWords=new RegExp("\\b(?:within|in)\\s+(?:a\\s+)?[+-]?\\d[\\d.]*\\s*(?:-\\s*)?"+distanceUnit+"\\b","i");
+const radiusPattern=new RegExp("^(.*?)\\b(?:within|in)\\s+(?:a\\s+)?(\\d+(?:\\.\\d+)?)\\s*(?:-\\s*)?("+distanceUnit+")(?:\\s+radius)?\\s+(?:of|from)\\s+(.+)$","i");
+const prefixPattern=/^(?:who (?:do i know(?: (?:who|that) (?:live|lives|is|are))?|lives?|in my (?:network|contacts|relationships)(?: (?:is|are|live|lives))?)|which of (?:these|those)(?: people| contacts| relationships)?(?: (?:are|live))?|how many(?: of (?:these|those)(?: people| contacts| relationships)?)?(?: (?:are|live))?|show me(?: people| contacts| relationships)?|find me(?: people| contacts| relationships)?|people|contacts|relationships)?$/i;
+
+export function parseNetworkRadiusQuery(text:string):ParsedRadius|null{
+  const line=text.trim().replace(/\?$/,"").trim();
+  if(!line||line.length>180||/[\r\n]/.test(line))return null;
+  const match=radiusPattern.exec(line);
+  if(!match){
+    if(radiusWords.test(line)||/^(?:who do i know|which of (?:these|those)|how many of (?:these|those))\b.*\b(?:near|around)\b/i.test(line))
+      return {message:"Please specify a distance and destination city. "+example};
+    return null;
+  }
+  if(!prefixPattern.test(match[1].trim()))
+    return {message:"Add the role, company or other criterion separately, then ask for a radius. "+example};
+  const distance=Number(match[2]);
+  const unit=/^(?:mi|mile)/i.test(match[3])?"mi":"km";
+  const destination=match[4].trim();
+  if(!Number.isFinite(distance)||distance<=0||distance>5000)
+    return {message:"Enter a radius greater than zero and no more than 5,000 miles or kilometers."};
+  if(/^(?:me|here|my (?:home|location|current location)|where i (?:am|live))$/i.test(destination))
+    return {message:"Use a city as the center of the search, such as Erie, CO. This app does not use your live location."};
+  return {destination,distance,unit};
+}
+
 export function isNetworkQuestion(text:string):boolean{
   if(matchNetworkEmployerQuestion(text)||matchNetworkRoleQuestion(text))return true;
   const line=text.trim();
   if(!line||line.length>180||/[\r\n]/.test(line))return false;
+  const radius = parseNetworkRadiusQuery(line);
+  if (radius && !("message" in radius)) return true;
   return /^(?:who\s+(?:do i know|in my (?:network|contacts|relationships))\b|do i know\s+(?:anyone|anybody|any)\b|which\s+(?:people|contacts|relationships)\s+(?:do i know|in my (?:network|contacts|relationships))\b)/i.test(line);
 }
