@@ -408,6 +408,17 @@ export function createDiscoveredRelationshipRecord(
   };
 }
 
+export type EditableRelationshipField = "name" | "labels" | "intention";
+
+/** Compare just what this form can replace, including owner confirmation. */
+export function relationshipEditBasis(record: RelationshipRecord, field: EditableRelationshipField) {
+  switch (field) {
+    case "name": return JSON.stringify([record.personLabel, record.personLabelAuthority]);
+    case "labels": return JSON.stringify([record.relationshipContexts, record.relationshipRoles, record.labelAuthority]);
+    case "intention": return JSON.stringify([record.intention?.mode, record.intention?.desiredOutcome, record.intention?.confirmedAt]);
+  }
+}
+
 export function replaceRelationshipLabels(
   record: RelationshipRecord,
   contexts: RelationshipContextValue[],

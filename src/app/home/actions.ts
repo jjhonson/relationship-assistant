@@ -1,5 +1,6 @@
 "use server";
 
+import { createHash } from "node:crypto";
 import { requirePrivateAlphaRuntime } from "@/lib/private-alpha-runtime";
 
 import { revalidatePath } from "next/cache";
@@ -15,7 +16,7 @@ import { parseMeetingExport, hasMultipleMeetingTranscriptSections } from "@/lib/
 import { answerNetworkQuestion } from "@/lib/network-lookup";
 import { CapturePipelineError, captureFailureMessage, captureModelFailure, type CaptureFailureStage } from "@/lib/capture-failure";
 import { planHomeCapture, type HomeCaptureChoices } from "@/lib/home-direct-capture";
-import { getCapture, getRelationship, listRelationships, listCapturesForRelationship, savePersonalMoment, saveContactAssertion } from "@/lib/relationship-store";
+import { readHomeSubmission, getCapture, getRelationship, listRelationships, listCapturesForRelationship, savePersonalMoment, saveContactAssertion } from "@/lib/relationship-store";
 import { localCaptureEvidence } from "@/lib/capture-calendar";
 import { savedCaptureDestination } from "@/lib/capture-return";
 import { saveReviewedPersonCapture } from "@/app/relationships/conversational-actions";
@@ -69,6 +70,7 @@ export type ReviewedHomeInput = {
   relationshipId: string;
   newPersonLabel?: string;
   submissionId?: string;
+  submissionDigest?: string;
   matchedFrameId?: string;
   fromRelationshipRecord?: boolean;
   ownerSpeaker?: string;
@@ -92,6 +94,7 @@ export async function saveHomeInput(input: ReviewedHomeInput) {
     if (input.text.trim().length > 3_000) throw new Error("A moment can contain up to 3,000 characters.");
     const saved = await savePersonalMoment({
       description: input.text, consideration: "private", requestId: input.submissionId,
+      ...(input.submissionDigest ? { submissionDigest: input.submissionDigest } : {}),
     });
     revalidatePath("/");
     revalidatePath("/moments");
@@ -120,6 +123,7 @@ export async function saveHomeInput(input: ReviewedHomeInput) {
     if (input.text.trim().length > 5_000) throw new Error("A note can contain up to 5,000 characters.");
     const form = new FormData();
     form.set("note", input.text);
+    if (input.submissionDigest) form.set("submissionDigest", input.submissionDigest);
     if (input.submissionId) form.set("submissionId", input.submissionId);
     if (input.interactionDate) form.set("reportedInteractionAt", input.interactionDate);
     const { captureId } = await saveQuickCaptureWithoutRedirect(null, form);
@@ -133,6 +137,7 @@ export async function saveHomeInput(input: ReviewedHomeInput) {
     source: input.source,
     interactionDate: input.interactionDate,
     submissionId: input.submissionId,
+    ...(input.submissionDigest ? { submissionDigest: input.submissionDigest } : {}),
     ...(input.matchedFrameId ? {matchedFrameId:input.matchedFrameId} : {}),
     ...(input.ownerSpeaker ? {ownerSpeaker:input.ownerSpeaker} : {}),
     ...(input.fromRelationshipRecord === true ? { returnToRelationship: true } : {}),
@@ -192,10 +197,37 @@ export async function submitHomeText(input: {
   try {
   const today = localToday();
   if (/^\s*(?:>|["“])/.test(input.text)) return {state:"answer" as const,message:"Is this a conversation you want to save? Introduce the person and date in your own words.",offline:false,evidence:[],retainInput:true};
-  const known = await listRelationships();
+  const {people: known, capture: priorCapture, moment: priorMoment} = await readHomeSubmission(input.submissionId);
+  // Bind an authored receipt to the original form, before any model routing.
+  const choices = input.choices ?? {};
+  const submissionDigest = createHash("sha256").update(JSON.stringify([
+    input.text.trim(), input.contextRelationshipId, choices.relationshipId, choices.newPersonLabel,
+    choices.kind, choices.interactionDate, choices.ownerSpeaker, choices.reviewedConversationSource,
+    !!input.moments, input.momentUrl ?? "", !!input.considerMoment, !!input.importedTextFile, !!input.useRoleForHome,
+  ])).digest("hex");
+  const prior = priorCapture ?? priorMoment;
+  if (prior?.submissionDigest || priorCapture) {
+    let matches = prior?.submissionDigest === submissionDigest;
+    if (priorCapture && !priorCapture.submissionDigest) {
+      // Earlier v1 captures stored the authored material, resolved person and
+      // reported day. Look up that receipt without classifying the input again.
+      const selected = choices.relationshipId ?? input.contextRelationshipId ??
+        suggestHomePerson(input.text, known.map(p => ({id:p.id, label:p.personLabel}))).id;
+      matches = priorCapture.source === "user-text" && priorCapture.note === input.text.trim() &&
+        !input.moments && !input.importedTextFile && (!choices.kind || choices.kind === "note") &&
+        (!input.contextRelationshipId || input.contextRelationshipId === priorCapture.contextRelationshipId) &&
+        (selected === "__new__" ? null : selected) === priorCapture.contextRelationshipId &&
+        (!choices.interactionDate || choices.interactionDate === priorCapture.reportedInteractionAt);
+    }
+    if (!matches) return {state:"failed" as const, stage:"validate" as const,
+      message:"This submission belongs to different saved material. Review the record."};
+    const destination = priorCapture ? await savedCaptureDestination(priorCapture.id, input.contextRelationshipId, getCapture)
+      : "/moments?saved=" + encodeURIComponent(prior!.id);
+    return {state:"saved" as const, destination, message:"This submission was already saved."};
+  }
   if(input.contextRelationshipId && !known.some(person=>person.id===input.contextRelationshipId))
     throw new Error("The open relationship is no longer available.");
-  const turn = await handleDialogueTurn(input,known,today);
+  const turn = await handleDialogueTurn(input,known,today, () => { stage = "save"; });
   if (turn) {
     if (turn.state === "saved") { revalidatePath("/","layout"); }
     return turn;
@@ -368,6 +400,7 @@ export async function submitHomeText(input: {
   const saved = await saveHomeInput({
     text: input.text,
     kind: plan.kind,
+    ...(plan.kind !== "conversation" ? { submissionDigest } : {}),
     source: plan.source,
     relationshipId: plan.relationshipId,
     newPersonLabel: plan.kind === "conversation" && !plan.relationshipId ? plan.choices.newPersonLabel : undefined,

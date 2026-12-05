@@ -16,7 +16,7 @@ export function canReviewGmail(personId:string) {
   return validPersonGmailId(personId) && process.env.RA_DATASET_MODE === "personal" && !!personalGmailConfig();
 }
 
-export async function handleDialogueTurn(input:Input, people:RelationshipRecord[], today:string) {
+export async function handleDialogueTurn(input:Input, people:RelationshipRecord[], today:string, startingWrite:() => void) {
   const line = input.text.trim();
   const state = input.dialogue;
   const person = people.find(p => p.id === input.contextRelationshipId);
@@ -35,6 +35,7 @@ export async function handleDialogueTurn(input:Input, people:RelationshipRecord[
   }
   if (person && /^(?:yes|no|okay|ok|sure)[.!]?$/i.test(line)) return localAnswer("Okay. You can ask about this person or add a memory.");
   if (reportsRoleAcceptance(line) && (!input.moments || input.useRoleForHome === true) && state?.awaiting !== "Remember something") {
+    startingWrite();
     const event = await saveRoleUpdate(person?.id,person?.personLabel,input.submissionId,today);
     const names = new Intl.ListFormat("en").format(event.names);
     const peopleLabel = event.count > event.names.length ? event.count + " people" : names;
@@ -50,6 +51,7 @@ export async function handleDialogueTurn(input:Input, people:RelationshipRecord[
       (introduction[1] || person.sources.some(s=>s.id===state?.introductionSource && /^(?:profile|pasted):/.test(s.id))) &&
       !/\b(?:if|would|could|maybe|example|but|tomorrow|next week|said)\b/i.test(line)) {
     const value = "Met "+(introduction[1] || introduction[2]).toLowerCase()+" "+introduction[3];
+    startingWrite();
     const sourceId = await saveHowWeMet(person.id,person.personLabel,input.submissionId,value);
     return {state:"saved" as const,message:"Saved how you met "+person.personLabel+".",destination:"/relationships/"+encodeURIComponent(person.id)+"?evidence="+encodeURIComponent(sourceId)+"#saved-evidence",
       dialogue:{personId:person.id,personLabel:person.personLabel}};
@@ -83,6 +85,7 @@ export async function handleDialogueTurn(input:Input, people:RelationshipRecord[
     if (matches.length > 1) return localAnswer("Several people have that name. Choose their record in People.");
     if (matches.length && matches[0].id !== input.submissionId) return {...localAnswer("There is already a record for "+name+"."),
       personHref:"/relationships/"+encodeURIComponent(matches[0].id),dialogue:{personId:matches[0].id,personLabel:matches[0].personLabel}};
+    startingWrite();
     const id = await addNamedPerson(name,input.submissionId);
     return {state:"saved" as const,destination:"/relationships/"+encodeURIComponent(id),dialogue:{personId:id,personLabel:name,...(!planned ? {introductionSource:"profile:"+id} : {})},message:"Created a record for "+name+"."+(planned ? "" : " How did you meet?")};
   }
@@ -92,6 +95,7 @@ export async function handleDialogueTurn(input:Input, people:RelationshipRecord[
     if (looksLikePastedConversation(note) || /(?:^|\n)\s*(?:>|["“]|[\p{Lu}][\p{L} .-]{1,50}:)|\b(?:she|he|they) wrote:/iu.test(note) || scopedInputGuard(note) !== "none") {
       return {...localAnswer("Use your own words to save a private moment, or introduce a dated conversation with its speaker labels."),retainInput:true};
     }
+    startingWrite();
     const saved = await savePersonalMoment({description:note,requestId:input.submissionId,url:input.momentUrl,
       consideration:input.considerMoment === true ? "consider-people" : "private"});
     return {state:"saved" as const,destination:"/moments?saved="+encodeURIComponent(saved.id),message:"Saved your moment."};

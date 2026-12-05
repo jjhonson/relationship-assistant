@@ -1,5 +1,6 @@
 "use server";
 
+import { createHash } from "node:crypto";
 import { requirePrivateAlphaRuntime } from "@/lib/private-alpha-runtime";
 
 import { revalidatePath } from "next/cache";
@@ -35,6 +36,7 @@ type ReviewedInput = {
   source: CaptureSource;
   interactionDate: string;
   submissionId?: string;
+  submissionDigest?: string;
   returnToRelationship?: boolean;
   ownerSpeaker?: string;
   matchedFrameId?: string;
@@ -75,6 +77,7 @@ export async function saveReviewedPersonCapture(relationshipId: string, input: R
     }
     const form = new FormData();
     form.set("note", input.text);
+    if (input.submissionDigest) form.set("submissionDigest", input.submissionDigest);
     if (input.submissionId) form.set("submissionId", input.submissionId);
     if (input.interactionDate) form.set("reportedInteractionAt", input.interactionDate);
     // Explicitly user-authored notes preserve their wording as an intentional memory.
@@ -90,6 +93,8 @@ export async function saveReviewedPersonCapture(relationshipId: string, input: R
     // A personal moment is private by default, without automatic matching or outreach.
     const saved = await savePersonalMoment({
       description: input.text, consideration: "private", requestId: input.submissionId,
+      ...(input.submissionId ? {submissionDigest: createHash("sha256")
+        .update(JSON.stringify([relationshipId, input.text.trim()])).digest("hex")} : {}),
     });
     revalidatePath("/moments");
     return { saved: true as const, destination: "/moments?saved=" + encodeURIComponent(saved.id) };

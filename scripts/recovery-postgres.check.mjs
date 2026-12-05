@@ -4,11 +4,18 @@
  * Each port belongs to a different fresh postgres:17 service container.
  * The test does not connect to the user's Supabase project or use secrets.
  */
+import { fixture, personId } from "./test/recovery-document.mjs";
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
 import { test } from "node:test";
-import { decryptSnapshot, documentDigest, encryptSnapshot } from "./recovery-crypto.mjs";
-import { restoreIntoDisposablePostgres, writeNewPrivateFile } from "./relationship-recovery.mjs";
+import { randomUUID } from "node:crypto";
+import { resolve } from "node:path";
+import { createServer } from "vite";
+import { createElement } from "react";
+import { renderToStaticMarkup } from "react-dom/server";
+import { AppRouterContext } from "next/dist/shared/lib/app-router-context.shared-runtime.js";
+import { decryptSnapshot, documentDigest, encryptSnapshot, sqlRestoreDocument } from "./recovery-crypto.mjs";
+import { restoreIntoDisposablePostgres, restoreToEmptyDataset, writeNewPrivateFile } from "./relationship-recovery.mjs";
 import { mkdtemp, readFile, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -18,57 +25,30 @@ const targetPort = 5433;
 const sourceOwner = "11111111-1111-4111-8111-111111111111";
 const recoveryOwner = "22222222-2222-4222-8222-222222222222";
 const brokenOwner = "99999999-9999-4999-8999-999999999999";
-const personId = "33333333-3333-4333-8333-333333333333";
-const captureId = "44444444-4444-4444-8444-444444444444";
-const momentId = "55555555-5555-4555-8555-555555555555";
-const journeyId = "66666666-6666-4666-8666-666666666666";
 const passphrase = "synthetic-ci-only-not-a-user-recovery-passphrase";
 
-const fixture = {
-  version: 1,
-  relationships: [{
-    id: personId, personLabel: "Fictional Judy", lastInteractionAt: "2026-11-25",
-    sources: [
-      { id: "capture:" + captureId, observedAt: "2026-11-25", label: "User-authored note" },
-      { id: "pasted:fictional-1", observedAt: "2026-11-24", label: "Pasted chat, transcript excluded" },
-    ],
-    durableFacts: [{ id: "fact:fictional-running", category: "Interest",
-      value: "Considering a beginner running group", sourceIds: ["capture:" + captureId] }],
-    correctionHistory: [{ id: "edit:fictional", before: "Ran a race", after: "Considering a race" }],
-    dismissedConnectionCandidates: [{ id: "dismissed:fictional", reason: "not useful" }],
-  }],
-  captures: [{ id: captureId, note: "My own fictional conversation note", reportedInteractionAt: "2026-11-25" }],
-  moments: [{ id: momentId, description: "Read an invented article", consideration: "private" }],
-  connectionJourneys: [{
-    id: journeyId, relationshipId: personId,
-    events: [{ id: "77777777-7777-4777-8777-777777777777",
-      kind: "connection_sent", text: "Fictional outreach" }],
-  }],
-  unknownFutureRootProperty: { preserved: true },
-};
-
-function psql(port, extraArgs) {
+function psql(port, extraArgs, input) {
   const args = ["-X", "-qAt", "-v", "ON_ERROR_STOP=1", "-h", "127.0.0.1",
     "-p", String(port), "-U", "postgres", "-d", "postgres", ...extraArgs];
   return execFileSync("psql", args, {
-    encoding: "utf8",
+    input, encoding: "utf8", maxBuffer: 48 * 1024 * 1024,
     env: { ...process.env, PGPASSWORD: process.env.POSTGRES_TEST_PASSWORD ?? "ci-fixture-only" },
-    stdio: ["ignore", "pipe", "pipe"], timeout: 60_000,
+    stdio: ["pipe", "pipe", "pipe"], timeout: 60_000,
   }).trim();
 }
 function sql(port, statement) {
-  return psql(port, ["-c", statement]);
+  return psql(port, [], statement);
 }
 function sqlJson(value) {
   // The only values passed here are deliberately constructed synthetic test data.
   return "'" + JSON.stringify(value).replaceAll("'", "''") + "'::jsonb";
 }
 function read(port, owner) {
-  const raw = sql(port, "select public.ra_store_read('" + owner + "'::uuid);");
+  const raw = sql(port, "set role service_role; select public.ra_store_read('" + owner + "'::uuid);");
   return raw ? JSON.parse(raw) : null;
 }
 function write(port, owner, expectedRevision, document) {
-  return Number(sql(port, "select public.ra_store_write('" + owner +
+  return Number(sql(port, "set role service_role; select public.ra_store_write('" + owner +
     "'::uuid, " + expectedRevision + ", " + sqlJson(document) + ");"));
 }
 function initialize(port) {
@@ -138,6 +118,21 @@ test("encrypted export restores into a different fresh PostgreSQL instance", () 
 });
 
 
+test("SQL accepts the ID-and-label record that application recovery must reject", async () => {
+  const owner = randomUUID();
+  const targetId = randomUUID();
+  const document = {version:1, relationships:[{id:personId, personLabel:"Fictional Casey"}],
+    captures:[], moments:[], connectionJourneys:[]};
+  assert.equal(write(sourcePort, owner, -1, document), 0);
+  assert.deepEqual(read(sourcePort, owner).document, document);
+  let requests = 0;
+  await assert.rejects(restoreToEmptyDataset({base:"https://example.supabase.co"}, targetId, {
+    sourceProjectUrl:"https://fictional-original.supabase.co", sourceOwnerId:owner, document,
+  }, () => { requests++; throw Error("Unexpected destination request"); }), /sources/);
+  assert.equal(requests, 0);
+  assert.equal(read(targetPort, targetId), null);
+});
+
 test("private-file recovery path restores an actual encrypted fixture file in isolated Docker", async () => {
   const folder = await mkdtemp(join(tmpdir(), "ra-recovery-fixture-"));
   try {
@@ -145,7 +140,7 @@ test("private-file recovery path restores an actual encrypted fixture file in is
       ownerId: sourceOwner, revision: 9, document: fixture,
       sourceProjectUrl: "https://fictional-original.supabase.co",
     }, passphrase);
-    const file = await writeNewPrivateFile(join(folder, "synthetic.raenc"), backup);
+    const file = await writeNewPrivateFile(join(folder, "synthetic.raenc"), backup, passphrase);
     const downloaded = await readFile(file);
     assert.throws(() => decryptSnapshot(downloaded, "incorrect-synthetic-passphrase"),
       /authentication failed/i);
@@ -155,5 +150,126 @@ test("private-file recovery path restores an actual encrypted fixture file in is
     });
   } finally {
     await rm(folder, { recursive: true, force: true });
+  }
+});
+
+test("historical v1 archives and a growing integrated dataset survive SQL restore and application reads and edits", async (t) => {
+  t.mock.timers.enable({apis:["Date"], now:new Date("2026-12-01T12:00:00Z")});
+  const app = await createServer({configFile:false, appType:"custom",
+    resolve:{alias:{"server-only":resolve("src/lib/test/noop-server-only.ts"), "@":resolve("src")}},
+    server:{middlewareMode:true, hmr:false, watch:null, ws:false}});
+  const store = await app.ssrLoadModule("/src/lib/relationship-store.ts");
+  const domain = await app.ssrLoadModule("/src/lib/relationship-record.ts");
+  const base = "https://example.supabase.co";
+  const originalFetch = globalThis.fetch;
+  const env = {RA_STORAGE_BACKEND:"supabase", RA_DATASET_MODE:"fictional", RA_SUPABASE_URL:base,
+    RA_SUPABASE_SECRET_KEY:"sb_secret_synthetic_fixture", NODE_ENV:"test"};
+  const previousEnv = { ...process.env };
+  // Each page goes through the real store adapter and the independent target's
+  // migrated SQL gateway. Only the network transport and client router are substituted.
+  function selectRestoredOwner(owner) {
+    process.env.RA_DB_OWNER_ID = owner;
+    globalThis.fetch = async (url, init) => {
+      const body = JSON.parse(init.body);
+      assert.equal(body.p_owner_id, owner);
+      if (url === base + "/rest/v1/rpc/ra_store_read") return Response.json(read(targetPort, owner));
+      assert.equal(url, base + "/rest/v1/rpc/ra_store_write");
+      return Response.json(write(targetPort, owner, body.p_expected_revision, body.p_document));
+    };
+    return globalThis.fetch;
+  }
+
+  async function renderPage(path, id) {
+    const {default: page} = await app.ssrLoadModule("/src/app/" + path + "page.tsx");
+    const tree = await page({params:Promise.resolve({id}), searchParams:Promise.resolve({})});
+    return renderToStaticMarkup(createElement(AppRouterContext.Provider, {value:{}}, tree));
+  }
+  try {
+    Object.assign(process.env, env);
+    // The first SQL drill restored this interpreted capture with the original
+    // capture collections and a person without the later identity/label lists.
+    selectRestoredOwner(recoveryOwner);
+    const home = await renderPage("");
+    assert.ok(home.includes(fixture.relationships[0].openLoops[0].commitment));
+    assert.ok(home.includes('href="/relationships/' + personId + '"'));
+    const personPage = await renderPage("relationships/[id]/", personId);
+    assert.ok(personPage.includes(fixture.relationships[0].durableFacts[0].value));
+    const interpreted = fixture.captures[0];
+    const capturePage = await renderPage("captures/[id]/", interpreted.id);
+    assert.ok(capturePage.includes(interpreted.note));
+    assert.ok(capturePage.includes(interpreted.sharedDetails[0]));
+    assert.ok(capturePage.includes('href="/relationships/' + personId + '"'));
+    assert.deepEqual(read(targetPort, recoveryOwner), {revision:0, document:fixture});
+
+    for (const generation of ["pre-108", "integrated-108", "larger-integrated"]) {
+      const large = generation === "larger-integrated";
+      const file = large ? "integrated-108" : generation;
+      let archive = decryptSnapshot(await readFile("fixtures/recovery/" + file + "-v1.json"), passphrase);
+      const sourceId = randomUUID();
+      const targetId = randomUUID();
+      if (large) {
+        const template = archive.document.captures[0];
+        const document = structuredClone(archive.document);
+        for (let i = 0; i < 2048; i++) document.captures.push({...template, id:randomUUID(),
+          requestId:randomUUID(), note:"Fictional recollection ".repeat(180) + i});
+        write(sourcePort, sourceId, -1, document);
+        const source = read(sourcePort, sourceId);
+        const encoded = encryptSnapshot({document:source.document, revision:source.revision,
+          ownerId:sourceId, sourceProjectUrl:archive.sourceProjectUrl}, passphrase);
+        assert.ok(encoded.length > 10 * 1024 * 1024);
+        archive = decryptSnapshot(encoded, passphrase);
+      }
+      const gateway = selectRestoredOwner(targetId);
+      const expected = sqlRestoreDocument(archive.document);
+      const target = {base,key:env.RA_SUPABASE_SECRET_KEY};
+      const restored = await restoreToEmptyDataset(target,targetId,archive,gateway);
+      assert.equal(restored.verified,true);
+      const recovered = read(targetPort,targetId);
+      assert.equal(documentDigest(recovered.document),documentDigest(expected));
+      assert.deepEqual(recovered.document,expected);
+      await assert.rejects(restoreToEmptyDataset(target,targetId,archive,gateway), /overwrite/);
+      const person = (await store.listRelationships())[0];
+      assert.ok(person);
+      if (!large) {
+        assert.ok((await renderPage("")).includes("Worth your attention"));
+        assert.ok((await renderPage("relationships/[id]/", person.id)).includes(person.personLabel));
+        if (expected.captures.length) {
+          const pending = expected.captures[0];
+          const page = await renderPage("captures/[id]/", pending.id);
+          assert.ok(page.includes(pending.note));
+          assert.ok(page.includes("Saved, but not yet interpreted"));
+        }
+      }
+      if (generation !== "pre-108") {
+        const [event] = await store.listRoleUpdates();
+        assert.ok(event.matches[0].dismissal);
+        assert.equal(event.requests.length,2);
+        assert.ok((await store.listPersonalMoments())[0].requestId);
+        assert.ok(expected.roleAcceptances.some(e => e.retracted));
+        assert.ok(expected.relationships.some(p => p.sources.some(s => s.ownerObservations?.length)));
+        assert.ok(expected.relationships.some(p => p.actionableMemoryFeedback.some(f => f.disposition === "Outcome unknown after source removal")));
+      }
+      const saved = await store.editRelationshipField(person.id,"intention",domain.relationshipEditBasis(person,"intention"),
+        current => domain.replaceRelationshipIntention(current,"Stay Close","Trade fictional reading notes"));
+      assert.equal(saved,true);
+      const after = read(targetPort,targetId);
+      const edited = await store.getRelationship(person.id);
+      assert.equal(edited.intention.desiredOutcome,"Trade fictional reading notes");
+      const expectedAfterEdit = {...expected, relationships: expected.relationships.map(record =>
+        record.id === person.id ? {...record,intention:edited.intention,updatedAt:edited.updatedAt} : record)};
+      assert.deepEqual(after.document,expectedAfterEdit, "editing one field must preserve all restored content");
+      assert.throws(() => write(targetPort,targetId,0,recovered.document), /changed|conflict/i);
+      assert.equal(documentDigest(read(targetPort,targetId).document), documentDigest(after.document));
+      assert.equal(read(targetPort,archive.sourceOwnerId),null);
+      if (large) assert.deepEqual(read(sourcePort,sourceId).document, archive.document);
+      assert.equal(read(sourcePort,targetId),null);
+    }
+  } finally {
+    globalThis.fetch = originalFetch;
+    for (const key of [...Object.keys(env), "RA_DB_OWNER_ID"]) {
+      if (previousEnv[key] === undefined) delete process.env[key];
+      else process.env[key] = previousEnv[key];
+    }
+    await app.close();
   }
 });

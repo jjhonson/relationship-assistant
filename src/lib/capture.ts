@@ -62,6 +62,7 @@ export type CaptureEvent = {
   capturedAt: string;
   // Present only for an explicit, user-initiated Home save. Supports atomic retry.
   requestId?: string;
+  submissionDigest?: string;
   // Date of a user-reported conversation, distinct from the ingestion timestamp.
   reportedInteractionAt?: string;
   source: "user-text" | "user-image";
@@ -83,13 +84,14 @@ export type CaptureEvent = {
 
 export function newCaptureEvent(
   note: string, contextRelationshipId: string | null, now = new Date(),
-  options: { requestId?: string; reportedInteractionAt?: string } = {},
+  options: { requestId?: string; reportedInteractionAt?: string; submissionDigest?: string } = {},
 ): CaptureEvent {
   const value = note.trim();
   if (!value || value.length > 5_000) throw new Error("A note of up to 5,000 characters is required.");
   return {
     id: randomUUID(),
     capturedAt: now.toISOString(),
+    ...(options.submissionDigest ? { submissionDigest: options.submissionDigest } : {}),
     ...(options.requestId ? { requestId: options.requestId } : {}),
     ...(options.reportedInteractionAt ? { reportedInteractionAt: options.reportedInteractionAt } : {}),
     source: "user-text",

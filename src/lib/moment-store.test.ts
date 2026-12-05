@@ -78,6 +78,23 @@ describe("private local personal moment persistence", () => {
     expect(stored.captures[0].id).toBe(capture.id);
   });
 
+  it.each([
+    { relationships: [{...createManualRelationshipRecord("Fictional"), durableFacts:null}] },
+    { roleAcceptances:[{requests:{}, matches:[]}] },
+    { captures: [{people:{}}] },
+    { captures: null }, { roleAcceptances: {} }, { raDatasetPurpose: "personal" },
+    { relationships: [{ ...createManualRelationshipRecord("Fictional"), identities: "broken" }] },
+  ])("refuses to read or update a malformed or foreign local dataset", async (overrides) => {
+    const folder = path.join(testDir, ".data");
+    await mkdir(folder);
+    const raw = JSON.stringify({ version: 1, relationships: [], ...overrides });
+    const file = path.join(folder, "relationships.json");
+    await writeFile(file, raw);
+    await expect(listRelationships()).rejects.toThrow();
+    await expect(savePersonalMoment({ description: "Fictional change" })).rejects.toThrow();
+    expect(await readFile(file, "utf8")).toBe(raw);
+  });
+
   it("does not overwrite a corrupted moments field with an empty list", async () => {
     const folder = path.join(testDir, ".data");
     await mkdir(folder, { recursive: true });

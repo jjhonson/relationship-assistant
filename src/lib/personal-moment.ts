@@ -9,6 +9,8 @@ export type PersonalMoment = {
   createdAt: string;
   // An opt-in immutable key for retry-safe Home submission.
   requestId?: string;
+  submissionDigest?: string;
+  submittedConsideration?: "private" | "consider-people";
   description: string;
   reflection: string;
   url: string;
@@ -19,6 +21,7 @@ export type PersonalMoment = {
 export type PersonalMomentInput = {
   description: string;
   requestId?: string;
+  submissionDigest?: string;
   reflection?: string;
   url?: string;
   consideration?: PersonalMoment["consideration"];
@@ -60,7 +63,8 @@ export function createPersonalMoment(
   return {
     id: randomUUID(),
     createdAt: now.toISOString(),
-    ...(input.requestId ? { requestId: input.requestId } : {}),
+    ...(input.requestId ? { requestId: input.requestId, submittedConsideration: consideration } : {}),
+    ...(input.submissionDigest ? { submissionDigest: input.submissionDigest } : {}),
     description,
     reflection,
     url,

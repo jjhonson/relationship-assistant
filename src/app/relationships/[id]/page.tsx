@@ -1,3 +1,4 @@
+import { relationshipEditBasis } from "@/lib/relationship-record";
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { updateRelationshipIntention, updateRelationshipLabels } from "../actions";
@@ -58,10 +59,10 @@ export default async function RelationshipDetailPage({
   searchParams,
 }: {
   params: Promise<{ id: string }>;
-  searchParams: Promise<{ meetingSaved?: string; labels?: string; intention?: string; name?: string; memorySaved?: string; contactUpdated?: string; evidence?: string }>;
+  searchParams: Promise<{ editConflict?: string; meetingSaved?: string; labels?: string; intention?: string; name?: string; memorySaved?: string; contactUpdated?: string; evidence?: string }>;
 }) {
   const { id } = await params;
-  const { meetingSaved, labels, intention, name, memorySaved, contactUpdated, evidence } = await searchParams;
+  const { editConflict, meetingSaved, labels, intention, name, memorySaved, contactUpdated, evidence } = await searchParams;
   const storedRelationship = await getRelationship(id);
   if (!storedRelationship) notFound();
   const capturedNotes = await listCapturesForRelationship(id);
@@ -74,8 +75,8 @@ export default async function RelationshipDetailPage({
   const connectedPeople = await listConnectedPeopleForRelationship(id);
   const sharedHouseholdContext = await listSharedHouseholdContextForRelationship(id);
 
-  const labelsAction = updateRelationshipLabels.bind(null, relationship.id);
-  const intentionAction = updateRelationshipIntention.bind(null, relationship.id);
+  const labelsAction = updateRelationshipLabels.bind(null, relationship.id, relationshipEditBasis(storedRelationship, "labels"));
+  const intentionAction = updateRelationshipIntention.bind(null, relationship.id, relationshipEditBasis(storedRelationship, "intention"));
   const primaryFacts = relationship.durableFacts.slice(0, 4);
   const additionalFacts = relationship.durableFacts.slice(4);
   const primaryThreads = relationship.activeThreads.slice(0, 3);
@@ -83,7 +84,7 @@ export default async function RelationshipDetailPage({
   const inferredContexts = relationship.inferredRelationshipContexts ?? [];
   const inferredRoles = relationship.inferredRelationshipRoles ?? [];
   const labelAuthority = relationship.labelAuthority ?? "legacy-unverified";
-  const nameAction = correctRelationshipName.bind(null, relationship.id);
+  const nameAction = correctRelationshipName.bind(null, relationship.id, relationshipEditBasis(storedRelationship, "name"));
   const today = new Intl.DateTimeFormat("sv-SE", {
     timeZone: process.env.RELATIONSHIP_USER_TIME_ZONE ?? "America/Denver",
     year: "numeric", month: "2-digit", day: "2-digit",
@@ -129,6 +130,9 @@ export default async function RelationshipDetailPage({
         ← People
       </Link>
 
+      {editConflict && ["name", "labels", "intention"].includes(editConflict) && (
+        <p role="alert">The saved {editConflict} changed while you were editing. Review the current value and submit your edit again.</p>
+      )}
       {typeof evidence === "string" && (
         <section id="saved-evidence" className="rounded-xl border border-stone-200 bg-white p-5 space-y-3 scroll-mt-4" aria-labelledby="saved-evidence-heading">
           <div className="flex flex-wrap items-center justify-between gap-3">
