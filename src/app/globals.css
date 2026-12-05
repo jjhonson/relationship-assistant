@@ -154,3 +154,11 @@ body {
 .ra-attention-receipt-link { text-decoration: underline; text-underline-offset: 3px; min-height: 44px; cursor: pointer; }
 .ra-attention-notice { font-size: 13px; color: var(--ra-secondary); padding: 6px 0; }
 @container (min-width: 900px) { .ra-attention-section .ra-opportunity-grid { grid-template-columns: repeat(3, minmax(0,1fr)); } }
+
+.ra-dialogue, .ra-dialogue-focused { min-width: 0; overflow-wrap: anywhere; }
+.ra-dialogue-focused .ra-dialogue { width: 100%; }
+.ra-content:has(.ra-dialogue-focused) > .ra-route-content { display: none; }
+.ra-turns { display: grid; gap: .65rem; max-height: 38svh; overflow: auto; padding: .75rem; }
+.ra-turns li { border-left: 2px solid #b43d22; padding-left: .75rem; }
+.ra-starters { display: flex; flex-wrap: wrap; gap: .5rem; margin: .75rem .5rem; }
+.ra-starters button { padding: .55rem .8rem; border: 1px solid #d7d1ca; border-radius: .45rem; background: #f8f6f3; }

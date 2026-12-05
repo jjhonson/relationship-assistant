@@ -21,6 +21,7 @@ import { localCityLookup } from "@/lib/geonames-local";
 import { contactAssertionsOfSource } from "@/lib/contact-assertions";
 import PersonalPortrait from "./PersonalPortrait";
 import { homeInteractionDate } from "@/lib/home-view";
+import { isConditionalIntention, isRoutineCourtesy } from "@/lib/contact-normalization";
 import { inspectSavedEvidence, savedEvidenceHref } from "@/lib/attention-evidence";
 import { relationshipCadence } from "@/lib/relationship-cadence";
 import { relationshipConnectionStats } from "@/lib/relationship-connection-stats";
@@ -96,6 +97,11 @@ export default async function RelationshipDetailPage({
   const cadence = relationshipCadence(relationship, today);
   const portrait = relationshipPortrait(relationship, today);
   const history = relationshipInteractionHistory(relationship, capturedNotes, journeys, today);
+  const lastConversation = history.find(entry=>entry.countsAsContact);
+  const shared = portrait.find(group=>group.label==="Shared history")?.items[0];
+  const openPromises = relationship.openLoops.filter(loop=>loop.userConfirmed || (!isConditionalIntention(loop.commitment) && !isRoutineCourtesy(loop.commitment)));
+  const professional = contactFields.filter(field=>field.label==="Title" || field.label==="Company")
+    .filter(field=>field.primary).sort((a,b)=>Number(b.label==="Title")-Number(a.label==="Title"));
   const savedConversation=relationship.sources.find(source=>source.id===meetingSaved&&source.id.startsWith("pasted:")&&source.source==="manual");
   const remembered=savedConversation?[
     ...contactFields.flatMap(field=>field.primary?.sourceIds.includes(savedConversation.id)&&field.primary.observedAt===savedConversation.observedAt?
@@ -177,6 +183,8 @@ export default async function RelationshipDetailPage({
           <div aria-hidden="true" className="flex size-14 shrink-0 items-center justify-center rounded-full bg-stone-100 text-lg font-medium text-stone-600 sm:size-16">{initials || "?"}</div>
           <div className="min-w-0">
             <h1 className="break-words text-2xl font-semibold tracking-tight text-stone-950 sm:text-3xl">{relationship.personLabel}</h1>
+            {professional.length>0 && <p className="mt-1 text-stone-700">{professional.map(field=>field.primary!.value).join(" · ")}</p>}
+            {shared && <p className="mt-2 text-sm">{shared.value} {shared.sourceId && <Link className="ra-inline-link underline" href={savedEvidenceHref(id,shared.sourceId)}>Source</Link>}</p>}
             {contextLabel && <p className="mt-1 text-sm text-stone-600" title={contextLabel.inferred ? "Suggested relationship context" : "Confirmed relationship context"}>
               {contextLabel.value}{contextLabel.inferred && <span className="sr-only"> (suggested)</span>}
             </p>}
@@ -193,11 +201,23 @@ export default async function RelationshipDetailPage({
         )}
       </header>
 
+      <nav aria-label="Explore this relationship" className="flex flex-wrap gap-4 text-sm">
+        <a className="ra-inline-link" href="#history-heading">Shared history</a>
+        {portrait.length>0 && <a className="ra-inline-link" href="#portrait-heading">About {relationship.personLabel}</a>}
+        {portrait.some(group=>group.label==="Work & projects") && <a className="ra-inline-link" href="#professional-experience">Professional experience</a>}
+      </nav>
+      {lastConversation && <section className="ra-tile p-4">
+        <h2 className="font-semibold">Where you left off</h2>
+        <p className="mt-2 text-sm">{lastConversation.detail}</p>
+        <p className="text-sm text-stone-600">{homeInteractionDate(lastConversation.date)} · {lastConversation.label}
+          {lastConversation.sourceId && <> · <Link className="underline" href={savedEvidenceHref(id,lastConversation.sourceId)}>Source</Link></>}</p>
+      </section>}
+
       <ConnectionSubjectsReview
         key={relationship.updatedAt + ":" + (relationship.actionableMemoryFeedback?.length ?? 0) +
           ":" + (relationship.dismissedConnectionSubjects?.length ?? 0)}
         relationshipId={relationship.id} modelAvailable={Boolean(process.env.OPENAI_API_KEY)} savedTopics={savedTopics}>
-        <PersonalPortrait groups={portrait} />
+        <PersonalPortrait personId={id} groups={portrait} />
       </ConnectionSubjectsReview>
 
       <section aria-labelledby="history-heading" className="space-y-3">
@@ -574,11 +594,11 @@ export default async function RelationshipDetailPage({
         </details>
       )}
 
-      {relationship.openLoops.length > 0 && (
+      {openPromises.length > 0 && (
         <section id="recorded-commitments" className="rounded-2xl border border-stone-200 bg-white p-6">
           <h2 className="text-lg font-semibold">Open commitments</h2>
           <ul className="mt-4 space-y-3">
-            {relationship.openLoops.map((loop) => (
+            {openPromises.map((loop) => (
               <li key={loop.commitment + loop.owner} className="rounded-xl bg-amber-50 p-4">
                 <p className="font-medium text-amber-950">{loop.commitment}</p>
                 <p className="mt-1 text-sm text-amber-800">{loop.owner} · {loop.status}

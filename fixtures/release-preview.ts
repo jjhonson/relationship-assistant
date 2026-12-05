@@ -44,7 +44,11 @@ export function releasePreviewRecords() {
   const rich = person("Rowan Vale");
   let rowan = meeting(rich, "2026-11-02", {
     durableFacts: [fact("Home city", "Boulder, Colorado (Denver metropolitan area)"),
-      fact("Office city", "Boston, MA", "Work"), fact("Interest", "Oral history", "Interest")],
+      fact("Office city", "Boston, MA", "Work"), fact("Interest", "Oral history", "Interest"),
+      fact("Project experience","Previously led acquisition integration for a regional studio","Work"),
+      fact("How we met","Met at a recording workshop","Interest"),
+      {existingFactId:"",category:"Family",label:"Spouse",value:"Ellis"},
+      {existingFactId:"",category:"Family",label:"Child",value:"Robin was in grade school at the time of the workshop"}],
     openLoops: [promise("Send the field guide"), promise("Return the recorder", rich.personLabel),
       promise("Submit the interview notes"), promise("Book the studio"), promise("Send the budget")],
   });
@@ -76,6 +80,6 @@ export function releasePreviewRecords() {
   const lane = applyContactAssertion(person("Lane Moss"), "Home location: Denver, CO",
     "11111111-1111-4111-8111-111111111111", new Date("2026-11-01T18:00:00Z")).record;
   const conflict = meeting(lane, "2026-11-05", { durableFacts: [fact("Home city", "Boston, MA")] });
-  const office = meeting(person("Avery Lake"), "2026-11-05", { durableFacts: [fact("Office city", "Denver, CO", "Work")] });
+  const office = meeting(person("Avery Lake"), "2026-11-05", { durableFacts: [fact("Office city", "Denver, CO", "Work"),fact("Project experience","Supported post-merger integration","Work")] });
   return [rowan, quinn, conflict, office, person("Kit Finch")];
 }

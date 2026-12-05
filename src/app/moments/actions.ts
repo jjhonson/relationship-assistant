@@ -6,6 +6,7 @@ import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 import { reviewPeopleForMoment } from "@/lib/moment-people";
 import {
+  correctOwnerObservation,
   getPersonalMoment,
   listRelationships,
   savePersonalMoment,
@@ -51,4 +52,16 @@ export async function changeMomentConsideration(id: string, formData: FormData) 
   await setPersonalMomentConsideration(id, choice);
   revalidatePath("/moments");
   redirect("/moments?updated=" + encodeURIComponent(id));
+}
+
+
+export async function reviseOwnerContext(personId:string, sourceId:string, original:import("@/lib/meeting-observations").OwnerObservation, form:FormData) {
+  requirePrivateAlphaRuntime();
+  const remove = form.get("decision") === "remove";
+  const replacement = String(form.get("statement") ?? "").trim();
+  if (!remove && !replacement) throw new Error("Enter the corrected first-person statement.");
+  await correctOwnerObservation(personId,sourceId,original,remove ? "" : replacement);
+  revalidatePath("/moments");
+  revalidatePath("/");
+  revalidatePath("/relationships/"+personId);
 }

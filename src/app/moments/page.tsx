@@ -1,7 +1,7 @@
 import Link from "next/link";
-import { changeMomentConsideration, saveUserMoment } from "./actions";
+import { changeMomentConsideration, reviseOwnerContext } from "./actions";
 import MomentPeopleReview from "./MomentPeopleReview";
-import { listPersonalMoments } from "@/lib/relationship-store";
+import { listPersonalMoments, listRelationships } from "@/lib/relationship-store";
 
 export const dynamic = "force-dynamic";
 
@@ -10,13 +10,16 @@ export default async function MomentsPage({
 }: {
   searchParams: Promise<{ saved?: string; updated?: string }>;
 }) {
-  const [moments, params] = await Promise.all([listPersonalMoments(), searchParams]);
+  const [moments, people, params] = await Promise.all([listPersonalMoments(), listRelationships(), searchParams]);
+  const observations = people.flatMap(person=>person.sources.flatMap(source=>(source.ownerObservations ?? []).map(item=>({person,source,item}))))
+    .sort((a,b)=>b.source.observedAt.localeCompare(a.source.observedAt));
+  const groups = Map.groupBy(observations,row=>row.item.kind);
 
   return (
     <div className="space-y-7">
       <header>
-        <p className="text-xs font-semibold uppercase tracking-wide text-indigo-700">Your side of the story</p>
-        <h1 className="mt-1 text-3xl font-bold tracking-tight text-stone-900">Moments worth remembering</h1>
+        <p className="text-xs font-semibold uppercase tracking-wide text-indigo-700">Moments</p>
+        <h1 className="mt-1 text-3xl font-bold tracking-tight text-stone-900">Your saved context</h1>
         <p className="mt-2 max-w-3xl text-sm text-stone-600">
           Save an interesting experience, idea, conversation, article or something you noticed.
           An item is not automatically a recommendation. What mattered to you may be very different
@@ -27,44 +30,24 @@ export default async function MomentsPage({
         </Link>
       </header>
 
-      <section className="rounded-2xl border border-indigo-200 bg-white p-6">
-        <h2 className="text-lg font-semibold">Save a moment</h2>
-        <p className="mt-1 text-sm text-stone-600">
-          A few words are enough. Your original wording stays private in the local prototype.
-          Adding a link does not cause the app to fetch or read it.
-        </p>
-        <form action={saveUserMoment} className="mt-4 space-y-4">
-          <label className="block text-sm font-medium text-stone-800">
-            What do you want to remember?
-            <textarea name="description" required maxLength={3000} rows={5}
-              placeholder="I found a helpful guitar exercise and liked the simple explanation… or: I disliked a documentary, but it raised interesting questions about learning."
-              className="mt-1 block w-full rounded-lg border border-stone-300 bg-white px-3 py-2 text-sm" />
-          </label>
-          <p className="text-xs text-stone-500">
-            Include what happened and what you thought, liked, disliked or questioned in one note.
-            Saving something does not mean you recommend it.
-          </p>
-          <label className="block text-sm font-medium text-stone-800">
-            Link <span className="font-normal text-stone-500">(optional, http/https only)</span>
-            <input name="url" type="url" maxLength={2048} placeholder="https://example.org/..."
-              className="mt-1 block w-full rounded-lg border border-stone-300 bg-white px-3 py-2 text-sm" />
-          </label>
-          <label className="flex items-start gap-2 text-sm text-stone-700">
-            <input name="consider" type="checkbox" className="mt-1" />
-            <span>
-              <strong>Consider this when finding meaningful one-to-one connections.</strong>
-              <span className="block text-xs text-stone-500">
-                Unchecked means keep it private for now. Checking only enables an optional review;
-                no AI analysis or outreach happens until you request it.
-              </span>
-            </span>
-          </label>
-          <button type="submit"
-            className="rounded-lg bg-indigo-700 px-4 py-2 text-sm font-semibold text-white hover:bg-indigo-800">
-            Save moment
-          </button>
-        </form>
-      </section>
+      {groups.size > 0 && <section aria-label="Your world">
+        <h2 className="ra-section-title">Your world</h2>
+        <div className="grid gap-3 mt-3 sm:grid-cols-2">{Array.from(groups,([kind,rows])=><section key={kind} className="ra-tile p-4">
+          <h3 className="font-semibold">{kind}</h3>
+          {Array.from(Map.groupBy(rows,row=>row.item.value),([value,bases])=><details key={value} className="mt-2">
+            <summary>{value}</summary>
+            {bases.map(({person,source,item})=><div key={person.id+source.id} className="mt-2 text-sm">
+              <Link className="ra-inline-link underline" href={"/relationships/"+encodeURIComponent(person.id)+"?evidence="+encodeURIComponent(source.id)+"#saved-evidence"}>
+                {person.personLabel} · {source.observedAt}</Link>
+              <form action={reviseOwnerContext.bind(null,person.id,source.id,item)} className="mt-2 flex flex-wrap gap-2">
+                <label>Corrected statement <input className="border rounded p-1" maxLength={140} name="statement" placeholder="I enjoy…" /></label>
+                <button className="underline" name="decision" value="correct">Correct</button>
+                <button className="underline" name="decision" value="remove">Remove observation</button>
+              </form>
+            </div>)}
+          </details>)}
+        </section>)}</div>
+      </section>}
 
       <section>
         <div className="flex items-end justify-between gap-3">

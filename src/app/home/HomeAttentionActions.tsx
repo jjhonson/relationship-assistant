@@ -7,7 +7,7 @@ import { respondToHomeOpportunity, followUpHomeDismissal } from "./opportunity-a
 import type { HomeDismissalReceipt, HomeDismissalFollowup } from "@/lib/home-opportunity-feedback";
 
 type AttentionItem = {
-  personId:string; personLabel:string; token:string; kind:"commitment"|"cadence";
+  personId:string; personLabel:string; token:string; kind:"commitment"|"cadence"|"role-update";
   topic:string; reason:string; sources:{id:string;label:string;href:string}[];
 };
 type Receipt = {personId:string;personLabel:string;value:HomeDismissalReceipt};

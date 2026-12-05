@@ -30,7 +30,7 @@ export default async function RootLayout({ children }: { children: React.ReactNo
           <div className="ra-workspace">
             <main id="main-content" className="ra-content" tabIndex={-1}>
               <ConversationEntry people={people} captureAvailable={captureAvailable} questionAvailable={questionAvailable} networkQuestionAvailable={networkQuestionAvailable} />
-              {children}
+              <div className="ra-route-content">{children}</div>
             </main>
             <footer className="ra-footer">
               <details className="text-xs leading-relaxed text-stone-500">
