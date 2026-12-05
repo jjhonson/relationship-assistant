@@ -23,6 +23,7 @@ export function isUuid(value) {
 }
 
 function optionalList(object, key) {
+  if (!object || typeof object !== "object" || Array.isArray(object)) throw new Error("Invalid record shape.");
   if (!Object.hasOwn(object, key)) return [];
   if (!Array.isArray(object[key])) throw new Error("Unsupported collection shape in " + key + ".");
   return object[key];
@@ -244,7 +245,9 @@ export function decryptSnapshot(raw, passphrase) {
   }
   try {
     if (clear.length > MAX_DOCUMENT_BYTES) throw new Error("Decrypted backup is oversized.");
-    const snapshot = JSON.parse(clear.toString("utf8"));
+    let snapshot;
+    try { snapshot = JSON.parse(clear.toString("utf8")); }
+    catch { throw new Error("Backup contains invalid manifest JSON."); }
     if (!snapshot || snapshot.formatVersion !== 1 ||
         !isUuid(snapshot.sourceOwnerId) || !isProjectUrl(snapshot.sourceProjectUrl) ||
         !Number.isSafeInteger(snapshot.revision) || snapshot.revision < 0 ||

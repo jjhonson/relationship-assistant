@@ -231,7 +231,7 @@ export async function restoreIntoDisposablePostgres(snapshot) {
     throw new Error("A local Docker engine is unavailable. No database was created.");
   }
   const psql = (statement) => docker([
-    "exec", "-i", name, "psql", "-X", "-qAt", "-v", "ON_ERROR_STOP=1",
+    "exec", "-i", containerId, "psql", "-X", "-qAt", "-v", "ON_ERROR_STOP=1",
     "-U", "postgres", "-d", "postgres",
   ], statement);
   const sql = (statement) => checked(psql(statement), "Disposable database operation");
@@ -243,23 +243,26 @@ export async function restoreIntoDisposablePostgres(snapshot) {
     ownerId + "'::uuid,-1,convert_from(decode('" +
     Buffer.from(JSON.stringify(document), "utf8").toString("base64") +
     "','base64'),'UTF8')::jsonb);";
-  let started = false;
+  let containerId;
   let interrupted = false;
   const interrupt = () => { interrupted = true; };
   process.on("SIGINT", interrupt);
   process.on("SIGTERM", interrupt);
   try {
-    checked(docker([
+    containerId = checked(docker([
       "run", "--pull=never", "--detach", "--rm", "--name", name,
       "--network", "none", "--log-driver", "none",
       "--tmpfs", "/var/lib/postgresql/data:rw,size=512m",
       "--env", "POSTGRES_HOST_AUTH_METHOD=trust",
       "postgres:17", "-c", "log_statement=none", "-c", "log_min_error_statement=panic",
     ], undefined, 180_000), "Starting fresh PostgreSQL");
-    started = true;
+    if (!/^[a-f0-9]{64}$/.test(containerId)) {
+      containerId = undefined;
+      throw new Error("Disposable container identity is unconfirmed. Inspect " + name + ".");
+    }
     let ready = false;
     for (let i = 0; i < 90 && !interrupted; i++) {
-      if (docker(["exec", name, "pg_isready", "-h", "127.0.0.1", "-U", "postgres"],
+      if (docker(["exec", containerId, "pg_isready", "-h", "127.0.0.1", "-U", "postgres"],
         undefined, 5_000).status === 0) {
         ready = true;
         break;
@@ -303,7 +306,7 @@ export async function restoreIntoDisposablePostgres(snapshot) {
   } finally {
     process.removeListener("SIGINT", interrupt);
     process.removeListener("SIGTERM", interrupt);
-    const removed = started && docker(["rm", "-f", "-v", name]);
+    const removed = containerId && docker(["rm", "-f", "-v", containerId]);
     if (removed && (removed.error || (removed.status !== 0 &&
         !/no such container/i.test(removed.stderr ?? "")))) {
       throw new Error("Disposable database cleanup failed; inspect container " + name + ".");

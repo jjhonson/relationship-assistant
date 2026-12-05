@@ -6,6 +6,9 @@ import { once } from "node:events";
 import { resolve } from "node:path";
 
 const [folder, description, pause] = process.argv.slice(2);
+if (!process.send || process.env.RA_DATASET_MODE !== "fictional" || process.env.RA_STORAGE_BACKEND !== "json") {
+  throw new Error("Requires the isolated fictional writer test");
+}
 const root = process.cwd();
 const server = await createServer({ root, configFile: false, appType: "custom",
   resolve: { alias: { "server-only": resolve(root, "src/lib/test/noop-server-only.ts"), "@": resolve(root, "src") } },

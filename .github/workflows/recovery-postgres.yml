@@ -3,10 +3,13 @@ name: Independent PostgreSQL recovery drill
 on:
   pull_request:
     paths:
-      - "scripts/recovery-crypto.mjs"
-      - "scripts/relationship-recovery.mjs"
-      - "scripts/recovery-postgres.check.mjs"
-      - "supabase/migrations/**"
+      - "scripts/**"
+      - "src/lib/**"
+      - "src/app/**"
+      - "src/components/**"
+      - "fixtures/**"
+      - "supabase/**"
+      - "package*.json"
       - ".github/workflows/recovery-postgres.yml"
   workflow_dispatch:
 
@@ -50,10 +53,14 @@ jobs:
     steps:
       - name: Checkout
         uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
       - name: Set up Node
         uses: actions/setup-node@v4
         with:
           node-version: "24"
+      - name: Install locked application dependencies
+        run: npm ci
       - name: Ensure PostgreSQL client is available
         run: |
           if ! command -v psql >/dev/null 2>&1; then

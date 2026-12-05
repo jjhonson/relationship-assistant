@@ -19,7 +19,7 @@ import { ownerObservation, type OwnerObservation } from "./meeting-observations"
 import { captureLocalDay } from "./capture-calendar";
 import { relationshipEditBasis, type EditableRelationshipField, createManualRelationshipRecord, commitmentCompletionCandidates, correctActionableMemory, mergeInteractionIntoRelationship, type InteractionExtraction,
   type RelationshipSource, type ActionableMemoryTarget,
-  type ActionableMemoryDisposition, type RelationshipIdentity, type RelationshipRecord } from "./relationship-record";
+  type ActionableMemoryDisposition, type RelationshipRecord } from "./relationship-record";
 import { createPersonalMoment, type PersonalMoment, type PersonalMomentInput } from "./personal-moment";
 import { randomBytes, randomUUID } from "node:crypto";
 import { buildConnectionCandidates, dismissConnectionCandidate } from "./connection-subjects";
@@ -133,6 +133,8 @@ async function mutateLocalStore<T>(update: (store: StoreFile) => T | Promise<T>)
         await file.close();
       }
       await rename(temporary, target.file);
+      const directory = await open(target.root, "r");
+      try { await directory.sync(); } finally { await directory.close(); }
     } finally {
       await unlink(temporary).catch((error) => { if (error.code !== "ENOENT") throw error; });
     }

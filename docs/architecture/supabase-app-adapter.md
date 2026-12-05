@@ -40,3 +40,9 @@ The project has **no Supabase Auth-based end-user isolation yet**. Real-person d
 ## Current constraints
 
 This is a low-volume personal alpha adapter. Full-document replacement is atomic, but not optimized for many users or large datasets. The server-side Supabase secret key bypasses RLS and must be restricted to the server. Multiuser authentication, commercial SaaS, passive integrations, and live deployment remain out of scope.
+
+### Local writers and interrupted saves
+
+For the fictional JSON store, each mutation acquires an exclusive `.data/relationships.json.lock` directory before reading. It syncs its private new file and renames it over the old file before releasing the lock. Independent overlapping writers receive a retry message. A crash can leave the directory in place. Stop all writers to that fictional checkout, preserve the dataset and any pending file, and have an operator inspect and move the stale lock aside before restarting. The app never decides a lock is stale from its age. JSON mode refuses a foreign purpose marker or malformed collection. Generic encrypted backup supports only the explicitly selected Supabase backend.
+
+For Supabase, each field editor carries the value reviewed when the form opened. A revision conflict re-applies the edit to the latest record, and a change to that field opens the current values for review. An uncertain write acknowledgement triggers one read from the same profile. The app confirms only a matching revision and document. Otherwise it reports the save as unconfirmed, retaining scoped submission IDs for explicit retries.

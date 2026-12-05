@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
 import { randomUUID } from "node:crypto";
-import { mkdtemp, readFile, readdir, rm, stat, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, readFile, readdir, rm, stat, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
@@ -231,7 +231,7 @@ test("backup source follows the active backend, owner and purpose", async () => 
   };
   try {
     process.chdir(folder);
-    await import("node:fs/promises").then(fs => fs.mkdir(".data"));
+    await mkdir(".data");
     const local = JSON.stringify({...remote, fictionalDataset:"local"});
     await writeFile(".data/relationships.json", local);
     for (const override of [{RA_STORAGE_BACKEND:"json"}, {RA_STORAGE_BACKEND:undefined}, {RA_STORAGE_BACKEND:"other"},
@@ -306,4 +306,17 @@ test("lost restore acknowledgement or bad readback never retries a write or repo
 
 test("private CLI prompts, fast input, signal restoration and interrupted publication on a real PTY", () => {
   execFileSync("python3", ["-B","scripts/test/recovery_terminal.py",process.execPath], { timeout: 60_000 });
+});
+
+test("archived bytes from the pre-108 and integrated v1 writers remain readable", async () => {
+  const digests = {
+    "pre-108":"79f4abc459b3f836488391989459b82ee1156912f751cb86844a137a9835df49",
+    "integrated-108":"4f13d5c3d728d9300e5e3f7fb439d3b637a8f66846d6003d4a1bca114b6af991",
+  };
+  for (const [generation,digest] of Object.entries(digests)) {
+    const bytes = await readFile("fixtures/recovery/" + generation + "-v1.json");
+    const manifest = decryptSnapshot(bytes, "synthetic-ci-only-not-a-user-recovery-passphrase");
+    assert.equal(manifest.documentSha256,digest);
+    assert.equal(documentDigest(manifest.document),digest);
+  }
 });
