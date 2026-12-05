@@ -1,0 +1,51 @@
+// Fictional v1 records shared by the offline and PostgreSQL recovery suites.
+// This person predates identity/label collections; this capture predates household links.
+export const personId = "33333333-3333-4333-8333-333333333333";
+const captureId = "44444444-4444-4444-8444-444444444444";
+const roleId = "88888888-8888-4888-8888-888888888888";
+const sourceId = "capture:" + captureId;
+const day = "2026-11-22";
+const instant = day + "T17:00:00.000Z";
+const fact = { category: "Interest", label: "Running", value: "Considering a December 5K" };
+
+export const fixture = {
+  version: 1,
+  relationships: [{
+    id: personId, personLabel: "Fictional Judy", createdAt: instant, updatedAt: instant,
+    lastInteractionAt: day, classification: "Unknown", disposition: "Relationship worth managing",
+    currentState: "Unclear", confidence: "Low", tags: [], unknowns: [],
+    history: { earliestObservedMeaningfulInteraction: "", latestObservedMeaningfulInteraction: "",
+      pattern: "", evidenceIds: [] },
+    activeThreads: [], stewardshipOpportunities: [], reasonsToEngage: [],
+    openLoops: [{ commitment: "Send the race schedule", owner: "User", status: "Open", sourceIds: [sourceId] }],
+    sources: [
+      { id: sourceId, source: "capture", label: "Fictional running conversation", observedAt: day,
+        ownerObservations: [{ kind: "Interest", value: "oral history" }] },
+      { id: "pasted:fictional-1", source: "transcript", observedAt: day, label: "Fictional pasted chat" },
+    ],
+    durableFacts: [{ ...fact, id: "fact:running", sourceIds: [sourceId], firstObservedAt: day, lastObservedAt: day,
+      completionEvidence: { extension: ["third", "first"] } }],
+    actionableMemoryFeedback: [{ kind: "opportunity", key: "fictional", disposition: "Edit",
+      originalText: "Already ran the race", originalContext: "The race", replacement: { text: "Might run it", context: "The race" },
+      decidedAt: instant, sourceIds: [sourceId] }],
+    correctionHistory: [{ id: "edit:fictional", before: "Ran a race", after: "Considering a race" }],
+    dismissedConnectionCandidates: [{ basisId: "fictional-idea", sourceIds: [sourceId] }],
+  }],
+  captures: [{
+    id: captureId, capturedAt: instant, source: "user-text", note: "My own fictional conversation note",
+    reportedInteractionAt: day, contextRelationshipId: personId, status: "interpreted", summary: "A fictional running conversation",
+    people: [{ name: "Fictional Judy", email: "", phone: "", company: "", jobTitle: "", city: "", linkedin: "",
+      facts: [fact], resolution: "linked", relationshipId: personId, candidateIds: [personId] }],
+    sharedDetails: ["Training starts next month"], otherPeople: [], commitments: [],
+  }],
+  moments: [{ id: "55555555-5555-4555-8555-555555555555", createdAt: instant,
+    description: "Read a fictional article", reflection: "", url: "", consideration: "private" }],
+  connectionJourneys: [{
+    id: "66666666-6666-4666-8666-666666666666", relationshipId: personId, startedAt: instant,
+    subject: "The running group", basisId: "", basisSourceIds: [sourceId],
+    events: [{ id: "77777777-7777-4777-8777-777777777777", kind: "reply_received",
+      happenedOn: day, recordedAt: instant, summary: "Judy replied", outcome: "Still considering a 5K" }],
+  }],
+  roleAcceptances: [{ id: roleId, day, requests: [{ id: roleId, scope: "home" }], matches: [{ personId, sourceId }] }],
+  unknownFutureRootProperty: { retained: true },
+};

@@ -1,3 +1,4 @@
+import { fixture, personId } from "./test/recovery-document.mjs";
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
 import { randomUUID } from "node:crypto";
@@ -12,39 +13,7 @@ const sourceProjectUrl = "https://fictional-source.supabase.co";
 const destProjectUrl = "https://fresh-destination.supabase.co";
 const sourceOwner = "11111111-1111-4111-8111-111111111111";
 const restoreOwner = "22222222-2222-4222-8222-222222222222";
-const personId = "33333333-3333-4333-8333-333333333333";
-const captureId = "44444444-4444-4444-8444-444444444444";
-const momentId = "55555555-5555-4555-8555-555555555555";
-const journeyId = "66666666-6666-4666-8666-666666666666";
 const passphrase = "long-private-passphrase-for-recovery-tests-only";
-
-const fixture = {
-  version: 1,
-  relationships: [{
-    id: personId,
-    personLabel: "Fictional Judy",
-    lastInteractionAt: "2026-11-23",
-    sources: [{ id: "capture:" + captureId, label: "Fictional running conversation", observedAt: "2026-11-22", ownerObservations: [{kind:"Interest",value:"oral history"}] }],
-    durableFacts: [{ id: "fact:running", category: "Interest", value: "Considering a December 5K",
-      sourceIds: ["capture:" + captureId] }],
-    actionableMemoryFeedback: [{ id: "decision:fictional", disposition: "Edit",
-      originalText: "Already ran the race", replacement: { text: "Might run it" },
-      sourceIds: ["capture:" + captureId] }],
-    dismissedConnectionCandidates: [{ basisId: "fictional-idea", sourceIds: ["capture:" + captureId] }],
-  }],
-  captures: [{ id: captureId, summary: "Fictional chat; raw transcript excluded" }],
-  moments: [{ id: momentId, description: "Read a fictional article", consideration: "private" }],
-  connectionJourneys: [{
-    id: journeyId, relationshipId: personId,
-    basisSourceIds: ["capture:" + captureId],
-    events: [{ id: "77777777-7777-4777-8777-777777777777", kind: "reply_received",
-      outcome: "Still considering a 5K" }],
-  }],
-  roleAcceptances: [{id:"88888888-8888-4888-8888-888888888888",day:"2026-11-23",
-    requests:[{id:"88888888-8888-4888-8888-888888888888",scope:"home"}],
-    matches:[{personId,sourceId:"capture:"+captureId}]}],
-  unknownFutureRootProperty: { retained: true },
-};
 
 function snapshot(overrides = {}) {
   return { ownerId: sourceOwner, sourceProjectUrl, revision: 2, document: structuredClone(fixture), ...overrides };
@@ -72,10 +41,11 @@ test("hash comparison is independent of object key order but respects array orde
   const first = reordered.relationships[0];
   reordered.relationships[0] = { personLabel: first.personLabel, ...first };
   assert.equal(documentDigest(fixture), documentDigest(reordered));
-  const reversed = { ...fixture, relationships: [...fixture.relationships, {
-    id: "88888888-8888-4888-8888-888888888888", personLabel: "Fictional Tom"
-  }] };
-  assert.notEqual(documentDigest(fixture), documentDigest(reversed));
+  const second = {
+    ...first, id: "88888888-8888-4888-8888-888888888888", personLabel: "Fictional Tom"
+  };
+  assert.notEqual(documentDigest({...fixture, relationships: [first, second]}),
+    documentDigest({...fixture, relationships: [second, first]}));
 });
 
 test("incorrect passphrase and tampered encrypted content fail authentication", () => {
@@ -184,8 +154,10 @@ test("encrypted backup file is private and never silently overwritten", async ()
 
 test("canonical base64, audit-sized ciphertext and both v1 size limits", () => {
   const doc = { version: 1, relationships: [], captures: Array.from({length: 1024}, () =>
-    ({id: randomUUID(), note: "F".repeat(4285)})) };
-  doc.captures[0].note += "F".repeat(37);
+    ({...fixture.captures[0], id: randomUUID(), contextRelationshipId: null, people: [], note: ""})) };
+  const noteBytes = 4_445_266 - Buffer.byteLength(JSON.stringify(doc));
+  for (const capture of doc.captures) capture.note = "F".repeat(Math.floor(noteBytes / doc.captures.length));
+  doc.captures[0].note += "F".repeat(noteBytes % doc.captures.length);
   assert.equal(Buffer.byteLength(JSON.stringify(doc)), 4_445_266);
   const source = {document:doc, sourceProjectUrl:"https://source.supabase.co"};
   let encoded = encrypted(source);
@@ -268,6 +240,7 @@ test("SQL and active provenance failures reject before contacting a destination"
     d => {delete d.relationships[0].personLabel;}, d => {d.relationships[0].personLabel = "  ";},
     d => {d.relationships[0].durableFacts[0].sourceIds = ["other-person-source"];},
     d => {d.roleAcceptances[0].matches[0].sourceId = "missing";},
+    d => {d.relationships[0].actionableMemoryFeedback[0].completionEvidence = {sourceId:"missing", observedAt:"2026-11-23"};},
     d => {d.captures[0].contextRelationshipId = restoreOwner;},
     d => {d.relationships[0].sources[0].id = "capture:" + restoreOwner;},
     d => {d.moments[0].id = "ABBBBBBB-bbbb-4bbb-8bbb-bbbbbbbbbbbb";},
@@ -287,6 +260,59 @@ test("SQL and active provenance failures reject before contacting a destination"
   const owner = "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa";
   await assert.rejects(restoreToEmptyDataset({base:destProjectUrl}, owner.toUpperCase(),
     {sourceOwnerId:owner,sourceProjectUrl,document:fixture}), /distinct/);
+});
+
+test("SQL-valid records with unusable nested data fail before any destination request", async () => {
+  const target = {base:destProjectUrl};
+  async function rejects(document, error) {
+    const server = fakeSupabase();
+    assert.throws(() => validateStore(document), error);
+    await assert.rejects(restoreToEmptyDataset(target, restoreOwner, {
+      sourceProjectUrl, sourceOwnerId:sourceOwner, document, documentSha256:"unused",
+    }, server.send), error);
+    assert.equal(server.requests.length, 0);
+  }
+
+  await rejects({version:1, relationships:[{id:personId, personLabel:"Fictional Casey"}]}, /sources/);
+  const missing = [
+    ...["sources", "durableFacts", "openLoops", "activeThreads", "stewardshipOpportunities",
+      "reasonsToEngage", "tags", "unknowns", "history.evidenceIds", "durableFacts.0.sourceIds",
+      "actionableMemoryFeedback.0.sourceIds"].map(key => "relationships.0." + key),
+    ...["people", "people.0.facts", "people.0.candidateIds", "otherPeople", "sharedDetails",
+      "commitments"].map(key => "captures.0." + key),
+    "connectionJourneys.0.events", "connectionJourneys.0.basisSourceIds", "roleAcceptances.0.matches",
+  ];
+  for (const path of missing) {
+    const document = structuredClone(fixture);
+    const parts = path.split(".");
+    const key = parts.pop();
+    const parent = parts.reduce((record, part) => record[part], document);
+    delete parent[key];
+    await rejects(document, new RegExp(key));
+  }
+  for (const [corrupt, error] of [
+    [d => {d.relationships[0].history = null;}, /record shape/],
+    [d => {d.relationships[0].sources = {};}, /sources/],
+    [d => {d.relationships[0].sources[0].ownerObservations = [null];}, /record shape/],
+    [d => {d.relationships[0].identities = null;}, /identities/],
+    [d => {d.relationships[0].openLoops[0].commitment = {};}, /commitment/],
+    [d => {d.relationships[0].sources[0].gmailImport = {providerKey:"key", mailboxAddress:"", messageId:"id",
+      threadId:"thread", observedInstant:"", importedAt:"", direction:"sent", contactAddress:""};}, /deferredFacts/],
+    [d => {d.captures[0].people[0].facts = [null];}, /record shape/],
+    [d => {d.captures[0].householdDetails = [{}];}, /householdDetails/],
+    [d => {d.captures[0].connections = null;}, /connections/],
+    [d => {d.connectionJourneys[0].events = [{}];}, /field/],
+    [d => {delete d.moments[0].description;}, /description/],
+  ]) {
+    const document = structuredClone(fixture);
+    corrupt(document);
+    await rejects(document, error);
+  }
+});
+
+test("offline verification rejects an authentic ID-and-label-only archive from the reviewed writer", async () => {
+  const bytes = await readFile("fixtures/recovery/id-and-label-only-v1.json");
+  assert.throws(() => decryptSnapshot(bytes, "synthetic-ci-only-not-a-user-recovery-passphrase"), /sources/);
 });
 
 test("a legacy manifest authenticates omissions before SQL defaults are materialized", async () => {

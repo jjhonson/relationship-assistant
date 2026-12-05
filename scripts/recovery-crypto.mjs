@@ -55,7 +55,7 @@ export function validateStore(document) {
   const journalEvents = new Map();
   for (const journey of document.connectionJourneys ?? []) {
     const events = journalEvents.get(journey.relationshipId) ?? new Set();
-    for (const event of optionalList(journey, "events")) events.add(event.id);
+    for (const event of journey.events) events.add(event.id);
     journalEvents.set(journey.relationshipId, events);
   }
   const submissionIds = new Set();
@@ -65,7 +65,7 @@ export function validateStore(document) {
   }
   for (const person of document.relationships) {
     if (typeof person.personLabel !== "string" || !person.personLabel.trim()) throw new Error("Missing relationship label.");
-    const sources = optionalList(person, "sources");
+    const sources = person.sources;
     const ids = new Set();
     for (const source of sources) {
       if (typeof source?.id !== "string" || !source.id || ids.has(source.id)) throw new Error("Invalid or duplicate evidence ID.");
@@ -83,18 +83,20 @@ export function validateStore(document) {
     }
     for (const key of evidenceCollections) {
       for (const item of optionalList(person, key)) {
-        checkReferences(optionalList(item, "sourceIds"), ids);
-        if (item.completionEvidence !== undefined) checkReferences([item.completionEvidence?.sourceId], ids);
+        checkReferences(item.sourceIds, ids);
       }
     }
-    if (person.history !== undefined) checkReferences(optionalList(person.history, "evidenceIds"), ids);
+    for (const feedback of optionalList(person, "actionableMemoryFeedback")) {
+      if (feedback.completionEvidence !== undefined) checkReferences([feedback.completionEvidence.sourceId], ids);
+    }
+    checkReferences(person.history.evidenceIds, ids);
   }
   for (const capture of document.captures ?? []) {
     if (capture.requestId !== undefined) request(capture.requestId);
     if (capture.contextRelationshipId != null) checkReferences([capture.contextRelationshipId], sourcesByPerson);
-    for (const person of optionalList(capture, "people")) {
+    for (const person of capture.people) {
       if (person.relationshipId != null) checkReferences([person.relationshipId], sourcesByPerson);
-      checkReferences(optionalList(person, "candidateIds"), sourcesByPerson);
+      checkReferences(person.candidateIds, sourcesByPerson);
     }
     for (const link of optionalList(capture, "connections")) {
       checkReferences([link.firstRelationshipId, link.secondRelationshipId].filter(id => id != null), sourcesByPerson);
@@ -104,7 +106,7 @@ export function validateStore(document) {
   for (const journey of document.connectionJourneys ?? []) {
     const sources = sourcesByPerson.get(journey.relationshipId);
     if (!sources) throw new Error("Connection journey references a missing relationship.");
-    checkReferences(optionalList(journey, "basisSourceIds"), sources);
+    checkReferences(journey.basisSourceIds, sources);
   }
   for (const event of document.roleAcceptances ?? []) {
     for (const receipt of event.requests) {

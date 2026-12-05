@@ -2,6 +2,8 @@ import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
+import { newCaptureEvent } from "./capture";
+import { createPersonalMoment } from "./personal-moment";
 import { createManualRelationshipRecord } from "./relationship-record";
 import {
   correctSavedActionableMemory, dismissSavedConnectionSuggestion, respondToSavedHomeOpportunity, followUpSavedHomeDismissal,
@@ -71,12 +73,12 @@ describe("persistent corrective memory actions on private JSON", () => {
   it("creates a user-confirmed correction while retaining untouched people, moments, and capture data", async () => {
     const person = seed();
     const sibling = createManualRelationshipRecord("Other fictional contact");
+    const capture = newCaptureEvent("Fictional source note", person.id);
+    const moment = createPersonalMoment({description: "Reading a fictional book"});
     const folder = path.join(temp, ".data");
     await mkdir(folder, { recursive: true });
     await writeFile(path.join(folder, "relationships.json"), JSON.stringify({
-      version: 1, relationships: [person, sibling], captures: [
-        { id: "fictional-capture", note: "Fictional source note" },
-      ], moments: [{ id: "private-moment", description: "Reading a fictional book" }],
+      version: 1, relationships: [person, sibling], captures: [capture], moments: [moment],
       connectionJourneys: [{
         id: "existing-connection", relationshipId: person.id, subject: "A running article",
         basisId: "", basisSourceIds: [], startedAt: "2026-11-20", events: [],
@@ -88,8 +90,8 @@ describe("persistent corrective memory actions on private JSON", () => {
     const disk = await onDisk();
     expect(disk.relationships).toHaveLength(2);
     expect(disk.relationships[1]).toEqual(sibling);
-    expect(disk.moments).toHaveLength(1);
-    expect(disk.captures).toHaveLength(1);
+    expect(disk.moments).toEqual([moment]);
+    expect(disk.captures).toEqual([capture]);
     expect(disk.connectionJourneys).toHaveLength(1);
     expect(disk.relationships[0].openLoops[0].userConfirmed).toBe(true);
     expect(disk.relationships[0].actionableMemoryFeedback[0].sourceIds).toEqual([source.id]);
