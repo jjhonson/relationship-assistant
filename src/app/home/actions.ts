@@ -23,6 +23,12 @@ import { learnFromNewPastedConversation } from "@/app/relationships/actions";
 import { saveQuickCaptureWithoutRedirect, saveUniversalCaptureWithoutRedirect } from "@/app/relationships/capture-actions";
 import { interpretRelationshipEntry, scopedInputGuard } from "@/lib/relationship-entry";
 
+function pastedReceiptReply(people: Array<{id:string;personLabel:string}>, receipt:{relationshipId:string;sourceId:string}) {
+  const person = people.find(item=>item.id===receipt.relationshipId)!;
+  return {state:"saved" as const,destination:pastedCaptureDestination(person.id,receipt.sourceId),
+    dialogue:{personId:person.id,personLabel:person.personLabel},message:"This conversation was already saved."};
+}
+
 function localToday() {
   return new Intl.DateTimeFormat("en-CA", {
     timeZone: process.env.RELATIONSHIP_USER_TIME_ZONE ?? "America/Denver",
@@ -193,7 +199,7 @@ export async function submitHomeText(input: {
   if(corrected.kind==="saved")return {state:"saved" as const,destination:contactAssertionDestination(corrected.relationshipId,input.submissionId)};
   if(corrected.kind==="conflict")return {state:"failed" as const,stage:"validate" as const,message:"This save attempt belongs to different saved material."};
   const receipt=priorPastedReceipt(known,input);
-  if(receipt.kind==="saved")return {state:"saved" as const,destination:pastedCaptureDestination(receipt.relationshipId,receipt.sourceId)};
+  if(receipt.kind==="saved")return pastedReceiptReply(known,receipt);
   if(receipt.kind==="conflict")return {state:"failed" as const,stage:"validate" as const,
     message:"This save attempt is already associated with different saved material. Check the relationship before starting a new entry."};
   if(!input.contextRelationshipId&&!input.importedTextFile&&!looksLikePastedConversation(input.text)){
@@ -371,7 +377,7 @@ export async function submitHomeText(input: {
         const correction=priorContactAssertionReceipt(savedPeople,input);
         if(correction.kind==="saved")return {state:"saved" as const,destination:contactAssertionDestination(correction.relationshipId,input.submissionId)};
         const receipt=priorPastedReceipt(savedPeople,input);
-        if(receipt.kind==="saved")return {state:"saved" as const,destination:pastedCaptureDestination(receipt.relationshipId,receipt.sourceId)};
+        if(receipt.kind==="saved")return pastedReceiptReply(savedPeople,receipt);
       }catch{/* Cannot establish a receipt; never claim the write did not happen. */}
     }
     return {state:"failed" as const,stage:failure,message:captureFailureMessage(failure,cause instanceof CapturePipelineError?cause.modelFailure:captureModelFailure(cause))};

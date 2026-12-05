@@ -46,7 +46,7 @@ describe("deliberate dialogue through the capture and evidence store",()=>{
     const choices={...who.choices,ownerSpeaker:"Conference Room"};
     const saved=await submit(frame,{...request,choices});
     expect(saved).toMatchObject({state:"saved"});
-    expect(await submit(frame,{...request,choices})).toMatchObject({state:"saved"});
+    expect(await submit(frame,{...request,choices})).toMatchObject({state:"saved",dialogue:{personId:request.submissionId,personLabel:"Rowan Vale"}});
     expect(await submit(frame,{...request,choices:{...choices,ownerSpeaker:"Speaker 1"}})).toMatchObject({state:"failed"});
     const [person]=await listRelationships();
     expect(await submit(frame,{choices:{...choices,relationshipId:person.id,ownerSpeaker:"Speaker 1"}})).toMatchObject({state:"failed"});
