@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useId, useRef, useState, useTransition, type ChangeEvent, type ClipboardEvent, type DragEvent, type FormEvent } from "react";
+import { useEffect, useId, useImperativeHandle, type Ref, useRef, useState, useTransition, type ChangeEvent, type ClipboardEvent, type DragEvent, type FormEvent } from "react";
 import { useRouter } from "next/navigation";
 import Link from "next/link";
 import { saveHomePhotoInput, submitHomeText } from "./home/actions";
@@ -13,11 +13,12 @@ import { shouldSubmitComposerKey } from "@/lib/composer-keyboard";
 import { composerSubmissionAvailable } from "@/lib/composer-availability";
 import { meetingHeaderDay, recentAssumedMeetingDay, parseMeetingExport } from "@/lib/meeting-export";
 
-import { starters, starterFor, personalNote, addPattern, prepPattern, integrationTerm, type DialogueContext } from "@/lib/dialogue-intents";
+import AnswerSources from "./AnswerSources";
+import { type Starter, starterFor, personalNote, addPattern, prepPattern, integrationTerm, type DialogueContext } from "@/lib/dialogue-intents";
 import { reportsRoleAcceptance } from "@/lib/meeting-observations";
 import { dialogueInputLabel } from "@/lib/dialogue-input-label";
 import { extractAttributedTurns } from "@/lib/meeting-observations";
-import { attributedMeeting, hasAssignableExport, exportAssignment, framedMeeting, framedDay } from "@/lib/framed-meeting";
+import { attributedMeeting, hasAssignableExport, exportAssignment, framedMeeting, framedDay, isPersonName } from "@/lib/framed-meeting";
 
 type Clarify = Extract<HomeCapturePlan, { state: "clarify" }>;
 
@@ -35,27 +36,13 @@ function AttachmentThumbnail({file}: {file:File}) {
 }
 
 type Turn = {user:string; message:string; href?:string; answer?:PersonEntryAnswer; personId?:string};
-function TurnEvidence({turn}:{turn:Turn}) {
-  const result = turn.answer;
-  if (!result) return null;
-  return <>
-    {result.note && <p className="mt-1 text-sm text-stone-600">{result.note}</p>}
-    {result.evidence.length>0 && <details open className="mt-2 text-sm">
-      <summary>Supporting memories ({result.evidence.length})</summary>
-      <ul className="mt-2 grid gap-2">{result.evidence.map(item=>{
-        const personId = item.relationshipId ?? turn.personId;
-        return <li key={item.id} className="rounded-lg bg-stone-50 p-3">
-          <p>{item.relationshipId ? <Link className="underline font-medium" href={"/relationships/"+encodeURIComponent(item.relationshipId)}>{item.label}</Link> : <strong>{item.label}</strong>} · {item.value}</p>
-          <p className="text-xs mt-1">Recorded {item.observedAt}{item.status && " · "+item.status}</p>
-          {item.sources.map((source,i)=><p key={i} className="text-xs mt-1">
-            {source.id && personId ? <Link className="underline" href={"/relationships/"+encodeURIComponent(personId)+"?evidence="+encodeURIComponent(source.id)+"#saved-evidence"}>{source.label} · {source.observedAt}</Link> : source.label+" · "+source.observedAt}
-          </p>)}
-        </li>;
-      })}</ul>
-    </details>}
-    {result.offline && <p className="text-xs text-stone-600">Fictional preview · offline topic matching</p>}
-  </>;
-}
+export type ComposerHandle = { start: (starter: Starter) => void; unfinished: () => boolean; task: string };
+const prompts: Record<Starter, string> = {
+  "Add someone": "Enter their name",
+  "Prepare for a conversation": "Who are you meeting?",
+  "Find someone in my network": "What experience are you looking for?",
+  "Remember something": "What would you like me to remember?",
+};
 const kinds: Array<{ value: "conversation" | "note" | "moment"; label: string }> = [
   { value: "note", label: "My own note" },
   { value: "moment", label: "Personal thought or moment" },
@@ -64,7 +51,7 @@ const kinds: Array<{ value: "conversation" | "note" | "moment"; label: string }>
 
 /** One Save, one concrete question only if the meaning needs clarification. */
 export default function HomeCapture({
-  people, contextRelationshipId: originPersonId, moments = false, compact = false, captureAvailable = true, questionAvailable = false, networkQuestionAvailable = false, onDraftChange,
+  people, contextRelationshipId: originPersonId, moments = false, compact = false, captureAvailable = true, questionAvailable = false, networkQuestionAvailable = false, focused, originLabel, onEngage, onFinish, onInspect, ref,
 }: {
   people: HomePersonChoice[];
   contextRelationshipId?: string;
@@ -73,7 +60,12 @@ export default function HomeCapture({
   captureAvailable?: boolean;
   questionAvailable?: boolean;
   networkQuestionAvailable?: boolean;
-  onDraftChange?: (active: boolean) => void;
+  focused: boolean;
+  originLabel: string;
+  onEngage: () => void;
+  onFinish: () => void;
+  onInspect: (href: string) => void;
+  ref: Ref<ComposerHandle>;
 }) {
   const router = useRouter();
   const inputId = useId();
@@ -88,7 +80,7 @@ export default function HomeCapture({
   const [draftPerson,setDraftPerson] = useState<HomePersonChoice>();
   const [text, setText] = useState("");
   const turnsEnd = useRef<HTMLLIElement>(null);
-  useEffect(()=>{ const list=turnsEnd.current?.parentElement; if (list) list.scrollTop=list.scrollHeight; },[history]);
+  const formRef = useRef<HTMLFormElement>(null);
   const inputRef = useRef<HTMLTextAreaElement>(null);
   const [photo, setPhoto] = useState<File | null>(null);
   const [importNotice, setImportNotice] = useState("");
@@ -130,16 +122,29 @@ export default function HomeCapture({
   const proposedDay=knownMeeting?meetingHeaderDay(text,localDay):null;
   const showDate=!!proposedDay&&(!proposedDay.assumedYear||recentAssumedMeetingDay(proposedDay.day,localDay));
 
+  const task = dialogue.awaiting ?? (dialogue.network ? "Network search" : currentPersonLabel || originLabel);
+  const prompt = clarification?.question ?? (contactReview ? "Review the contact changes" :
+    dialogue.awaiting ? prompts[dialogue.awaiting] :
+    dialogue.introductionSource ? "How did you meet?" : dialogue.offeredGmail ? "Would you like to review Gmail?" :
+    currentPersonLabel ? "Ask or add something about " + currentPersonLabel :
+    moments ? "What would you like me to remember?" : "Ask a question or add a memory…");
+  useEffect(() => {
+    if (!focused || saving || importing) return;
+    const field = clarification && formRef.current?.querySelector<HTMLElement>("select, input");
+    (field || inputRef.current)?.focus({preventScroll:true});
+    if (field) field.scrollIntoView({block:"nearest"});
+    else turnsEnd.current?.scrollIntoView({block:"nearest"});
+  }, [focused, saving, importing, clarification]);
+
   function remember(user:string,message:string,href?:string,answer?:PersonEntryAnswer) {
     setHistory(previous=>[...previous.slice(-5),{user,message,href,answer,personId:contextRelationshipId}]);
-    onDraftChange?.(true);
   }
   function changeText(next: string) {
     setContactReview(null);
     setReply(null);
     setText(next);
     setDraftPerson(previous => next || photo ? previous ?? people.find(person=>person.id===contextRelationshipId) : undefined);
-    onDraftChange?.(next.length > 0 || !!photo);
+
     if (!next.trim()) {setImportedTextFile(false); pasted.current = false;}
     setUseRoleForHome(false);
     setClarification(null);
@@ -154,7 +159,7 @@ export default function HomeCapture({
     setContactReview(null);
     setPhoto(file);
     setDraftPerson(previous=>previous ?? people.find(person=>person.id===contextRelationshipId));
-    onDraftChange?.(true);
+
     setClarification(null);
     setChoices({});
     setError(null);
@@ -223,6 +228,7 @@ export default function HomeCapture({
       setError("Remove the existing image before adding another attachment.");
       return;
     }
+    onEngage();
     const choice = classifyCaptureAttachment(file);
     if (choice.kind === "unsupported") {
       setError(choice.message);
@@ -236,7 +242,7 @@ export default function HomeCapture({
     // including when navigating with an otherwise empty draft.
     setDraftPerson(previous=>previous ?? people.find(person=>person.id===contextRelationshipId));
     setImporting(true);
-    onDraftChange?.(true);
+
     try {
       const imported = await file.text();
       if (!imported.trim() || imported.includes("\u0000") || imported.length + text.length + 2 > 80_000) {
@@ -248,7 +254,7 @@ export default function HomeCapture({
       setImportedTextFile(true);
     } catch {
       setError("Couldn't read that text file. Nothing was saved.");
-      onDraftChange?.(text.length > 0 || !!photo);
+
     } finally {
       setImporting(false);
     }
@@ -259,7 +265,11 @@ export default function HomeCapture({
     send(text);
   }
   function send(text:string, starter = false) {
-    const generalStarter = !originPersonId && !!starterFor(text);
+    const namedActivity = prepPattern.exec(text)?.[1] ?? addPattern.exec(text)?.[1];
+    const generalStarter = !originPersonId && !moments && !clarification && !photo && !importedTextFile &&
+      !/[\r\n]/.test(text) && (!!starterFor(text) || (namedActivity && isPersonName(namedActivity)) ||
+        (integrationTerm.test(text) && /^(?:who|find|do I know)\b/i.test(text)));
+    onEngage();
     if (saving || importing || (!canSubmit && !starter)) return;
     if (photo && text.trim().length > 1500) {
       setError("Keep the note with a photo under 1,500 characters.");
@@ -285,22 +295,30 @@ export default function HomeCapture({
 
     setError(null);
     setReply(null);
-    const userTurn = clarification ? (
-      clarification.field === "speaker" ? "Assigned the speaker labels" :
-      clarification.field === "date" ? "Confirmed the meeting date" :
-      clarification.field === "person" ? "Confirmed the participant" : "Confirmed the material type"
-    ) : dialogueInputLabel(text,{photo:!!photo,file:importedTextFile,pasted:pasted.current,privateNote:moments});
+    function userLabel(question = false, privateNote = false) {
+      if (clarification) return {
+        speaker:"Assigned the speaker labels", date:"Confirmed the meeting date",
+        person:"Confirmed the participant", kind:"Confirmed the material type",
+      }[clarification.field];
+      return dialogueInputLabel(text, {
+        photo:!!photo, file:importedTextFile, pasted:pasted.current,
+        privateNote:privateNote || (moments && !useRoleForHome) || dialogue.awaiting === "Remember something",
+        awaitingName:dialogue.awaiting === "Prepare for a conversation" || dialogue.awaiting === "Add someone",
+        personQuestion:question && !!contextRelationshipId,
+      });
+    }
     function finish(destination: string, message = "Saved.", next?: DialogueContext) {
+      const label = userLabel(false, destination.startsWith("/moments?saved="));
       setContactReview(null);
       setDraftPerson(undefined);
       setText(""); setPhoto(null); setClarification(null); setChoices({});
       setImportedTextFile(false); setImportNotice(""); submissionRef.current = null;
-      onDraftChange?.(false);
+
       const personId = /^\/relationships\/([^/?#]+)/.exec(destination)?.[1];
       const linked = people.find(person=>person.id===personId);
       setDialogue(next ?? (linked ? {personId:linked.id,personLabel:linked.label} : {}));
       setMomentUrl(""); setConsiderMoment(false); setUseRoleForHome(false); pasted.current = false;
-      remember(userTurn,message,destination);
+      remember(label,message,destination);
       router.refresh();
     }
     startSave(async () => {
@@ -339,18 +357,23 @@ export default function HomeCapture({
           // Retained input is already visible above. Do not repeat the full
           // rejected transcript before showing the explanation.
           setReply(result.retainInput ? result : null);
-          if ("dialogue" in result && result.dialogue) setDialogue(result.dialogue);
-          if (!result.retainInput) remember(userTurn,result.message,"gmailHref" in result && typeof result.gmailHref === "string" ? result.gmailHref : "personHref" in result && typeof result.personHref === "string" ? result.personHref : undefined,result);
-          setClarification(null); setChoices({});
+          setClarification(null);
+          setChoices({});
           if (!result.retainInput) {
-            setDraftPerson(undefined); pasted.current = false;
+            const next = "dialogue" in result ? result.dialogue : undefined;
+            setDialogue(next ?? (contextRelationshipId && !generalStarter
+              ? {personId:contextRelationshipId, personLabel:contextPersonLabel} : {}));
+            const link = "gmailHref" in result ? result.gmailHref : "personHref" in result ? result.personHref : undefined;
+            const plainRecall = /^(?:what|when|who|where) (?:is|was|are|were) their (?:spouse[’']s name|birthday|email|home|job title|interests)\?$/i.test(text.trim());
+            remember(userLabel(result.evidence.length > 0 || plainRecall), result.message, typeof link === "string" ? link : undefined, result);
+            setDraftPerson(undefined);
+            pasted.current = false;
             setText(""); setImportNotice(""); setImportedTextFile(false); submissionRef.current=null;
-            onDraftChange?.(false);
           }
           return;
         }
         if (result.state === "clarify") {
-          remember(userTurn,result.question);
+          remember(userLabel(),result.question);
           setClarification(result);
           setChoices(result.choices);
           return;
@@ -364,10 +387,19 @@ export default function HomeCapture({
     });
   }
 
+  useImperativeHandle(ref, () => ({
+    start: starter => send(starter, true), task,
+    unfinished: () => !!(saving || importing || text || photo || clarification || contactReview || momentUrl ||
+      considerMoment || dialogue.awaiting || dialogue.introductionSource || dialogue.offeredGmail),
+  }));
+
   return (
     <section aria-label={currentPersonLabel ? "Remember something about " + currentPersonLabel : "Remember something"}
-      onDragEnter={enterDropArea} onDragOver={overDropArea} onDragLeave={leaveDropArea} onDrop={dropAttachment}
-      className={"ra-composer relative border p-3 sm:p-4 " +
+      onClickCapture={event => {
+        const link = event.target instanceof Element && event.target.closest("a");
+        if (link && !event.defaultPrevented && !event.metaKey && !event.ctrlKey && !event.shiftKey) onInspect(link.href);
+      }} onDragEnter={enterDropArea} onDragOver={overDropArea} onDragLeave={leaveDropArea} onDrop={dropAttachment}
+      className={"ra-dialogue relative mb-5 " +
         (draggingFile ? "border-stone-500 ring-2 ring-stone-300" : "border-stone-300")}>
       {draggingFile && (
         <div aria-hidden="true" className="pointer-events-none absolute inset-0 z-10 flex items-center justify-center rounded-xl bg-white/85 p-4 text-center">
@@ -376,21 +408,21 @@ export default function HomeCapture({
           </span>
         </div>
       )}
+      {focused && <header className="ra-task-heading">
+        <h1>{task === "Home" ? "Conversation" : task === "Moments" ? "Your moment" : task}</h1>
+        <button type="button" className="ra-inline-link" onClick={onFinish}>Return to {originLabel}</button>
+      </header>}
       {history.length > 0 && <ol className="ra-turns" aria-live="polite" aria-label="Session replies">
         {history.map((item,index)=><li key={index} ref={index===history.length-1 ? turnsEnd : undefined}>
           <p className="ra-user-turn"><strong>You</strong> {item.user}</p>
-          <div className="ra-agent-turn"><strong>Assistant</strong> {item.message} {item.href && <Link href={item.href} className="ra-inline-link underline">View record</Link>}{item.answer && (index===history.length-1 ? <TurnEvidence turn={item}/> : item.answer.evidence.length>0 && <details><summary>Earlier answer details</summary><TurnEvidence turn={item}/></details>)}</div></li>)}
+          <div className="ra-agent-turn"><strong>Assistant</strong> {item.message} {item.href && <Link href={item.href} className="ra-inline-link underline">View record</Link>}{item.answer && <AnswerSources answer={item.answer} personId={item.personId}/>}</div></li>)}
       </ol>}
-      {!originPersonId && contextRelationshipId && <button className="float-right text-xs underline" disabled={saving || importing || !!text || !!photo} onClick={()=>{setDialogue({});setReply(null);}}>Leave person context</button>}
-      {contextPersonLabel && (
-        <p className="px-3 pt-1 text-xs font-medium text-stone-500">About {currentPersonLabel}</p>
-      )}
-      <form onSubmit={submit}>
+      <form ref={formRef} className="ra-composer border p-2" onSubmit={submit}>
         {clarification && !photo && (
           <div className="mx-2 mb-3 space-y-3 rounded-xl border border-stone-200 bg-stone-50 p-4 sm:mx-3"
             aria-live="polite">
-            <div className="flex items-start justify-between gap-2"><p className="text-sm font-medium text-stone-900">{clarification.question}</p>
-              <button type="button" disabled={saving} className="text-xs underline" onClick={()=>{changeText("");setDialogue({});}}>Discard draft</button></div>
+            <div className="flex justify-end">
+              <button type="button" disabled={saving} className="text-xs underline" onClick={()=>{changeText("");setDialogue({});inputRef.current?.focus();}}>Discard draft</button></div>
             {clarification.field === "speaker" && <label className="block text-sm">Your speaker label
               <select value={choices.ownerSpeaker ?? ""} className="block mt-1 p-2 border rounded" onChange={e=>setChoices({...choices,ownerSpeaker:e.target.value})}>
                 <option value="">Choose your label</option>
@@ -459,10 +491,10 @@ export default function HomeCapture({
         )}
 
 
-        <label className="sr-only" htmlFor={inputId}>Ask or remember something</label>
+        <label className="sr-only" htmlFor={inputId}>{prompt}</label>
         <textarea
           id={inputId} ref={inputRef} value={text}
-          onChange={(event) => changeText(event.target.value)}
+          onChange={(event) => { onEngage(); changeText(event.target.value); }}
           onPaste={pasteAttachment}
           onKeyDown={(event) => {
             // Do not implicitly approve AI-proposed changes by typing Enter.
@@ -471,9 +503,8 @@ export default function HomeCapture({
             event.preventDefault();
             if (!saving && !importing && canSubmit && (text.trim() || photo)) event.currentTarget.form?.requestSubmit();
           }}
-          rows={compact ? 2 : 5} disabled={saving || importing}
-          placeholder={contextPersonLabel ? "Ask or add something about " + contextPersonLabel + "…" :
-            moments ? "What would you like to remember about your world?" : "Ask a question or add a memory…"}
+          rows={compact ? 2 : 3} disabled={saving || importing}
+          placeholder={prompt}
           className={(compact ? "min-h-16 " : "min-h-28 sm:min-h-32 ") + "ra-composer-input w-full resize-y px-3 py-3 text-base leading-relaxed outline-none disabled:opacity-70 sm:px-4"}
         />
 
@@ -487,7 +518,7 @@ export default function HomeCapture({
           <div className="mx-2 mb-3 flex flex-wrap items-center gap-3 rounded-xl border border-stone-200 bg-stone-50 px-3 py-2 text-xs sm:mx-3">
             <AttachmentThumbnail file={photo} />
             <span className="min-w-0 break-all font-medium text-stone-700">Image: {photo.name || "Clipboard image"}</span>
-            <button type="button" disabled={saving || importing} onClick={() => { setPhoto(null); if (!text) setDraftPerson(undefined); setError(null); onDraftChange?.(text.length > 0); }}
+            <button type="button" disabled={saving || importing} onClick={() => { setPhoto(null); if (!text) setDraftPerson(undefined); setError(null); }}
               className="font-medium text-stone-500 underline-offset-4 hover:underline">Remove</button>
           </div>
         )}
@@ -535,7 +566,7 @@ export default function HomeCapture({
             aria-label={contactReview?"Apply contact changes":clarification?"Continue":"Submit request"}
             aria-busy={saving || importing}
             title={!canSubmit ? unavailableMessage : undefined}
-            aria-describedby={networkOnly || !canSubmit ? inputId+"-availability" : undefined}
+            aria-describedby={!canSubmit && (text.trim() || photo) ? inputId+"-availability" : undefined}
             className="ra-primary-button px-4 py-2.5 text-sm font-medium disabled:cursor-not-allowed disabled:opacity-50">
             {importing ? "Reading…" : saving ? "Working…" : contactReview?"Apply changes":clarification ? "Continue" : null}
             {!saving && !importing && !clarification&&!contactReview
@@ -545,11 +576,7 @@ export default function HomeCapture({
         </div>
       </form>
 
-      {!moments && !originPersonId && !text && !photo && networkQuestionAvailable && <div className="ra-starters">
-        {starters.map(label=><button key={label} type="button" disabled={saving||importing} onClick={()=>{send(label,true);inputRef.current?.focus();}}>{label}</button>)}
-      </div>}
-      <p className="mt-2 px-3 text-xs text-stone-600">Working conversation ends on reload or close.</p>
-      {(networkOnly || !canSubmit) && <p id={inputId+"-availability"} className={networkOnly?"mt-2 px-3 text-xs text-stone-500":"sr-only"}>{unavailableMessage}</p>}
+      {!canSubmit && (text.trim() || photo) && <p id={inputId+"-availability"} role="status" className="mt-2 px-3 text-sm">{unavailableMessage}</p>}
       {reply && <p role="status" className="mt-3 text-sm">{reply.message}</p>}
       {error && (
         <p role="alert"

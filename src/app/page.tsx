@@ -1,4 +1,3 @@
-import Link from "next/link";
 import HomeAttentionSection from "./home/HomeAttentionActions";
 import { homeOpportunityToken } from "@/lib/home-opportunity-feedback";
 import { homeAttentionReason, homeAttentionSources } from "@/lib/attention-evidence";
@@ -23,15 +22,7 @@ export default async function HomePage() {
         })} />
       </section>
 
-      <details className="ra-development-tools">
-        <summary>Development tools</summary>
-        <nav aria-label="Development experiments" className="mt-3 flex flex-wrap gap-x-6 gap-y-2">
-          <Link href="/discover" className="ra-inline-link">Gmail discovery</Link>
-          <Link href="/pilot" className="ra-inline-link">Fictional pilot</Link>
-          <Link href="/real-pilot" className="ra-inline-link">Real-data pilot (not ready)</Link>
-          <Link href="/gmail" className="ra-inline-link">Gmail proof of concept</Link>
-        </nav>
-      </details>
+
     </div>
   );
 }

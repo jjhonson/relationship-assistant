@@ -1,42 +1,116 @@
 "use client";
 
-import Link from "next/link";
-import { usePathname } from "next/navigation";
-import { useState } from "react";
-import HomeCapture from "./HomeCapture";
+import { createContext, useCallback, useContext, useLayoutEffect, useRef, useState, type ReactNode } from "react";
+import { usePathname, useRouter } from "next/navigation";
+import WorkspaceNavigation from "./WorkspaceNavigation";
+import HomeCapture, { type ComposerHandle } from "./HomeCapture";
+import { starters } from "@/lib/dialogue-intents";
 import type { HomePersonChoice } from "@/lib/home-identity";
 import { personForPath } from "@/lib/conversation-entry";
 
-export default function ConversationEntry({ people, captureAvailable, questionAvailable, networkQuestionAvailable }: {
-  people: HomePersonChoice[]; captureAvailable: boolean; questionAvailable: boolean; networkQuestionAvailable: boolean;
-}) {
-  const pathname = usePathname();
-  const person = personForPath(pathname,people);
-  const current = person || pathname === "/" || pathname === "/moments" ? pathname : undefined;
-  const [open, setOpen] = useState<string[]>([]);
-  const [focused, setFocused] = useState<string>();
-  const sessions = [...new Set([...open,...(current ? [current] : [])])];
-  const expanded = !!current && focused === current;
-  return <div className={expanded ? "ra-dialogue-focused" : ""}>
-    {current === "/" && <h1 className="ra-display ra-composer-heading">What would you like to ask or remember?</h1>}
-    {sessions.map(path => {
-      const origin = personForPath(path,people);
-      const visible = current === path;
-      if (!origin && path !== "/" && path !== "/moments") return null;
-      const label = origin?.label ?? (path === "/" ? "Home" : "Moments");
-      return <div key={path}>
-        {!visible && <Link className="ra-inline-link block mb-2" href={path}>Resume conversation · {label}</Link>}
-        <div hidden={!visible} className="ra-dialogue mb-6">
-          <div className="flex flex-wrap items-center justify-between gap-2 mb-2 text-xs">
-            <span>{origin ? "Ask about "+label : path === "/moments" ? "Your private context" : "Conversation"}</span>
-            <button type="button" className="ra-inline-link" aria-expanded={visible && expanded}
-              onClick={()=>setFocused(expanded ? undefined : path)}>{expanded ? "Return to "+label : "Expand conversation"}</button>
-          </div>
-          <HomeCapture people={people} contextRelationshipId={origin?.id} compact={!expanded} moments={path === "/moments"}
-            captureAvailable={captureAvailable} questionAvailable={questionAvailable} networkQuestionAvailable={networkQuestionAvailable}
-            onDraftChange={active => {if (active) setOpen(paths => paths.includes(path) ? paths : [...paths,path]);}} />
+const OpenConversation = createContext<() => void>(() => {});
+export function AskHere({ children }: { children: ReactNode }) {
+  const open = useContext(OpenConversation);
+  return <button type="button" onClick={open} className="ra-ask-here">{children}</button>;
+}
+
+type Session = { id: number; path: string; label: string; personId?: string; sourcePath?: string; task?: string };
+type Props = {
+  personal: boolean; footer: ReactNode; people: HomePersonChoice[]; captureAvailable: boolean; questionAvailable: boolean;
+  networkQuestionAvailable: boolean; children: ReactNode;
+};
+
+export default function ConversationEntry({ children, people, footer, personal, ...capabilities }: Props) {
+  const path = usePathname();
+  const router = useRouter();
+  const person = personForPath(path, people);
+  const supported = !!person || path === "/" || path === "/moments";
+  const label = person?.label ?? (path === "/" ? "Home" : "Moments");
+  const [sessions, setSessions] = useState<Session[]>([]);
+  const [active, setActive] = useState<Session | null>(null);
+  const [nextId, setNextId] = useState(1);
+  const composers = useRef(new Map<number, ComposerHandle>());
+  const launchButton = useRef<HTMLElement | null>(null);
+  const returningTo = useRef<string | null>(null);
+  const focused = !!active && active.path === path;
+  const fresh = { id: nextId, path, label, personId:person?.id };
+  const visibleId = focused ? active.id : supported ? fresh.id : null;
+  const mounted = supported && !focused ? [...sessions, fresh] : sessions;
+
+  const close = useCallback((session: Session, sourcePath?: string) => {
+    const task = composers.current.get(session.id)?.task;
+    const keep = !!sourcePath || composers.current.get(session.id)?.unfinished();
+    setSessions(all => keep
+      ? all.map(s => s.id === session.id ? { ...s, sourcePath, task } : s)
+      : all.filter(s => s.id !== session.id));
+    setActive(null);
+  }, []);
+
+  // Navigation can also come from browser Back or the global destination links.
+  useLayoutEffect(() => {
+    if (returningTo.current === path) returningTo.current = null;
+    if (active && active.path !== path && returningTo.current !== active.path) close(active);
+  }, [active, path, close]);
+
+  function engage(session: Session) {
+    if (active?.id === session.id) return;
+    launchButton.current = document.activeElement instanceof HTMLElement ? document.activeElement : null;
+    if (session.id === nextId) {
+      const inspected = sessions.filter(s => s.sourcePath && s.path === path && !composers.current.get(s.id)?.unfinished());
+      setSessions(all => [...all.filter(s => !inspected.includes(s)), session]);
+      setNextId(id => id + 1);
+    }
+    setActive(session);
+    if (session.path !== path || (session.sourcePath && (window.location.search || window.location.hash))) {
+      returningTo.current = session.path;
+      router.push(session.path);
+    }
+  }
+
+  function finish() {
+    if (!active) return;
+    close(active);
+    requestAnimationFrame(() => {
+      const target = launchButton.current;
+      if (target?.isConnected && target.getClientRects().length) target.focus();
+      else if (target?.id && document.getElementById(target.id)) document.getElementById(target.id)?.focus();
+      else (document.querySelector<HTMLElement>(".ra-ask-here, #workspace-title") ?? document.getElementById("main-content"))?.focus();
+    });
+  }
+
+  return <div className="ra-shell">
+    <WorkspaceNavigation personal={personal} onDestination={() => { if (active) close(active); }}/>
+    <div className="ra-workspace">
+      <main id="main-content" tabIndex={-1} className="ra-content">
+        <div className={focused ? "ra-dialogue-focused" : ""}>
+          {!focused && path === "/" && <>
+            <h1 id="workspace-title" tabIndex={-1} className="ra-section-title mb-4">Home</h1>
+            {capabilities.networkQuestionAvailable && <div className="ra-starters" aria-label="Activities">
+              {starters.map((starter, index) => <button type="button" id={"activity-"+index} key={starter} onClick={() => {
+                composers.current.get(fresh.id)?.start(starter);
+              }}>{starter}</button>)}
+            </div>}
+          </>}
+          {!focused && sessions.filter(s => s.path === path || s.sourcePath === path).map(s =>
+            <button key={s.id} type="button" className="ra-resume" onClick={() => engage(s)}>
+              Resume {s.label} conversation{s.task && s.task !== s.label ? " · " + s.task : ""}
+            </button>)}
+          {mounted.map(session => {
+            const visible = session.id === visibleId;
+            return <div key={session.id} hidden={!visible || (!focused && path !== "/")}>
+              <HomeCapture {...capabilities} people={people} contextRelationshipId={session.personId}
+                moments={session.path === "/moments"} compact={!focused || !visible} focused={focused && visible}
+                originLabel={session.label} onEngage={() => engage(session)} onFinish={finish}
+                onInspect={href => close(session, new URL(href, window.location.href).pathname)}
+                ref={handle => { if (handle) composers.current.set(session.id, handle); else composers.current.delete(session.id); }} />
+            </div>;
+          })}
         </div>
-      </div>;
-    })}
+        <OpenConversation.Provider value={() => engage(fresh)}>
+          <div hidden={focused} className="ra-route-content">{children}</div>
+        </OpenConversation.Provider>
+      </main>
+      {footer}
+    </div>
   </div>;
 }

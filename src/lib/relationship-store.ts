@@ -818,9 +818,12 @@ export async function saveRoleUpdate(personId: string | undefined, expectedLabel
       throw new Error("The selected person changed.");
     // A lost response from an older release can still have a scoped receipt.
     const legacy = personId && store.relationships.find(person => person.id === personId)?.sources.find(source => source.id === "role-update:"+requestId);
-    if (legacy) return {id:legacy.id,href:"/relationships/"+encodeURIComponent(personId!)+"?evidence="+encodeURIComponent(legacy.id)+"#saved-evidence",count:0};
-    const receipt = (event:RoleAcceptance) => ({id:event.id,href:roleEventHref(event.id),
-      count:roleOpportunities([event],store.relationships,today).length});
+    if (legacy) return {id:legacy.id,href:"/relationships/"+encodeURIComponent(personId!)+"?evidence="+encodeURIComponent(legacy.id)+"#saved-evidence",count:0,names:[]};
+    const receipt = (event:RoleAcceptance) => {
+      const matches = roleOpportunities([event],store.relationships,today)
+        .filter(item => !personId || item.relationshipId === personId);
+      return {id:event.id,href:roleEventHref(event.id), count:matches.length, names:matches.slice(0,3).map(item => item.personLabel)};
+    };
     const events = store.roleAcceptances ??= [];
     const prior = events.find(event => event.requests.some(request => request.id === requestId));
     if (prior) {

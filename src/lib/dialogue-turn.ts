@@ -36,7 +36,13 @@ export async function handleDialogueTurn(input:Input, people:RelationshipRecord[
   if (person && /^(?:yes|no|okay|ok|sure)[.!]?$/i.test(line)) return localAnswer("Okay. You can ask about this person or add a memory.");
   if (reportsRoleAcceptance(line) && (!input.moments || input.useRoleForHome === true) && state?.awaiting !== "Remember something") {
     const event = await saveRoleUpdate(person?.id,person?.personLabel,input.submissionId,today);
-    return {state:"saved" as const,message:"Recorded your role update." + (event.count ? " Home has " + event.count + (event.count === 1 ? " earlier intention to review." : " earlier intentions to review.") : ""),
+    const names = new Intl.ListFormat("en").format(event.names);
+    const peopleLabel = event.count > event.names.length ? event.count + " people" : names;
+    const message = event.count
+      ? "You said you’d update " + peopleLabel + " if you accepted a new role. " +
+        (event.count === 1 ? "That reminder is" : "Those reminders are") + " in Worth your attention on Home."
+      : "I’ve saved your role update.";
+    return {state:"saved" as const,message,
       destination:event.href,dialogue:person ? {personId:person.id,personLabel:person.personLabel} : {}};
   }
   const introduction = /^(?:We (?:first )?met (at|through|during|in) |(At|Through|During|In) )([\p{L}][\p{L}\p{M} '-]{1,75})[.!]?$/u.exec(line);
@@ -78,7 +84,7 @@ export async function handleDialogueTurn(input:Input, people:RelationshipRecord[
     if (matches.length && matches[0].id !== input.submissionId) return {...localAnswer("There is already a record for "+name+"."),
       personHref:"/relationships/"+encodeURIComponent(matches[0].id),dialogue:{personId:matches[0].id,personLabel:matches[0].personLabel}};
     const id = await addNamedPerson(name,input.submissionId);
-    return {state:"saved" as const,destination:"/relationships/"+encodeURIComponent(id),dialogue:{personId:id,personLabel:name,introductionSource:"profile:"+id},message:"Created a record for "+name+"."+(planned ? "" : " How did you meet?")};
+    return {state:"saved" as const,destination:"/relationships/"+encodeURIComponent(id),dialogue:{personId:id,personLabel:name,...(!planned ? {introductionSource:"profile:"+id} : {})},message:"Created a record for "+name+"."+(planned ? "" : " How did you meet?")};
   }
   const explicitMoment = /^my moment:\s*([\s\S]+)$/i.exec(line) ?? personalNote.exec(line);
   if (!person && (input.moments || explicitMoment || state?.awaiting === "Remember something" && /^(?:I\b|My\b)/i.test(line))) {

@@ -125,7 +125,8 @@ export default function HomeAttentionSection({items}:{items:AttentionItem[]}) {
                 title="Dismiss" disabled={pending} onClick={()=>respond(item,"dismiss")}><span aria-hidden="true">×</span></button>
             </div>
           </div>
-          <h3 className="ra-attention-title">{item.topic}</h3>
+          <h3 className="ra-attention-title">{item.kind === "role-update" ? "You said you’d update " + item.personLabel + " if you accepted a new role." : item.topic}</h3>
+          {item.kind === "role-update" && <p className="text-sm text-stone-600">You’ve since accepted one.</p>}
           {item.kind==="commitment"&&<div className="ra-attention-primary">
             <button type="button" className="ra-attention-done" disabled={pending} onClick={()=>respond(item,"done")}
               aria-label={"Mark commitment for "+item.personLabel+" done"}><span aria-hidden="true">✓</span> Done</button>

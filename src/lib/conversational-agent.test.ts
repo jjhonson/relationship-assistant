@@ -195,7 +195,7 @@ describe("deliberate dialogue through the capture and evidence store",()=>{
     expect(await listRoleUpdates()).toEqual([]);
     const id=randomUUID();
     const saved=await submit("Today, I accepted a new position!",{submissionId:id});
-    expect(saved).toMatchObject({state:"saved",destination:"/moments#role-update-"+id});
+    expect(saved).toMatchObject({state:"saved",destination:"/moments#role-update-"+id,message:expect.stringContaining("Iris Crane and Vera Day")});
     expect(await submit("Today, I accepted a new position!",{submissionId:id})).toEqual(saved);
     await submit("I’ve just accepted a new job.",{moments:true,useRoleForHome:true});
     const events=await listRoleUpdates();
@@ -230,7 +230,7 @@ describe("deliberate dialogue through the capture and evidence store",()=>{
     expect(await submit("Please remember that I loved the puppet show.")).toMatchObject({state:"saved"});
     expect(await listPersonalMoments()).toMatchObject([{description:"I loved the puppet show.",consideration:"private"}]);
     expect(dialogueInputLabel("When is their birthday?")).toBe("When is their birthday?");
-    expect(dialogueInputLabel("When is their birthday?",{pasted:true})).toBe("Pasted material submitted");
+    expect(dialogueInputLabel("When is their birthday?",{pasted:true,personQuestion:true})).toBe("When is their birthday?");
     expect(dialogueInputLabel("private caption",{photo:true})).toBe("Photo submitted");
     expect(dialogueInputLabel(frame)).toBe("Meeting transcript submitted");
   });

@@ -9,10 +9,10 @@ import { captureInterpretationJsonSchema, CONVERSATIONAL_CAPTURE_PROMPT, introdu
 
 export type AnswerEvidence = {
   id: string; label: string; value: string; observedAt: string; status?: string; relationshipId?: string;
-  sources: Array<Pick<RelationshipSource, "label" | "observedAt" | "source"> & {id?:string}>;
+  sources: Array<Pick<RelationshipSource, "label" | "observedAt" | "source"> & {id?:string; href?:string}>;
 };
 export type PersonEntryAnswer = {
-  state: "answer"; message: string; note?: string; evidence: AnswerEvidence[]; offline: boolean; retainInput: boolean;
+  state: "answer"; peopleResult?: boolean; message: string; note?: string; evidence: AnswerEvidence[]; offline: boolean; retainInput: boolean;
 };
 export type PersonEntryResult = PersonEntryAnswer | ContactEditReview | {state:"interpretation"; interpretation:CaptureInterpretation};
 
@@ -73,8 +73,10 @@ export function personAnswerEvidence(record:RelationshipRecord,today:string,quer
   }
   for(const fact of record.durableFacts)if(!contacts.has(fact.id)){
     const meaning=locationMeaning(fact,known);
-    add(meaning?locationDisplayLabel(meaning):fact.label,fact.value,fact.lastObservedAt,sourceRows(fact.sourceIds,fact.lastObservedAt),
-      meaning==="work"?"Workplace, not home":meaning==="profile"?"Profile geography, not proof of residence":meaning==="unspecified"?"Location meaning unclear; not evidence of residence":undefined);
+    const rows = sourceRows(fact.sourceIds,fact.lastObservedAt);
+    const uncertainSpeaker = rows.length && rows.every(row => known.get(row.id)?.speakerAttribution === "uncertain");
+    add(meaning?locationDisplayLabel(meaning):fact.label,fact.value,fact.lastObservedAt,rows,
+      meaning==="work"?"Workplace, not home":meaning==="profile"?"Profile geography, not proof of residence":meaning==="unspecified"?"Location meaning unclear; not evidence of residence":uncertainSpeaker ? "Speaker attribution uncertain" : undefined);
   }
   for(const thread of record.activeThreads)add(thread.topic,thread.state,thread.lastObservedAt,sourceRows(thread.sourceIds,thread.lastObservedAt),"Recorded development; outcome not verified");
   const requested=words(query);
@@ -91,7 +93,7 @@ function joinValues(values:string[]):string {
   return new Intl.ListFormat("en", {style:"long",type:"conjunction"}).format(values);
 }
 function alternativeField(label:string):boolean {
-  return /^(company|title|home location|email|phone|linkedin|birthday|(dog|cat|pet)(?:'s|’s)? name)$/i.test(label);
+  return /^(company|title|home location|email|phone|linkedin|birthday|spouse|(dog|cat|pet)(?:'s|’s)? name)$/i.test(label);
 }
 /** Group alternative observations for fields with a potentially preferred value.
  * Never treat every instance of a generic "Hobby" label as a contradiction. */
@@ -128,12 +130,18 @@ function describeField(label:string,value:string,preferred:boolean):string{
 /** Offline and conflict-safe answer-first presentation. Prefer a unique most
  * recent observation only as a working answer, never as verified current data.
  * Explicit historical questions don't silently select a present-day value. */
-export function summarizeEvidenceAnswer(text:string,evidence:AnswerEvidence[]):AnswerSummary {
+export function summarizeEvidenceAnswer(text:string,evidence:AnswerEvidence[],today?:string):AnswerSummary {
   if(!evidence.length)return {message:unknown};
   const latest=[...evidence].sort((a,b)=>b.observedAt.localeCompare(a.observedAt));
   const first=latest[0];
   const sameField=alternativeField(first.label)&&latest.every(item=>lower(item.label)===lower(first.label));
   const values=[...new Set(latest.map(item=>item.value.trim()))];
+  if (latest.every(item => /^spouse(?:[’']s name)?$/i.test(item.label))) {
+    if (values.length > 1) return {message:"Your notes name " + joinValues(values) + ". I can’t tell which is current."};
+    if (latest.every(item => item.status === "Speaker attribution uncertain")) return {message:"The notes mention " + plainValue(first.value) + ", but the speaker is uncertain."};
+    const dated = today && Date.parse(today) - Date.parse(first.observedAt) > 365 * 86400000;
+    return {message:plainValue(first.value) + ".", ...(dated || historyRequest(text) ? {note:"From " + homeInteractionDate(first.observedAt) + "."} : {})};
+  }
   const confirmed=sameField&&!historyRequest(text)?latest.find(item=>item.status==="User-confirmed value; not externally verified"):undefined;
   if(confirmed)return {message:"You confirmed "+lower(confirmed.label)+": "+plainValue(confirmed.value)+".",
     ...(values.length>1?{note:"Other observations are retained in supporting memories; they do not automatically replace your confirmation."}:{})};
@@ -179,7 +187,7 @@ function asksWhereTheyLive(text:string):boolean {
     /\b(?:home city|home location|home address|residence)\s*[?.!]*$/i.test(text.trim());
 }
 
-function offlineLookup(text:string,evidence:AnswerEvidence[],personLabel:string):PersonEntryAnswer{
+function offlineLookup(text:string,evidence:AnswerEvidence[],personLabel:string,today:string):PersonEntryAnswer{
   if(scopedInputGuard(text)!=="question")return answer("This fictional preview supports read-only memory lookup. Nothing was saved.",[],true,true);
   const query=words(text);
   for(const name of words(personLabel))query.delete(name);
@@ -189,7 +197,7 @@ function offlineLookup(text:string,evidence:AnswerEvidence[],personLabel:string)
     ? evidence.filter(item=>item.label==="Home location").slice(0,5)
     : evidence.filter(item=>{const terms=words(item.label+" "+item.value);return [...query].every(w=>terms.has(w));}).slice(0,5);
   const supporting=withAlternatives(matches,evidence);
-  const summary=summarizeEvidenceAnswer(text,supporting);
+  const summary=summarizeEvidenceAnswer(text,supporting,today);
   return answer(summary.message,supporting,true,false,summary.note);
 }
 
@@ -234,7 +242,7 @@ export async function interpretRelationshipEntry(input:{text:string;record:Relat
   // A correction proposal only needs the submission and selected identity,
   // not the person's existing private memories.
   const evidence=input.contactReviewOnly?[]:personAnswerEvidence(input.record,input.today,text);
-  if(input.offlinePreview)return offlineLookup(text,evidence,input.record.personLabel);
+  if(input.offlinePreview)return offlineLookup(text,evidence,input.record.personLabel,input.today);
   if(!options.apiKey)return answer("The relationship assistant is not configured. Nothing was changed.",[],false,true);
   const payload=await readCaptureModelResponse<{output?:Array<{content?:Array<{type?:string;text?:string}>}>}>(()=>(options.fetchImpl??fetch)("https://api.openai.com/v1/responses",{
     method:"POST",headers:{"Content-Type":"application/json",Authorization:"Bearer "+options.apiKey},
@@ -278,8 +286,8 @@ export async function interpretRelationshipEntry(input:{text:string;record:Relat
     const usable=(value:string)=>value.length>0&&value.length<=1000&&!/[<>]/.test(value)&&![...value].some(ch=>ch.charCodeAt(0)<32&&ch!=="\n"&&ch!=="\t");
     // References establish source existence, not semantic entailment. Known
     // conflicts get a deterministic, qualified answer plus separate context.
-    const fallback=summarizeEvidenceAnswer(text,selected);
-    if(hasAlternatives(selected)||selected.some(item=>item.status==="User-confirmed value; not externally verified")||!usable(proposed))return answer(fallback.message,selected,false,false,fallback.note);
+    const fallback=summarizeEvidenceAnswer(text,selected,input.today);
+    if(hasAlternatives(selected)||selected.every(item => /^spouse$/i.test(item.label))||selected.some(item=>item.status==="User-confirmed value; not externally verified")||!usable(proposed))return answer(fallback.message,selected,false,false,fallback.note);
     return answer(proposed,selected,false,false,usable(proposedNote)?proposedNote:fallback.note);
   }
   if(result.intent==="change")return answer(unsupported,[],false,true);

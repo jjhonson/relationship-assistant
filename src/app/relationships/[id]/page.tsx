@@ -19,6 +19,7 @@ import { relationshipContactFields, relationshipContextLabel, lastContactDescrip
 import ContactCard from "./ContactCard";
 import { localCityLookup } from "@/lib/geonames-local";
 import { contactAssertionsOfSource } from "@/lib/contact-assertions";
+import { AskHere } from "@/app/ConversationEntry";
 import PersonalPortrait from "./PersonalPortrait";
 import { homeInteractionDate } from "@/lib/home-view";
 import { isConditionalIntention, isRoutineCourtesy } from "@/lib/contact-normalization";
@@ -99,6 +100,12 @@ export default async function RelationshipDetailPage({
   const history = relationshipInteractionHistory(relationship, capturedNotes, journeys, today);
   const lastConversation = history.find(entry=>entry.countsAsContact);
   const shared = portrait.find(group=>group.label==="Shared history")?.items[0];
+  const lastPromise = lastConversation?.sourceId && relationship.openLoops.find(loop =>
+    loop.sourceIds.includes(lastConversation.sourceId!) && loop.status === "Open" && userOwnsCommitment(loop.owner, process.env.RELATIONSHIP_USER_LABEL ?? "Jason") &&
+    (loop.userConfirmed || (!isConditionalIntention(loop.commitment) && !isRoutineCourtesy(loop.commitment))));
+  const recollection = lastPromise ? "Your open promise: " + lastPromise.commitment :
+    lastConversation?.captureId ? capturedNotes.find(c => c.id === lastConversation.captureId)?.summary :
+    lastConversation?.id.startsWith("event:") ? lastConversation.detail : undefined;
   const openPromises = relationship.openLoops.filter(loop=>loop.userConfirmed || (!isConditionalIntention(loop.commitment) && !isRoutineCourtesy(loop.commitment)));
   const professional = contactFields.filter(field=>field.label==="Title" || field.label==="Company")
     .filter(field=>field.primary).sort((a,b)=>Number(b.label==="Title")-Number(a.label==="Title"));
@@ -119,7 +126,7 @@ export default async function RelationshipDetailPage({
   return (
     <div className="mx-auto max-w-4xl space-y-7 pb-12">
       <Link href="/relationships" className="text-sm font-medium text-stone-600 hover:underline">
-        ← Saved relationships
+        ← People
       </Link>
 
       {typeof evidence === "string" && (
@@ -178,12 +185,13 @@ export default async function RelationshipDetailPage({
         </div>
       )}
 
-      <header className="rounded-2xl border border-stone-200 bg-white p-5 sm:p-6">
+      <header className="ra-identity">
         <div className="flex items-center gap-4">
           <div aria-hidden="true" className="flex size-14 shrink-0 items-center justify-center rounded-full bg-stone-100 text-lg font-medium text-stone-600 sm:size-16">{initials || "?"}</div>
           <div className="min-w-0">
             <h1 className="break-words text-2xl font-semibold tracking-tight text-stone-950 sm:text-3xl">{relationship.personLabel}</h1>
             {professional.length>0 && <p className="mt-1 text-stone-700">{professional.map(field=>field.primary!.value).join(" · ")}</p>}
+            {homeLocation && <p className="mt-1 text-sm text-stone-600">Home · {homeLocation.value}</p>}
             {shared && <p className="mt-2 text-sm">{shared.value} {shared.sourceId && <Link className="ra-inline-link underline" href={savedEvidenceHref(id,shared.sourceId)}>Source</Link>}</p>}
             {contextLabel && <p className="mt-1 text-sm text-stone-600" title={contextLabel.inferred ? "Suggested relationship context" : "Confirmed relationship context"}>
               {contextLabel.value}{contextLabel.inferred && <span className="sr-only"> (suggested)</span>}
@@ -191,7 +199,14 @@ export default async function RelationshipDetailPage({
             {relationship.personLabelAuthority === "inferred-unverified" && <p className="mt-1 text-xs text-stone-500">Name not yet confirmed.</p>}
           </div>
         </div>
-        <ContactCard fields={contactFields} geography={geography} />
+        <div className="ra-person-tools">
+          <AskHere>Ask about {relationship.personLabel}</AskHere>
+          {contactFields.filter(f => (f.label === "Email" || f.label === "Phone") && f.primary).map(f =>
+            <span key={f.label}>{f.primary!.value}</span>)}
+        </div>
+        <details className="ra-contact-details"><summary>Contact details</summary>
+          <ContactCard fields={contactFields} geography={geography} />
+        </details>
         {getDatasetMode() === "personal" && (
           <div className="mt-4 border-t border-stone-100 pt-3">
             <Link href={"/relationships/" + encodeURIComponent(relationship.id) + "/gmail"} className="text-sm font-medium text-stone-700 underline underline-offset-4">
@@ -201,27 +216,25 @@ export default async function RelationshipDetailPage({
         )}
       </header>
 
-      <nav aria-label="Explore this relationship" className="flex flex-wrap gap-4 text-sm">
-        <a className="ra-inline-link" href="#history-heading">Shared history</a>
-        {portrait.length>0 && <a className="ra-inline-link" href="#portrait-heading">About {relationship.personLabel}</a>}
-        {portrait.some(group=>group.label==="Work & projects") && <a className="ra-inline-link" href="#professional-experience">Professional experience</a>}
-      </nav>
-      {lastConversation && <section className="ra-tile p-4">
-        <h2 className="font-semibold">Where you left off</h2>
-        <p className="mt-2 text-sm">{lastConversation.detail}</p>
-        <p className="text-sm text-stone-600">{homeInteractionDate(lastConversation.date)} · {lastConversation.label}
-          {lastConversation.sourceId && <> · <Link className="underline" href={savedEvidenceHref(id,lastConversation.sourceId)}>Source</Link></>}</p>
+      {lastConversation && recollection && <section className="ra-recollection">
+        <h2>Where you left off</h2>
+        <p>{recollection}</p>
+        <details className="ra-answer-sources"><summary>Source</summary>
+          <p>{lastConversation.label} · {homeInteractionDate(lastConversation.date)} {lastConversation.sourceId
+            ? <Link className="underline" href={savedEvidenceHref(id,lastConversation.sourceId)}>View source</Link>
+            : lastConversation.captureId && <Link className="underline" href={"/captures/"+encodeURIComponent(lastConversation.captureId)}>View memory</Link>}</p>
+        </details>
       </section>}
 
       <ConnectionSubjectsReview
         key={relationship.updatedAt + ":" + (relationship.actionableMemoryFeedback?.length ?? 0) +
           ":" + (relationship.dismissedConnectionSubjects?.length ?? 0)}
         relationshipId={relationship.id} modelAvailable={Boolean(process.env.OPENAI_API_KEY)} savedTopics={savedTopics}>
-        <PersonalPortrait personId={id} groups={portrait} />
+        <PersonalPortrait personId={id} groups={portrait} today={today} />
       </ConnectionSubjectsReview>
 
-      <section aria-labelledby="history-heading" className="space-y-3">
-        <h2 id="history-heading" className="text-lg font-semibold tracking-tight text-stone-900">Connection</h2>
+      <details className="ra-history space-y-3" id="history-heading">
+        <summary>History and cadence{lastConversation ? " · " + homeInteractionDate(lastConversation.date) : ""}</summary>
         <ConnectionStats stats={stats} lastContact={lastContact} cadence={cadence} relationshipId={relationship.id} cadenceDays={relationship.contactCadenceDays} />
         <h3 className="pt-2 text-sm font-semibold text-stone-700">History</h3>
         {history.length ? (
@@ -252,7 +265,7 @@ export default async function RelationshipDetailPage({
             )}
           </>
         ) : <p className="text-sm text-stone-500">No dated interaction history recorded yet.</p>}
-      </section>
+      </details>
 
       <details className="rounded-2xl border border-stone-200 bg-white p-4 sm:p-5">
         <summary className="cursor-pointer text-sm font-medium text-stone-700">All memories, settings and sources</summary>
