@@ -3,6 +3,9 @@
 import { requirePrivateAlphaRuntime } from "@/lib/private-alpha-runtime";
 
 import { randomUUID } from "node:crypto";
+import { attributedMeeting, framedMeeting } from "@/lib/framed-meeting";
+import { meetingExportDay } from "@/lib/meeting-export";
+import { extractAttributedTurns } from "@/lib/meeting-observations";
 import { pastedSubmissionDigest, exactPreviouslyPastedConversation, pastedCaptureDestination } from "@/lib/pasted-submission";
 import { introducedEmail, introducedEmailDate } from "@/lib/conversational-capture";
 import { hasUncertainMeetingSpeakers, meetingHeaderDay, parseMeetingExport } from "@/lib/meeting-export";
@@ -283,8 +286,13 @@ async function learnConversation(record: RelationshipRecord, formData: FormData,
     throw new Error("Invalid private save request identifier.");
   }
   const today = captureLocalDay(new Date().toISOString());
+  const frame = framedMeeting(transcript);
+  const ownerSpeaker = String(formData.get("ownerSpeaker") ?? "") || undefined;
+  const turns = frame && attributedMeeting(frame, ownerSpeaker);
+  if (frame && !turns || !frame && ownerSpeaker || interactionDate > today) throw new CapturePipelineError("validate");
+  const observations = turns ? extractAttributedTurns(turns) : null;
   const email = introducedEmail(transcript);
-  const headerDay = email ? introducedEmailDate(email.dateText, today) : meetingHeaderDay(transcript, today);
+  const headerDay = frame ? meetingExportDay(frame.date || frame.headerDate,today) : email ? introducedEmailDate(email.dateText, today) : meetingHeaderDay(transcript, today);
   const hasDatedHeader = Boolean(email?.dateText || (!email && parseMeetingExport(transcript)?.dateText));
   const conflictingDate = headerDay ? headerDay.day !== interactionDate : hasDatedHeader;
   const source: RelationshipSource = {
@@ -294,8 +302,9 @@ async function learnConversation(record: RelationshipRecord, formData: FormData,
     label: sourceLabel,
     ...(headerDay?.assumedYear?{assumedMeetingYear:true as const}:{}),
     ...(conflictingDate ? { uncertainInteractionDate: true as const } : {}),
-    ...(hasUncertainMeetingSpeakers(transcript)?{speakerAttribution:"uncertain" as const}:{}),
-    ...(requestId ? { submissionDigest: pastedSubmissionDigest({ interactionDate, sourceLabel, transcript,
+    ...(observations?.owner.length ? {ownerObservations: observations.owner} : {}),
+    ...(!turns && hasUncertainMeetingSpeakers(transcript)?{speakerAttribution:"uncertain" as const}:{}),
+    ...(requestId ? { submissionDigest: pastedSubmissionDigest({ interactionDate, sourceLabel, transcript, ownerSpeaker,
         ...(createNew ? { newPersonLabel: record.personLabel } : {}) }) } : {}),
   };
 
@@ -309,18 +318,20 @@ async function learnConversation(record: RelationshipRecord, formData: FormData,
   if(createNew&&existing)throw new CapturePipelineError("validate");
   // Protect an exact manual re-paste after a page reload, without another
   // extraction call. Original new-person digests also bind the supplied name.
-  const repeated=!createNew&&requestId&&existing?exactPreviouslyPastedConversation(existing,{transcript,interactionDate,sourceLabel}):undefined;
+  const repeated=!createNew&&requestId&&existing?exactPreviouslyPastedConversation(existing,{transcript,interactionDate,sourceLabel,ownerSpeaker}):undefined;
   if(repeated)return {relationshipId:id,sourceId:repeated.id};
   const apiKey = process.env.OPENAI_API_KEY ?? "";
-  if (!apiKey) throw new CapturePipelineError("extract");
+  const local = !apiKey && observations && process.env.NODE_ENV === "development" &&
+    process.env.RA_DATASET_MODE === "fictional" && process.env.RA_STORAGE_BACKEND === "json" ? observations : null;
+  if (!apiKey && !local) throw new CapturePipelineError("extract");
 
   const candidates = source.speakerAttribution === "uncertain" || source.assumedMeetingYear || source.uncertainInteractionDate || interactionDate > today
     ? [] : commitmentCompletionCandidates(record, interactionDate);
   const candidateTokens = new Map(candidates.map(({ loop, token }) => [loop, token]));
-  const result = await inferInteractionWithOpenAI({
+  const result = local ?? await inferInteractionWithOpenAI({
     personLabel: record.personLabel,
     interactionDate,
-    transcript,
+    transcript: turns || transcript,
     sourceLabel,
     // Withdrawn promises are matched locally. Only active loops below enter the model request.
     completionCandidates: candidates.map(({ token, loop, latestPromiseDay, historyItem }) =>
@@ -355,7 +366,7 @@ async function learnConversation(record: RelationshipRecord, formData: FormData,
 
   // A replay with this same request ID never recreates sourced memory, and
   // the merge uses the freshest committed relationship record.
-  const saved=await saveInferredConversation(id, result.extraction, source, requestId, createNew ? record : undefined)
+  const saved=await saveInferredConversation(id, result.extraction, source, requestId, createNew ? record : undefined, record.personLabel)
     .catch(()=>{throw new CapturePipelineError("save");});
 
   try{

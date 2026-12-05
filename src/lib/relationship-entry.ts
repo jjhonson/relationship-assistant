@@ -9,7 +9,7 @@ import { captureInterpretationJsonSchema, CONVERSATIONAL_CAPTURE_PROMPT, introdu
 
 export type AnswerEvidence = {
   id: string; label: string; value: string; observedAt: string; status?: string; relationshipId?: string;
-  sources: Array<Pick<RelationshipSource, "label" | "observedAt" | "source">>;
+  sources: Array<Pick<RelationshipSource, "label" | "observedAt" | "source"> & {id?:string}>;
 };
 export type PersonEntryAnswer = {
   state: "answer"; message: string; note?: string; evidence: AnswerEvidence[]; offline: boolean; retainInput: boolean;
@@ -58,12 +58,12 @@ export function personAnswerEvidence(record:RelationshipRecord,today:string,quer
   function sourceRows(ids:string[],date:string){
     return [...new Set(ids)].flatMap(id=>{
       const s=known.get(id);
-      return s&&s.observedAt===date&&validPastDate(s.observedAt,today)?[{label:s.label,source:s.source,observedAt:s.observedAt}]:[];
+      return s&&s.observedAt===date&&validPastDate(s.observedAt,today)?[{id:s.id,label:s.label,source:s.source,observedAt:s.observedAt}]:[];
     });
   }
   for(const field of relationshipContactFields(record,today))for(const item of field.values){
     item.factIds.forEach(id=>contacts.add(id));
-    add(field.label==="Location"?"Home location":field.label,item.value,item.observedAt,item.observations.filter(s=>s.attribution==="value").map(({label,source,observedAt})=>({label,source,observedAt})),
+    add(field.label==="Location"?"Home location":field.label,item.value,item.observedAt,item.observations.filter(s=>s.attribution==="value").map(({id,label,source,observedAt})=>({id,label,source,observedAt})),
       field.userConfirmedOn
         ? item.value===field.primary?.value?"User-confirmed value; not externally verified":
           "Other observation; does not replace the user-confirmed value"

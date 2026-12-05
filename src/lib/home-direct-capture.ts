@@ -1,3 +1,4 @@
+import { attributedMeeting, framedDay, framedMeeting } from "./framed-meeting";
 import type { CaptureInterpretation, CaptureKind, CaptureSource } from "./conversational-capture";
 import { looksLikePastedConversation, introducedEmail } from "./conversational-capture";
 import { parseMeetingExport, meetingHeaderDay, recentAssumedMeetingDay } from "./meeting-export";
@@ -10,10 +11,11 @@ export type HomeCaptureChoices = {
   relationshipId?: string;
   newPersonLabel?: string;
   interactionDate?: string;
+  ownerSpeaker?: string;
   reviewedConversationSource?: CaptureSource;
 };
 export type HomeCapturePlan =
-  | { state: "clarify"; field: "kind" | "person" | "date"; question: string;
+  | { state: "clarify"; field: "kind" | "person" | "date" | "speaker"; question: string;
       kind?: KnownKind; choices: HomeCaptureChoices }
   | { state: "ready"; kind: KnownKind; source: CaptureSource;
       relationshipId: string; interactionDate: string; choices: HomeCaptureChoices };
@@ -112,7 +114,10 @@ export function planHomeCapture(input: {
     relationshipId: "", interactionDate: "", choices,
   };
 
-  const speaker = kind === "conversation" ? transcriptParticipantHint(text, people) : null;
+  const frame = kind === "conversation" ? framedMeeting(text) : null;
+  const matches = frame ? people.filter(person => person.label.toLowerCase() === frame.name.toLowerCase()) : [];
+  const speaker = frame ? {id: matches.length === 1 ? matches[0].id : null, ambiguous: matches.length > 1,
+    newPersonLabel: matches.length ? undefined : frame.name} : kind === "conversation" ? transcriptParticipantHint(text, people) : null;
   const hint = speaker ?? suggestHomePerson(text, people);
   const contextId = input.contextRelationshipId ?? "";
   if (contextId && !people.some((person) => person.id === contextId)) {
@@ -158,14 +163,15 @@ export function planHomeCapture(input: {
     !headerDay?suggestedSameYearMeetingDay(text,interpretation.question,today):""):"";
   const automatic=inferred&&recentAssumedMeetingDay(inferred,today)?inferred:"";
   const textDay = introducedEmail(text) || pasted || meeting ? "" : reportedConversationDay(text, today);
-  const date = choices.interactionDate || (
+  const frameDate = frame ? framedDay(frame, today) : null;
+  const date = choices.interactionDate || (frameDate ? frameDate.automatic : (
     kind === "conversation"
       ? (headerDay&&!headerDay.assumedYear?headerDay.day:automatic||(!meeting&&!headerDay?interpretation.interactionDate||textDay:""))
       : textDay
-  );
+  ));
   if (date && !validDay(date, today)) throw new Error("Enter a valid past conversation date.");
   if (kind === "conversation" && !date) {
-    const assumed = inferred;
+    const assumed = frameDate?.suggested || inferred;
     return {
       state: "clarify", field: "date", kind,
       question: assumed ? "Meeting date (assumed this year). Confirm or adjust." :
@@ -173,9 +179,13 @@ export function planHomeCapture(input: {
       choices: assumed ? { ...choices, interactionDate: assumed } : choices,
     };
   }
+  if (frame && !attributedMeeting(frame, choices.ownerSpeaker)) return {
+    state: "clarify", field: "speaker", kind, question: "Which speaker label was yours? The other speaker will be attributed to " + frame.name + ".",
+    choices: { ...choices, interactionDate: date, relationshipId: selected },
+  };
   return {
     state: "ready", kind,
-    source: kind === "conversation" ? meeting ? "meeting" : interpretation.source : "unspecified",
+    source: kind === "conversation" ? meeting || frame ? "meeting" : interpretation.source : "unspecified",
     relationshipId: selected === "__new__" ? "" : selected,
     interactionDate: date,
     choices,

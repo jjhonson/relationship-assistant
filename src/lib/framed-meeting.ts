@@ -1,0 +1,45 @@
+import { meetingExportDay, parseMeetingExport, recentAssumedMeetingDay, speakerLabels } from "./meeting-export";
+
+const fullName = /^[\p{Lu}][\p{L}\p{M}'’-]*(?: [\p{Lu}][\p{L}\p{M}'’-]*){1,4}$/u;
+export function isPersonName(value: string) {
+  return fullName.test(value) && !/\b(and|or|with|speaker|participant)\b/i.test(value);
+}
+
+/** Only an unquoted, leading owner introduction supplies the focal person. */
+export function framedMeeting(text: string) {
+  const [header, ...lines] = text.trim().split(/\r?\n/);
+  const match = /^(?:here['’]s|here is|this is) my (?:([a-z]+\.? \d{1,2}(?:st|nd|rd|th)?(?:,? \d{4})?|\d{4}-\d{2}-\d{2}) )?(?:conversation|meeting|call)(?: transcript)? with (.+?)[.:]?$/i.exec(header);
+  if (!match || !isPersonName(match[2]) || !lines.some(line => line.trim())) return null;
+  const document = lines.join("\n").trim();
+  const exported = parseMeetingExport(document);
+  const body = exported?.body ?? document;
+  return { name: match[2], date: match[1] ?? "", body, document, headerDate: exported?.dateText ?? "",
+    labels: speakerLabels(body), participants: exported?.participants ?? [] };
+}
+
+export function framedDay(frame: NonNullable<ReturnType<typeof framedMeeting>>, today: string) {
+  const date = meetingExportDay(frame.date || frame.headerDate, today);
+  const header = meetingExportDay(frame.headerDate, today);
+  const conflict = frame.headerDate && frame.date && (!header || header.day !== date?.day);
+  return { suggested: date?.day ?? "", automatic: date && !conflict &&
+    (!date.assumedYear || recentAssumedMeetingDay(date.day, today)) ? date.day : "" };
+}
+
+/** Normalize only two independently attributable turns. A room label or a
+ * diarization number has no identity until the owner explicitly assigns it. */
+export function attributedMeeting(frame: NonNullable<ReturnType<typeof framedMeeting>>, ownerLabel?: string) {
+  const labels = frame.labels;
+  if (labels.length !== 2 || frame.participants.length > 2) return null;
+  const me = labels.find(label => /^(me|i)$/i.test(label));
+  const contact = labels.find(label => label.toLowerCase() === frame.name.toLowerCase());
+  const inferred = me && (contact || labels.some(label => /^them$/i.test(label))) ? me : undefined;
+  const owner = ownerLabel ?? inferred;
+  if (!owner || !labels.includes(owner) || (me && owner !== me) || owner === contact) return null;
+  const rows = frame.body.split(/\r?\n/).filter(line => line.trim()).map(line => {
+    const colon = line.indexOf(":");
+    const label = line.slice(0, colon).trim();
+    if (colon < 0 || !labels.includes(label)) return null;
+    return (label === owner ? "Me" : "Them") + ": " + line.slice(colon + 1).trim();
+  });
+  return rows.every(row => row !== null) ? rows.join("\n") : null;
+}

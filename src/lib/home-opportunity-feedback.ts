@@ -30,6 +30,10 @@ export function applyHomeOpportunityFeedback(
   if (!["done", "dismiss", "not-important", "incorrect"].includes(decision)) throw new Error("Unsupported attention response.");
   const current = selectHomeOpportunities([person], userLabel, 1, today)[0];
   if (!current || token !== homeOpportunityToken(person, current)) throw new Error("This attention item changed or was already handled.");
+  if (current.kind === "role-update") {
+    if (decision !== "dismiss") throw new Error("A role update only supports dismissal.");
+    return {...person,updatedAt:now.toISOString(),sources:person.sources.map(s=>s.id===current.basisId ? {...s,roleUpdateDismissed:true as const} : s)};
+  }
   if (current.kind === "cadence") {
     if (decision !== "dismiss") throw new Error("A catch-up suggestion is not a commitment.");
     return dismissCadenceCycle(person, current.basisId, today, now);
@@ -59,7 +63,7 @@ export function applyHomeOpportunityFeedback(
 export type HomeDismissalReceipt = {
   token: string;
   version: string;
-  kind: "commitment" | "cadence";
+  kind: HomeOpportunity["kind"];
 };
 export type HomeDismissalFollowup = "undo" | "not-important" | "incorrect";
 
@@ -105,6 +109,15 @@ export function applyHomeDismissalFollowup(person: RelationshipRecord, receipt: 
     if (followup !== "undo" || !person.dismissedCadenceCycle) throw new Error("This catch-up dismissal has changed.");
     restored = {...person};
     delete restored.dismissedCadenceCycle;
+  } else if (receipt.kind === "role-update" && followup === "undo") {
+    const event = person.sources.find(s => {
+      if (!s.roleUpdateDismissed) return false;
+      const projection = {...person,sources:person.sources.map(item=>item.id===s.id ? {...item,roleUpdateDismissed:undefined} : item)};
+      const candidate = selectHomeOpportunities([projection],userLabel,1,today)[0];
+      return candidate?.basisId===s.id && homeOpportunityToken(projection,candidate)===receipt.token;
+    });
+    if (!event) throw new Error("This role update changed.");
+    restored = {...person,sources:person.sources.map(s=>s.id===event.id ? {...s,roleUpdateDismissed:undefined} : s)};
   } else throw new Error("Unsupported dismissal.");
   const current = selectHomeOpportunities([restored],userLabel,1,today)[0];
   if (!current || current.kind !== receipt.kind || homeOpportunityToken(restored,current) !== receipt.token ||

@@ -14,7 +14,9 @@ import {
   type CaptureEvent,
   type CaptureExtraction,
 } from "./capture";
-import { commitmentCompletionCandidates, correctActionableMemory, mergeInteractionIntoRelationship, type InteractionExtraction,
+import { ownerObservation, roleEvent, roleIntention, type OwnerObservation } from "./meeting-observations";
+import { captureLocalDay } from "./capture-calendar";
+import { createManualRelationshipRecord, commitmentCompletionCandidates, correctActionableMemory, mergeInteractionIntoRelationship, type InteractionExtraction,
   type RelationshipSource, type ActionableMemoryTarget,
   type ActionableMemoryDisposition, type RelationshipIdentity, type RelationshipRecord } from "./relationship-record";
 import { createPersonalMoment, type PersonalMoment, type PersonalMomentInput } from "./personal-moment";
@@ -513,7 +515,7 @@ export async function saveConfirmedConnectionEvents(
  */
 export async function saveInferredConversation(
   relationshipId: string, extraction: InteractionExtraction, source: RelationshipSource,
-  requestId?: string, initialRecord?: RelationshipRecord,
+  requestId?: string, initialRecord?: RelationshipRecord, expectedLabel?: string,
 ) {
   validateSubmissionId(requestId);
   if (initialRecord && (!requestId || initialRecord.id !== requestId ||
@@ -540,6 +542,7 @@ export async function saveInferredConversation(
       store.relationships.push(mergeInteractionIntoRelationship(initialRecord, extraction, source));
       return { relationshipId, duplicate: false as const, sourceId: source.id };
     }
+    if (expectedLabel && store.relationships[index].personLabel !== expectedLabel) throw new Error("Person changed during extraction.");
     const existing = store.relationships[index].sources.find((item) => item.id === source.id);
     if (existing) {
       if (!requestId || !source.submissionDigest ||
@@ -740,5 +743,84 @@ export async function saveContactAssertion(relationshipId:string,text:string,req
     const result=applyContactAssertion(store.relationships[index],text,requestId);
     store.relationships[index]=result.record;
     return {relationshipId,duplicate:result.duplicate};
+  });
+}
+
+
+/** Standalone confirmed identity. Recheck names inside the same JSON lock or
+ * Supabase revision transaction; opening a profile never implies contact. */
+export async function addNamedPerson(label: string, requestId: string) {
+  validateSubmissionId(requestId);
+  return mutateStore(store => {
+    const prior = store.relationships.find(person => person.id === requestId);
+    if (prior) {
+      if (prior.personLabel === label && prior.sources.some(source => source.id === "profile:"+requestId)) return prior.id;
+      throw new Error("This entry already belongs to a different record.");
+    }
+    if (store.relationships.some(person => person.personLabel.toLowerCase() === label.toLowerCase())) throw new Error("Name already recorded.");
+    const person = createManualRelationshipRecord(label);
+    person.id = requestId;
+    person.personLabelAuthority = "user-confirmed";
+    person.sources.push({id:"profile:"+requestId,source:"manual",observedAt:captureLocalDay(person.createdAt),label:"Name supplied by you"});
+    store.relationships.push(person);
+    return person.id;
+  });
+}
+
+/** An owner-reported event is separate from an encounter with this person.
+ * Bind a possible notice only to the intention present at write time. */
+export async function saveRoleUpdate(id:string, expectedLabel:string, requestId:string, today:string) {
+  validateSubmissionId(requestId);
+  return mutateStore(store => {
+    const person = store.relationships.find(p=>p.id===id && p.personLabel===expectedLabel);
+    if (!person) throw new Error("The selected person changed.");
+    const sourceId = "role-update:"+requestId;
+    const existing = person.sources.find(s=>s.id===sourceId || (s.id.startsWith("role-update:") && s.observedAt===today));
+    if (existing) return existing.id;
+    const basis = person.sources.filter(s=>s.observedAt < today && !s.uncertainInteractionDate &&
+      s.ownerObservations?.some(item=>item.kind==="Plan" && item.value===roleIntention))
+      .sort((a,b)=>b.observedAt.localeCompare(a.observedAt))[0];
+    person.sources.push({id:sourceId,source:"manual",observedAt:today,label:"Your role update",ownerObservations:[{kind:"Experience",value:roleEvent}],
+      ...(basis ? {roleUpdateBasis:basis.id} : {})});
+    person.updatedAt = new Date().toISOString();
+    return sourceId;
+  });
+}
+
+/** Compare the displayed observation before changing it, including on CAS
+ * retries. Removing the observation also removes its use in projections. */
+export async function correctOwnerObservation(personId:string, sourceId:string, original:OwnerObservation, statement:string) {
+  const replacement = statement.trim() ? ownerObservation(statement) : null;
+  if (statement.trim() && !replacement) throw new Error("Use a short first-person statement for the correction.");
+  return mutateStore(store => {
+    const person = store.relationships.find(p=>p.id===personId);
+    const source = person?.sources.find(s=>s.id===sourceId);
+    const items = source?.ownerObservations;
+    const index = items?.findIndex(item=>item.kind===original.kind && item.value===original.value) ?? -1;
+    if (!person || !source || !items || index<0) throw new Error("That observation changed. Refresh Moments.");
+    source.ownerObservations = items.filter((_,i)=>i!==index);
+    if (replacement && !source.ownerObservations.some(item=>item.kind===replacement.kind && item.value===replacement.value))
+      source.ownerObservations.push(replacement);
+    delete source.roleUpdateBasis;
+    person.updatedAt = new Date().toISOString();
+  });
+}
+
+export async function saveHowWeMet(id:string, label:string, requestId:string, place:string) {
+  validateSubmissionId(requestId);
+  return mutateStore(store => {
+    const person = store.relationships.find(p=>p.id===id && p.personLabel===label);
+    if (!person) throw new Error("The person changed.");
+    const sourceId = "introduction:"+requestId;
+    const previous = person.durableFacts.find(f=>f.sourceIds.includes(sourceId));
+    if (previous && previous.value!==place) throw new Error("This entry has changed.");
+    if (!previous) {
+      const now = new Date().toISOString();
+      const day = captureLocalDay(now);
+      person.sources.push({id:sourceId,source:"manual",observedAt:day,label:"Your account of how you met"});
+      person.durableFacts.push({id:randomUUID(),category:"Other",label:"How we met",value:place,sourceIds:[sourceId],firstObservedAt:day,lastObservedAt:day});
+      person.updatedAt = now;
+    }
+    return sourceId;
   });
 }

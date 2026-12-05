@@ -1,0 +1,67 @@
+import type { InteractionExtraction } from "./relationship-record";
+
+export type OwnerObservation = { kind: "Interest" | "Project" | "Analogy" | "Experience" | "Plan" | "Idea" | "Ambition"; value: string };
+
+// Capture a short attributed topic only. Quotation, subordinate clauses,
+// qualifications and reported speech require richer interpretation.
+function topic(value: string) {
+  return /^[\p{L}][\p{L} -]{1,58}$/u.test(value) &&
+    !/\b(?:if|but|or|said|says|thought|not|never|maybe|would|could|who|because|although|unless|instead|used to|did|didn|except|no longer|she|he|they|and I)\b/i.test(value);
+}
+const topicPatterns: Array<[OwnerObservation["kind"], RegExp]> = [
+  ["Interest", /^I (?:enjoy|love) (.+)$/i],
+  ["Project", /^I am (?:building|working on) (.+)$/i],
+  ["Plan", /^I plan to (.+)$/i],
+  ["Experience", /^I (led .+)$/i],
+  ["Ambition", /^My ambition is to (.+)$/i],
+  ["Idea", /^My idea is to (.+)$/i],
+  ["Analogy", /^I compare (.+ to .+)$/i],
+];
+
+export const roleIntention = "Tell this person if I accept a new role";
+export const roleEvent = "Accepted a new role";
+
+export function ownerObservation(statement: string): OwnerObservation | null {
+  const text = statement.trim().replace(/[.!]$/, "");
+  if (/^I(?:['’]ll| will) let you know if I accept a new role$/i.test(text)) return {kind:"Plan",value:roleIntention};
+  if (/^I (?:just )?accepted a new role$/i.test(text)) return {kind:"Experience",value:roleEvent};
+  for (const [kind, pattern] of topicPatterns) {
+    const value = pattern.exec(text)?.[1];
+    if (value && topic(value)) return {kind, value};
+  }
+  return null;
+}
+
+export function extractAttributedTurns(turns: string) {
+  const owner: OwnerObservation[] = [];
+  const extraction: InteractionExtraction = { summary: "", relationshipContexts: [], relationshipRoles: [], tags: [],
+    durableFacts: [], activeThreads: [], openLoops: [], stewardshipOpportunities: [], unknowns: [] };
+  for (const line of turns.split("\n")) {
+    const turn = /^(Me|Them): (.+)$/.exec(line);
+    if (!turn) continue;
+    const statement = turn[2].trim();
+    if (turn[1] === "Me") {
+      const observation = ownerObservation(statement);
+      if (observation && !owner.some(item => item.kind === observation.kind && item.value === observation.value)) owner.push(observation);
+      const promise = /^I(?:['’]ll| will) (send|book|return|share) (the [\p{L} -]+)\.?$/iu.exec(statement);
+      if (promise && topic(promise[2]) && !/\b(?:when|after|before|and)\b/i.test(promise[2])) {
+        extraction.openLoops.push({commitment:promise[1] + " " + promise[2],owner:"User",status:"Open"});
+      }
+      continue;
+    }
+    const text = statement.replace(/[.!]$/, "");
+    const facts: Array<[RegExp, string, InteractionExtraction["durableFacts"][number]["category"]]> = [
+      [/^My spouse(?:'s|’s) name is (.+)$/i, "Spouse", "Family"],
+      [/^My child(?:'s|’s) name is (.+)$/i, "Child", "Family"],
+      [/^I enjoy (.+)$/i, "Interest", "Interest"],
+      [/^I live in (.+)$/i, "Home city", "Location"],
+      [/^I work at (.+)$/i, "Company", "Work"],
+      [/^I (led .+)$/i, "Project experience", "Work"],
+    ];
+    for (const [pattern, label, category] of facts) {
+      const value = pattern.exec(text)?.[1];
+      if (value && topic(value)) extraction.durableFacts.push({existingFactId:"", category, label, value});
+    }
+  }
+  return { owner: owner.slice(0, 12), extraction };
+}
