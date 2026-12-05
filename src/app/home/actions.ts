@@ -206,22 +206,32 @@ export async function submitHomeText(input: {
     !!input.moments, input.momentUrl ?? "", !!input.considerMoment, !!input.importedTextFile, !!input.useRoleForHome,
   ])).digest("hex");
   const prior = priorCapture ?? priorMoment;
-  if (prior?.submissionDigest) {
-    if (prior.submissionDigest !== submissionDigest) return {state:"failed" as const, stage:"validate" as const,
+  if (prior?.submissionDigest || priorCapture) {
+    let matches = prior?.submissionDigest === submissionDigest;
+    if (priorCapture && !priorCapture.submissionDigest) {
+      // Earlier v1 captures stored the authored material, resolved person and
+      // reported day. Look up that receipt without classifying the input again.
+      const selected = choices.relationshipId ?? input.contextRelationshipId ??
+        suggestHomePerson(input.text, known.map(p => ({id:p.id, label:p.personLabel}))).id;
+      matches = priorCapture.source === "user-text" && priorCapture.note === input.text.trim() &&
+        !input.moments && !input.importedTextFile && (!choices.kind || choices.kind === "note") &&
+        (!input.contextRelationshipId || input.contextRelationshipId === priorCapture.contextRelationshipId) &&
+        (selected === "__new__" ? null : selected) === priorCapture.contextRelationshipId &&
+        (!choices.interactionDate || choices.interactionDate === priorCapture.reportedInteractionAt);
+    }
+    if (!matches) return {state:"failed" as const, stage:"validate" as const,
       message:"This submission belongs to different saved material. Review the record."};
     const destination = priorCapture ? await savedCaptureDestination(priorCapture.id, input.contextRelationshipId, getCapture)
-      : "/moments?saved=" + encodeURIComponent(prior.id);
+      : "/moments?saved=" + encodeURIComponent(prior!.id);
     return {state:"saved" as const, destination, message:"This submission was already saved."};
   }
   if(input.contextRelationshipId && !known.some(person=>person.id===input.contextRelationshipId))
     throw new Error("The open relationship is no longer available.");
-  stage = "save";
-  const turn = await handleDialogueTurn(input,known,today);
+  const turn = await handleDialogueTurn(input,known,today, () => { stage = "save"; });
   if (turn) {
     if (turn.state === "saved") { revalidatePath("/","layout"); }
     return turn;
   }
-  stage = "read";
   if (input.moments && !framedMeeting(input.text)) return {state:"answer" as const, message:"For copied material, introduce a dated conversation and identify the speakers. To save a private moment, enter your own account.",offline:false,evidence:[],retainInput:true};
   const corrected=priorContactAssertionReceipt(known,input);
   if(corrected.kind==="saved")return contactReceiptReply(corrected.relationshipId,input.submissionId);

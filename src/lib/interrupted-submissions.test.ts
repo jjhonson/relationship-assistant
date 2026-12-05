@@ -5,7 +5,7 @@ import { submitHomeText } from "../app/home/actions";
 import { saveUserMoment } from "../app/moments/actions";
 import { saveQuickCaptureWithoutRedirect } from "../app/relationships/capture-actions";
 import { createManualRelationshipRecord } from "./relationship-record";
-import { listPersonalMoments, savePersonalMoment, saveRelationship, setPersonalMomentConsideration } from "./relationship-store";
+import { listPersonalMoments, saveNewCapture, savePersonalMoment, saveRelationship, setPersonalMomentConsideration } from "./relationship-store";
 
 vi.mock("next/cache", () => ({revalidatePath: vi.fn()}));
 vi.mock("next/navigation", () => ({redirect: vi.fn()}));
@@ -122,4 +122,17 @@ it("case-equivalent request IDs cannot produce a second receipt", async () => {
   await savePersonalMoment({description:"Fictional note", requestId:id});
   await expect(savePersonalMoment({description:"Another note", requestId:id.toUpperCase()})).rejects.toThrow("different material");
   expect(document.moments).toHaveLength(1);
+});
+
+it("a v1 authored receipt still reopens after upgrade without reclassification", async () => {
+  const person = await saveRelationship(createManualRelationshipRecord("Fictional Rowan"));
+  const other = await saveRelationship(createManualRelationshipRecord("Fictional Ash"));
+  const input = {text:"A fictional ceramics discussion.",submissionId:randomUUID(),contextRelationshipId:person.id};
+  const capture = await saveNewCapture(input.text,person.id,{requestId:input.submissionId});
+  const previous = revision;
+  vi.stubEnv("OPENAI_API_KEY","synthetic-key");
+  expect(await submitHomeText(input)).toMatchObject({state:"saved",destination:"/captures/"+capture.id});
+  expect(await submitHomeText({...input,contextRelationshipId:other.id})).toMatchObject({state:"failed"});
+  expect(model).not.toHaveBeenCalled();
+  expect(revision).toBe(previous);
 });
