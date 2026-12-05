@@ -40,7 +40,7 @@ import {
   commitmentCompletionCandidates,
 } from "@/lib/relationship-record";
 import {
-  findRelationshipByIdentity,
+  editRelationshipField, saveDiscoveredPerson,
   getRelationship, listRelationships,
   listConnectionJourneys,
   saveInferredConversation,
@@ -142,11 +142,6 @@ export async function saveDiscoveredRelationship(
       roles.has(value as RelationshipRoleValue),
     );
 
-  const existing = await findRelationshipByIdentity("gmail", "email", address);
-  if (existing) {
-    return { ok: true as const, id: existing.id, existing: true as const };
-  }
-
   const record = createDiscoveredRelationshipRecord(
     {
       personLabel,
@@ -174,16 +169,14 @@ export async function saveDiscoveredRelationship(
     roleValues,
   );
 
-  await saveRelationship(record);
+  const result = await saveDiscoveredPerson(record, address);
   revalidatePath("/relationships");
   revalidatePath("/discover");
-  return { ok: true as const, id: record.id, existing: false as const };
+  return { ok: true as const, ...result };
 }
 
-export async function updateRelationshipLabels(id: string, formData: FormData) {
+export async function updateRelationshipLabels(id: string, expected: string, formData: FormData) {
   requirePrivateAlphaRuntime();
-  const record = await getRelationship(id);
-  if (!record) throw new Error("Relationship not found.");
 
   const contextValues = formData.getAll("context")
     .map((value) => String(value))
@@ -196,17 +189,16 @@ export async function updateRelationshipLabels(id: string, formData: FormData) {
       roles.has(value as RelationshipRoleValue),
     );
 
-  const updated = replaceRelationshipLabels(record, contextValues, roleValues);
-  await saveRelationship(updated);
+  const saved = await editRelationshipField(id, "labels", expected,
+    record => replaceRelationshipLabels(record, contextValues, roleValues));
+  if (!saved) redirect("/relationships/" + id + "?editConflict=labels");
   revalidatePath("/relationships");
   revalidatePath("/relationships/" + id);
   redirect("/relationships/" + id + "?labels=1");
 }
 
-export async function updateRelationshipIntention(id: string, formData: FormData) {
+export async function updateRelationshipIntention(id: string, expected: string, formData: FormData) {
   requirePrivateAlphaRuntime();
-  const record = await getRelationship(id);
-  if (!record) throw new Error("Relationship not found.");
 
   const rawMode = formData.get("intentionMode");
   const rawOutcome = formData.get("desiredOutcome");
@@ -218,12 +210,12 @@ export async function updateRelationshipIntention(id: string, formData: FormData
     throw new Error("Unknown relationship intention mode.");
   }
 
-  const updated = replaceRelationshipIntention(
+  const saved = await editRelationshipField(id, "intention", expected, record => replaceRelationshipIntention(
     record,
     mode === "" ? null : mode as (typeof relationshipIntentionModes)[number],
     rawOutcome,
-  );
-  await saveRelationship(updated);
+  ));
+  if (!saved) redirect("/relationships/" + id + "?editConflict=intention");
   revalidatePath("/relationships");
   revalidatePath("/relationships/" + id);
   redirect("/relationships/" + id + "?intention=1");

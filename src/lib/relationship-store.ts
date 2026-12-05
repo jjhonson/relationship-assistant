@@ -1,6 +1,7 @@
 import "server-only";
 import { isSupabaseStorageEnabled, readSupabaseDocument, mutateSupabaseDocument } from "./supabase-document-store";
-import { mkdir, readFile, rename, writeFile } from "node:fs/promises";
+import { mkdir, readFile, rename, open, unlink, rmdir } from "node:fs/promises";
+import { assertDatasetPurpose } from "../../scripts/dataset-profile.mjs";
 import path from "node:path";
 import {
   applyCaptureExtraction,
@@ -16,7 +17,7 @@ import {
 } from "./capture";
 import { ownerObservation, type OwnerObservation } from "./meeting-observations";
 import { captureLocalDay } from "./capture-calendar";
-import { createManualRelationshipRecord, commitmentCompletionCandidates, correctActionableMemory, mergeInteractionIntoRelationship, type InteractionExtraction,
+import { relationshipEditBasis, type EditableRelationshipField, createManualRelationshipRecord, commitmentCompletionCandidates, correctActionableMemory, mergeInteractionIntoRelationship, type InteractionExtraction,
   type RelationshipSource, type ActionableMemoryTarget,
   type ActionableMemoryDisposition, type RelationshipIdentity, type RelationshipRecord } from "./relationship-record";
 import { createPersonalMoment, type PersonalMoment, type PersonalMomentInput } from "./personal-moment";
@@ -67,25 +68,25 @@ function normalizeStore(raw: unknown): StoreFile {
   if (parsed.version !== 1 || !Array.isArray(parsed.relationships)) {
     throw new Error("Unsupported relationship store format.");
   }
-  if (parsed.roleAcceptances !== undefined && !Array.isArray(parsed.roleAcceptances)) throw new Error("Unsupported role update format.");
+  function collection<T>(value: T[] | undefined, label: string): T[] {
+    if (value === undefined) return [];
+    if (!Array.isArray(value)) throw new Error("Unsupported " + label + " store format.");
+    return value;
+  }
+  if (parsed.roleAcceptances !== undefined) collection(parsed.roleAcceptances, "role update");
   return {
     ...parsed,
-    captures: Array.isArray(parsed.captures) ? parsed.captures : [],
-    connectionJourneys: parsed.connectionJourneys === undefined ? [] :
-      Array.isArray(parsed.connectionJourneys) ? parsed.connectionJourneys :
-      (() => { throw new Error("Unsupported connection journal store format."); })(),
-    moments: parsed.moments === undefined ? [] : Array.isArray(parsed.moments) ? parsed.moments :
-      (() => { throw new Error("Unsupported personal moments store format."); })(),
+    captures: collection(parsed.captures, "captures"),
+    moments: collection(parsed.moments, "personal moments"),
+    connectionJourneys: collection(parsed.connectionJourneys, "connection journal"),
     relationships: parsed.relationships.map((relationship) => ({
       ...relationship,
-      identities: Array.isArray(relationship.identities) ? relationship.identities : [],
-      relationshipContexts: Array.isArray(relationship.relationshipContexts) ? relationship.relationshipContexts : [],
-      relationshipRoles: Array.isArray(relationship.relationshipRoles) ? relationship.relationshipRoles : [],
+      identities: collection(relationship.identities, "identities"),
+      relationshipContexts: collection(relationship.relationshipContexts, "relationship contexts"),
+      relationshipRoles: collection(relationship.relationshipRoles, "relationship roles"),
       labelAuthority: relationship.labelAuthority ?? "legacy-unverified",
-      inferredRelationshipContexts: Array.isArray(relationship.inferredRelationshipContexts)
-        ? relationship.inferredRelationshipContexts : [],
-      inferredRelationshipRoles: Array.isArray(relationship.inferredRelationshipRoles)
-        ? relationship.inferredRelationshipRoles : [],
+      inferredRelationshipContexts: collection(relationship.inferredRelationshipContexts, "inferred contexts"),
+      inferredRelationshipRoles: collection(relationship.inferredRelationshipRoles, "inferred roles"),
     })),
   };
 }
@@ -98,22 +99,47 @@ async function readStore(): Promise<StoreFile> {
   const target = storePath();
   try {
     const raw = await readFile(/* turbopackIgnore: true */ target.file, "utf8");
-    return normalizeStore(JSON.parse(raw));
+    const document = JSON.parse(raw);
+    assertDatasetPurpose(document, "fictional");
+    return normalizeStore(document);
   } catch (error) {
     if ((error as NodeJS.ErrnoException).code === "ENOENT") return emptyStore();
     throw error;
   }
 }
 
-async function writeStore(store: StoreFile) {
+async function mutateLocalStore<T>(update: (store: StoreFile) => T | Promise<T>) {
   const target = storePath();
   await mkdir(target.root, { recursive: true, mode: 0o700 });
-  const temporary = target.file + ".tmp";
-  await writeFile(temporary, JSON.stringify(store, null, 2), {
-    encoding: "utf8",
-    mode: 0o600,
-  });
-  await rename(temporary, target.file);
+  const lock = target.file + ".lock";
+  try {
+    await mkdir(lock, { mode: 0o700 });
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code === "EEXIST") {
+      throw new Error("The local store is locked by another writer. Check the writer before retrying.");
+    }
+    throw error;
+  }
+  try {
+    const store = await readStore();
+    const result = await update(store);
+    const temporary = path.join(lock, "pending");
+    const file = await open(temporary, "wx", 0o600);
+    try {
+      try {
+        await file.writeFile(JSON.stringify(store, null, 2));
+        await file.sync();
+      } finally {
+        await file.close();
+      }
+      await rename(temporary, target.file);
+    } finally {
+      await unlink(temporary).catch((error) => { if (error.code !== "ENOENT") throw error; });
+    }
+    return result;
+  } finally {
+    await rmdir(lock);
+  }
 }
 
 function mutateStore<T>(update: (store: StoreFile) => T | Promise<T>): Promise<T> {
@@ -122,10 +148,7 @@ function mutateStore<T>(update: (store: StoreFile) => T | Promise<T>): Promise<T
     if (isSupabaseStorageEnabled()) {
       return mutateSupabaseDocument((raw) => normalizeStore(raw ?? emptyStore()), update);
     }
-    const store = await readStore();
-    const value = await update(store);
-    await writeStore(store);
-    return value;
+    return mutateLocalStore(update);
   });
   mutationQueue = result.then(() => undefined, () => undefined);
   return result;
@@ -167,32 +190,45 @@ export async function getRelationship(id: string) {
   return store.relationships.find((relationship) => relationship.id === id) ?? null;
 }
 
-export async function findRelationshipByIdentity(
-  source: RelationshipIdentity["source"],
-  kind: RelationshipIdentity["kind"],
-  value: string,
-) {
-  const normalized = value.trim().toLowerCase();
-  const store = await readStore();
-  return store.relationships.find((relationship) =>
-    relationship.identities.some((identity) =>
-      identity.source === source &&
-      identity.kind === kind &&
-      identity.value.trim().toLowerCase() === normalized,
-    ),
-  ) ?? null;
+function insertRelationship(store: StoreFile, record: RelationshipRecord) {
+  if (store.relationships.some(person => person.id.toLowerCase() === record.id.toLowerCase())) {
+    throw new Error("This relationship already exists. Review the saved record.");
+  }
+  store.relationships.push(record);
+  return record;
 }
 
+/** Creation only. An existing person's record must be edited inside mutateStore. */
 export async function saveRelationship(record: RelationshipRecord) {
-  return mutateStore((store) => {
-    const index = store.relationships.findIndex((relationship) => relationship.id === record.id);
-    if (index >= 0) {
-      store.relationships[index] = record;
-    } else {
-      store.relationships.push(record);
-    }
-    return record;
+  return mutateStore(store => insertRelationship(store, record));
+}
+
+export async function saveDiscoveredPerson(record: RelationshipRecord, address: string) {
+  return mutateStore(store => {
+    const prior = store.relationships.find(person => person.identities.some(identity =>
+      identity.kind === "email" && identity.source === "gmail" && identity.value.trim().toLowerCase() === address));
+    if (prior) return { id: prior.id, existing: true };
+    return { id: insertRelationship(store, record).id, existing: false };
   });
+}
+
+class FieldChanged extends Error {}
+
+export async function editRelationshipField(id: string, field: EditableRelationshipField, expected: string,
+  apply: (current: RelationshipRecord) => RelationshipRecord) {
+  try {
+    await mutateStore(store => {
+      const index = store.relationships.findIndex(person => person.id === id);
+      if (index < 0) throw new Error("Relationship not found.");
+      const current = store.relationships[index];
+      if (relationshipEditBasis(current, field) !== expected) throw new FieldChanged();
+      store.relationships[index] = apply(current);
+    });
+    return true;
+  } catch (error) {
+    if (error instanceof FieldChanged) return false;
+    throw error;
+  }
 }
 
 /** An explicit request ID is retried atomically, never recreated after a lost response. */

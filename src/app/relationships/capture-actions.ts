@@ -15,7 +15,7 @@ import {
   saveConnectionDismissal,
   saveNewCapture,
   saveNewImageCapture, previousImageReceipt,
-  saveRelationship,
+  editRelationshipField,
 } from "@/lib/relationship-store";
 
 
@@ -160,20 +160,19 @@ export async function linkCapturedPerson(id: string, formData: FormData) {
   redirect("/captures/" + id);
 }
 
-export async function correctRelationshipName(id: string, formData: FormData) {
+export async function correctRelationshipName(id: string, expected: string, formData: FormData) {
   requirePrivateAlphaRuntime();
-  const record = await getRelationship(id);
-  if (!record) throw new Error("Relationship not found.");
   const rawName = formData.get("personLabel");
   if (typeof rawName !== "string" || !rawName.trim() || rawName.trim().length > 120) {
     throw new Error("Provide a name of up to 120 characters.");
   }
-  await saveRelationship({
+  const saved = await editRelationshipField(id, "name", expected, record => ({
     ...record,
     personLabel: rawName.trim(),
     personLabelAuthority: "user-confirmed",
     updatedAt: new Date().toISOString(),
-  });
+  }));
+  if (!saved) redirect("/relationships/" + id + "?editConflict=name");
   revalidatePath("/relationships");
   revalidatePath("/relationships/" + id);
   redirect("/relationships/" + id + "?name=1");
