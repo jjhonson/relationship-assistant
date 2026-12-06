@@ -93,7 +93,13 @@ function newestUnambiguous(values: ContactValue[]): ContactValue | undefined {
   // A confirmed identity establishes whose address it is, not that it is
   // still their preferred address. Use observation date, never identity
   // confirmation alone, to rank distinct addresses.
-  const sorted = values.filter(v=>v.observations.some(o=>o.attribution==="value" && o.observedAt===v.observedAt && !o.uncertain)).sort((a, b) => b.observedAt.localeCompare(a.observedAt));
+  const supported = values.filter((value) => {
+    const dated = value.observations.filter((source) => source.observedAt === value.observedAt);
+    // Legacy facts sometimes carry an observation date distinct from their
+    // manual source date. Preserve the dated fact and its context attribution.
+    return (dated.length ? dated : value.observations).some((source) => !source.uncertain);
+  });
+  const sorted = supported.sort((a, b) => b.observedAt.localeCompare(a.observedAt));
   const latest = sorted[0];
   if (!latest) return;
   const equallyCurrent = sorted.filter((item) => item.observedAt === latest.observedAt);

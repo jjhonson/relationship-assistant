@@ -20,6 +20,7 @@ import { contactAssertionsOfSource } from "@/lib/contact-assertions";
 import { AskHere } from "@/app/ConversationEntry";
 import SourceReference from "./SourceReference";
 import PersonalPortrait from "./PersonalPortrait";
+import { promiseOwnerLabel } from "@/lib/commitment-evidence";
 import { homeInteractionDate } from "@/lib/home-view";
 import { isConditionalIntention, isRoutineCourtesy } from "@/lib/contact-normalization";
 import { inspectSavedEvidence, savedEvidenceHref } from "@/lib/attention-evidence";
@@ -200,7 +201,7 @@ export default async function RelationshipDetailPage({
         key={id + ":" + relationship.updatedAt + ":" + (relationship.actionableMemoryFeedback?.length ?? 0) +
           ":" + (relationship.dismissedConnectionSubjects?.length ?? 0)}
         relationshipId={relationship.id} modelAvailable={Boolean(process.env.OPENAI_API_KEY)} savedTopics={savedTopics}>
-        <PersonalPortrait record={relationship} groups={portrait.map(group => ({...group, items:group.items.filter(item => item.id !== shared?.id)})).filter(group => group.items.length)} today={today} />
+        <PersonalPortrait captureIds={new Set(capturedNotes.map(note => note.id))} record={relationship} groups={portrait.map(group => ({...group, items:group.items.filter(item => item.id !== shared?.id)})).filter(group => group.items.length)} today={today} />
         {unconfirmedMember && <p className="text-sm text-stone-600">How is {unconfirmedMember.name} related to {relationship.personLabel}?
           {" "}<AskHere>Clarify household relationship</AskHere></p>}
       </ConnectionSubjectsReview>
@@ -610,7 +611,7 @@ export default async function RelationshipDetailPage({
             {openPromises.map((loop) => (
               <li key={loop.commitment + loop.owner} className="rounded-xl bg-amber-50 p-4">
                 <p className="font-medium text-amber-950">{loop.commitment}</p>
-                <p className="mt-1 text-sm text-amber-800">{loop.owner} · {loop.status}
+                <p className="mt-1 text-sm text-amber-800">{promiseOwnerLabel(loop.owner,relationship.personLabel)} · {loop.status}
                   {loop.userConfirmed ? " · User-confirmed correction" : ""}
                 </p>
                 <details className="mt-2 text-xs text-stone-600">

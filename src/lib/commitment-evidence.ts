@@ -39,6 +39,10 @@ export function promiseActor(owner: string, person: string): Actor | null {
   return label === normalize(person) ? "contact" : null;
 }
 
+export function promiseOwnerLabel(owner: string, person: string) {
+  return promiseActor(owner, person) === "user" ? "You" : owner;
+}
+
 function mailStatements(body: string, actor: Actor, person: string): Statement[] {
   const lines = unquotedMessageText(body).body.split("\n").map(line => line.trim()).filter(Boolean);
   // A standalone authored report can be attributed from the agreed direction.

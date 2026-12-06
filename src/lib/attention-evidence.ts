@@ -1,3 +1,4 @@
+import { promiseOwnerLabel } from "./commitment-evidence";
 import type { RelationshipRecord } from "./relationship-record";
 import { homeInteractionDate, type HomeOpportunity } from "./home-view";
 
@@ -31,7 +32,7 @@ export function inspectSavedEvidence(record: RelationshipRecord, id: string, cla
   const details: {label:string;value:string;claimId?:string}[] = [
     ...(source.ownerObservations ?? []).map(item=>({label:"Your "+item.kind.toLowerCase()+(item.correctedAt ? " · Corrected "+item.correctedAt.slice(0,10) : ""),value:item.value})),
     ...record.openLoops.filter(loop => loop.sourceIds.includes(id)).map(loop => ({
-      label: "Current recorded commitment · " + loop.owner + " · " + loop.status, value: loop.commitment,
+      label: "Current recorded commitment · " + promiseOwnerLabel(loop.owner,record.personLabel) + " · " + loop.status, value: loop.commitment,
     })),
     ...(record.actionableMemoryFeedback ?? []).filter(item => item.sourceIds.includes(id)).map(item => ({
       label: item.completionEvidence ? "Original commitment · Fulfillment inferred" : "Reviewed memory · " + item.disposition, value: item.originalText,
