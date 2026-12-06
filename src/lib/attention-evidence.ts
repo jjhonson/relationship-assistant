@@ -1,8 +1,8 @@
 import type { RelationshipRecord } from "./relationship-record";
 import { homeInteractionDate, type HomeOpportunity } from "./home-view";
 
-export function savedEvidenceHref(personId: string, sourceId: string) {
-  return "/relationships/" + encodeURIComponent(personId) + "?evidence=" + encodeURIComponent(sourceId) + "#saved-evidence";
+export function savedEvidenceHref(personId: string, sourceId: string, claimId?:string) {
+  return "/relationships/" + encodeURIComponent(personId) + "?evidence=" + encodeURIComponent(sourceId) + (claimId ? "&claim="+encodeURIComponent(claimId) : "") + "#saved-evidence";
 }
 
 export function homeAttentionReason(item: HomeOpportunity): string {
@@ -25,10 +25,10 @@ export function homeAttentionSources(item: HomeOpportunity) {
 
 /** Only exact linked observations; never reconstruct original dialogue or attribute
  * a current changed fact to an earlier linked source. */
-export function inspectSavedEvidence(record: RelationshipRecord, id: string) {
+export function inspectSavedEvidence(record: RelationshipRecord, id: string, claimId?:string) {
   const source = record.sources.find(item => item.id === id);
   if (!source) return null;
-  const details = [
+  const details: {label:string;value:string;claimId?:string}[] = [
     ...(source.ownerObservations ?? []).map(item=>({label:"Your "+item.kind.toLowerCase()+(item.correctedAt ? " · Corrected "+item.correctedAt.slice(0,10) : ""),value:item.value})),
     ...record.openLoops.filter(loop => loop.sourceIds.includes(id)).map(loop => ({
       label: "Current recorded commitment · " + loop.owner + " · " + loop.status, value: loop.commitment,
@@ -40,13 +40,16 @@ export function inspectSavedEvidence(record: RelationshipRecord, id: string) {
       label:"Fulfillment evidence · Saved interpretation",value:item.originalText,
     })),
     ...record.activeThreads.filter(item => item.sourceIds.includes(id) && item.lastObservedAt === source.observedAt)
-      .map(item => ({label:item.topic, value:item.state})),
+      .map(item => ({label:item.topic, value:item.state,claimId:"thread:"+item.id})),
     ...record.durableFacts.filter(item => item.sourceIds.includes(id) && item.lastObservedAt === source.observedAt)
-      .map(item => ({label:item.label, value:item.value})),
+      .map(item => ({label:item.label, value:item.value,claimId:"fact:"+item.id})),
     ...(source.gmailImport?.deferredFacts ?? []).map(item => ({label:"Deferred observation · " + item.label,value:item.value})),
   ];
   const unique = [...new Map(details.map(item => [JSON.stringify([item.label,item.value]),item])).values()];
   return { id: source.id, label: source.label, day: source.observedAt,
-    assumedYear: !!source.assumedMeetingYear, details: unique,
+    assumedYear: !!source.assumedMeetingYear, details: unique, claim: claimId ? details.find(item=>item.claimId===claimId) : undefined,
+    uncertainSpeaker: !!source.speakerAttribution, uncertainDate: !!source.uncertainInteractionDate,
+    canLink: source.source==="transcript" || (source.source==="manual" && source.id.startsWith("pasted:")),
+    referenceUrl:source.referenceUrl,
     captureId: source.id.startsWith("capture:") ? source.id.slice("capture:".length) : null };
 }

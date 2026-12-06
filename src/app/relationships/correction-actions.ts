@@ -4,7 +4,7 @@ import { requirePrivateAlphaRuntime } from "@/lib/private-alpha-runtime";
 
 import { revalidatePath } from "next/cache";
 import {
-  correctSavedActionableMemory, dismissSavedConnectionSuggestion,
+  updateConversationReference, correctSavedActionableMemory, dismissSavedConnectionSuggestion,
 } from "@/lib/relationship-store";
 import type { ActionableMemoryTarget, ActionableMemoryDisposition } from "@/lib/relationship-record";
 import { userOwnsCommitment } from "@/lib/connection-subjects";
@@ -52,4 +52,14 @@ export async function dismissRelationshipConnectionIdea(personId: string, basisI
   );
   revalidateRelationship(personId);
   return { dismissed: true as const };
+}
+
+
+export async function editConversationReference(id:string, source:string, expected:string, form:FormData) {
+  requirePrivateAlphaRuntime();
+  const url = form.get("reference");
+  if (typeof url !== "string") return false;
+  const saved = await updateConversationReference(id,source,expected,url.trim());
+  if (saved) revalidatePath("/relationships/"+id);
+  return saved;
 }

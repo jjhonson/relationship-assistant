@@ -23,6 +23,7 @@ import ContactCard from "./ContactCard";
 import { localCityLookup } from "@/lib/geonames-local";
 import { contactAssertionsOfSource } from "@/lib/contact-assertions";
 import { AskHere } from "@/app/ConversationEntry";
+import SourceReference from "./SourceReference";
 import PersonalPortrait from "./PersonalPortrait";
 import { homeInteractionDate } from "@/lib/home-view";
 import { isConditionalIntention, isRoutineCourtesy } from "@/lib/contact-normalization";
@@ -61,15 +62,15 @@ export default async function RelationshipDetailPage({
   searchParams,
 }: {
   params: Promise<{ id: string }>;
-  searchParams: Promise<{ editConflict?: string; meetingSaved?: string; labels?: string; intention?: string; name?: string; memorySaved?: string; contactUpdated?: string; evidence?: string }>;
+  searchParams: Promise<{ editConflict?: string; meetingSaved?: string; labels?: string; intention?: string; name?: string; memorySaved?: string; contactUpdated?: string; evidence?: string; claim?: string }>;
 }) {
   const { id } = await params;
-  const { editConflict, meetingSaved, labels, intention, name, memorySaved, contactUpdated, evidence } = await searchParams;
+  const { editConflict, meetingSaved, labels, intention, name, memorySaved, contactUpdated, evidence, claim } = await searchParams;
   const storedRelationship = await getRelationship(id);
   if (!storedRelationship) notFound();
   const capturedNotes = await listCapturesForRelationship(id);
   const relationship = localCaptureEvidence(storedRelationship, capturedNotes);
-  const selectedEvidence = typeof evidence === "string" ? inspectSavedEvidence(relationship,evidence) : null;
+  const selectedEvidence = typeof evidence === "string" ? inspectSavedEvidence(relationship,evidence,typeof claim==="string" ? claim : undefined) : null;
   const evidenceCapture = selectedEvidence?.captureId ? capturedNotes.find(capture=>capture.id===selectedEvidence.captureId) : undefined;
   // Never render a success receipt or link from an arbitrary query parameter.
   const savedMemory = capturedNotes.find((capture) => capture.id === memorySaved && captureAppliedToPerson(capture, id));
@@ -223,11 +224,17 @@ export default async function RelationshipDetailPage({
           {selectedEvidence ? <>
             <p className="text-sm font-medium">{selectedEvidence.label} · {homeInteractionDate(selectedEvidence.day)}{selectedEvidence.assumedYear ? " · Year inferred" : ""}</p>
             <p className="text-sm text-stone-600">Structured memories associated with this saved source, not a verbatim reconstruction of the original material.</p>
+            {selectedEvidence.uncertainSpeaker && <p>Speaker attribution is uncertain.</p>}
+            {selectedEvidence.uncertainDate && <p>The interaction date is uncertain.</p>}
+            {claim && <p className="font-medium">{selectedEvidence.claim ?
+              selectedEvidence.claim.label+" · "+selectedEvidence.claim.value : "This statement is no longer attributable to this source."}</p>}
+            <details open={!claim}><summary className="cursor-pointer">Retained context from this source</summary>
             {selectedEvidence.details.length ? <ul className="space-y-2 text-sm">
               {selectedEvidence.details.map((item,index) => <li key={index}><span className="font-medium">{item.label}:</span> {item.value}</li>)}
-            </ul> : <p className="text-sm text-stone-600">No further attributable structured context is recorded for this source.</p>}
+            </ul> : <p className="text-sm text-stone-600">No further attributable structured context is recorded for this source.</p>}</details>
             {evidenceCapture ? <Link href={"/captures/" + encodeURIComponent(evidenceCapture.id)} className="ra-inline-link underline">View saved memory</Link>
               : <p className="text-xs text-stone-600">No linked original material is available here. Pasted transcripts, raw imported mail and images are not retained.</p>}
+            {selectedEvidence.canLink && <SourceReference key={selectedEvidence.id} personId={id} sourceId={selectedEvidence.id} url={selectedEvidence.referenceUrl} />}
           </> : <p className="text-sm text-stone-600">This saved source is no longer available for this relationship.</p>}
         </section>
       )}

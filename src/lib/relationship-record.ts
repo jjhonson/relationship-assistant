@@ -23,6 +23,8 @@ export type RelationshipSource = {
   label: string;
   // Hash of unsaved pasted transcript + dated/source metadata, solely for retry identity.
   submissionDigest?: string;
+  /** Deliberately supplied private link. Never fetch or send for interpretation. */
+  referenceUrl?: string;
   roleUpdateBasis?: string;
   roleUpdateDismissed?: true;
   ownerObservations?: import("./meeting-observations").OwnerObservation[];

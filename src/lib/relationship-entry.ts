@@ -9,7 +9,7 @@ import { validateContactEditReview, type ContactEditReview } from "./contact-edi
 import { captureInterpretationJsonSchema, CONVERSATIONAL_CAPTURE_PROMPT, introducedEmailInterpretation, meetingExportInterpretation, looksLikePastedConversation, protectTranscriptInterpretation, validateCaptureInterpretation, type CaptureInterpretation } from "./conversational-capture";
 
 export type AnswerEvidence = {
-  id: string; label: string; value: string; observedAt: string; status?: string; relationshipId?: string;
+  id: string; label: string; value: string; observedAt: string; status?: string; relationshipId?: string; claimId?:string;
   sources: Array<Pick<RelationshipSource, "label" | "observedAt" | "source"> & {id?:string; href?:string}>;
 };
 export type PersonEntryAnswer = {
@@ -54,9 +54,9 @@ export function personAnswerEvidence(record:RelationshipRecord,today:string,quer
   const known=new Map(record.sources.map(s=>[s.id,s]));
   const evidence:AnswerEvidence[]=[];
   const contacts=new Set<string>();
-  function add(label:string,value:string,date:string,sources:AnswerEvidence["sources"],status?:string){
+  function add(label:string,value:string,date:string,sources:AnswerEvidence["sources"],status?:string,claimId?:string){
     if(!label.trim()||!value.trim()||value.length>1500||!validPastDate(date,today)||!sources.length)return;
-    evidence.push({id:"e"+(evidence.length+1),label:label.slice(0,160),value,observedAt:date,sources:sources.slice(0,5),...(status?{status}:{})});
+    evidence.push({id:"e"+(evidence.length+1),label:label.slice(0,160),value,observedAt:date,sources:sources.slice(0,5),...(claimId?{claimId}:{}),...(status?{status}:{})});
   }
   function sourceRows(ids:string[],date:string){
     return [...new Set(ids)].flatMap(id=>{
@@ -77,9 +77,9 @@ export function personAnswerEvidence(record:RelationshipRecord,today:string,quer
     const rows = sourceRows(fact.sourceIds,fact.lastObservedAt);
     const uncertainSpeaker = rows.length && rows.every(row => known.get(row.id)?.speakerAttribution === "uncertain");
     add(meaning?locationDisplayLabel(meaning):fact.label,fact.value,fact.lastObservedAt,rows,
-      meaning==="work"?"Workplace, not home":meaning==="profile"?"Profile geography, not proof of residence":meaning==="unspecified"?"Location meaning unclear; not evidence of residence":uncertainSpeaker ? "Speaker attribution uncertain" : undefined);
+      meaning==="work"?"Workplace, not home":meaning==="profile"?"Profile geography, not proof of residence":meaning==="unspecified"?"Location meaning unclear; not evidence of residence":uncertainSpeaker ? "Speaker attribution uncertain" : undefined,"fact:"+fact.id);
   }
-  for(const thread of record.activeThreads)add(thread.topic,thread.state,thread.lastObservedAt,sourceRows(thread.sourceIds,thread.lastObservedAt),"Recorded development; outcome not verified");
+  for(const thread of record.activeThreads)add(thread.topic,thread.state,thread.lastObservedAt,sourceRows(thread.sourceIds,thread.lastObservedAt),"Recorded development; outcome not verified","thread:"+thread.id);
   const requested=words(query);
   const score=(item:AnswerEvidence)=>[...requested].reduce((n,w)=>n+(words(item.label).has(w)?5:words(item.value).has(w)?1:0),0);
   let chars=0;

@@ -81,7 +81,7 @@ export function prepareConversation(person: RelationshipRecord, captures: Captur
   for (const item of topics) {
     const source = sources.get(item.sourceId)!;
     lines.push(homeInteractionDate(item.date) + " · " + item.label + " · " + portraitWording(item.value));
-    evidence.push({id:item.id, label:item.label, value:item.value, observedAt:item.date, relationshipId:person.id,
+    evidence.push({id:item.id,claimId:item.id, label:item.label, value:item.value, observedAt:item.date, relationshipId:person.id,
       sources:[{id:source.id,label:source.label,source:source.source,observedAt:source.observedAt}]});
   }
   const thread = observations.find(item => item.section === "Looking ahead");

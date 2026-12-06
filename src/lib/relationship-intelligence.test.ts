@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import { releasePreviewRecords } from "../../fixtures/release-preview";
 import { relationshipMemory, relationshipPortrait, relationshipContactFields } from "./relationship-overview";
 import { conversationTakeaways } from "./conversation-takeaways";
+import { inspectSavedEvidence } from "./attention-evidence";
 import { prepareConversation } from "./dialogue-recall";
 import type { RelationshipRecord } from "./relationship-record";
 
@@ -16,6 +17,12 @@ function scenario() {
   return {person, source};
 }
 describe("shared relationship understanding", () => {
+  it("resolves the clicked claim within the selected source and person", () => {
+    const {person,source} = scenario();
+    expect(inspectSavedEvidence(person,source.id,"thread:trip")?.claim?.value).toContain("cabin");
+    expect(inspectSavedEvidence(person,person.sources[0].id,"thread:trip")?.claim).toBeUndefined();
+    expect(inspectSavedEvidence(releasePreviewRecords()[4],source.id,"thread:trip")).toBeNull();
+  });
   it("keeps both sides of a conversation, dates a plan and leaves its outcome open", () => {
     const {person,source} = scenario();
     source.label = "Planning call";

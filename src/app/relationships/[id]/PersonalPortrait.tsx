@@ -1,5 +1,5 @@
 import Link from "next/link";
-import { inspectSavedEvidence } from "@/lib/attention-evidence";
+import { inspectSavedEvidence, savedEvidenceHref } from "@/lib/attention-evidence";
 import { portraitWording, type PortraitGroup } from "@/lib/relationship-overview";
 import type { RelationshipRecord } from "@/lib/relationship-record";
 import { homeInteractionDate } from "@/lib/home-view";
@@ -21,6 +21,7 @@ export default function PersonalPortrait({groups, record, today}: {groups:Portra
             <p>Saved interpretation · {evidence.label} · {homeInteractionDate(evidence.day)}{evidence.assumedYear && " (year inferred)"}</p>
             {evidence.captureId ? <Link href={"/captures/"+encodeURIComponent(evidence.captureId)} className="underline">View saved memory</Link> :
               <p>The original passage is unavailable.</p>}
+            {evidence.canLink && <Link className="underline" href={savedEvidenceHref(record.id,evidence.id,item.id)}>Source details and reference</Link>}
             {!!other?.length && <details><summary>Other context from this source</summary>
               <ul>{other.map(row => <li key={row.label+"\n"+row.value}>{row.label} · {row.value}</li>)}</ul>
             </details>}

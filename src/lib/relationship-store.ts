@@ -1,7 +1,7 @@
 import "server-only";
 import { isSupabaseStorageEnabled, readSupabaseDocument, mutateSupabaseDocument } from "./supabase-document-store";
 import { mkdir, readFile, rename, open, unlink, rmdir } from "node:fs/promises";
-import { validateRecordCollections } from "../../scripts/store-collections.mjs";
+import { validateRecordCollections, validSourceReference } from "../../scripts/store-collections.mjs";
 import { assertDatasetPurpose } from "../../scripts/dataset-profile.mjs";
 import path from "node:path";
 import {
@@ -994,5 +994,20 @@ export async function confirmHouseholdRole(personId:string, personLabel:string, 
       value:checked.name,firstObservedAt:today,lastObservedAt:today,sourceIds:[sourceId]});
     record.updatedAt=now;
     return sourceId;
+  });
+}
+
+export async function updateConversationReference(id:string, sourceId:string, expected:string, next:string) {
+  if (typeof next !== "string" || (next && !validSourceReference(next))) return false;
+  return mutateStore(store => {
+    const person = store.relationships.find(p=>p.id===id);
+    const source = person?.sources.find(s=>s.id===sourceId && (s.source==="transcript" || (s.source==="manual" && s.id.startsWith("pasted:"))));
+    if (!person || !source) return false;
+    if ((source.referenceUrl ?? "")===next) return true;
+    if ((source.referenceUrl ?? "")!==expected) return false;
+    if (next) source.referenceUrl=next;
+    else delete source.referenceUrl;
+    person.updatedAt=new Date().toISOString();
+    return true;
   });
 }

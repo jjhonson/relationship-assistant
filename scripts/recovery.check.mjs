@@ -36,6 +36,17 @@ test("encrypted backup round-trips all four collections, source evidence, correc
   assert.equal(clear.documentSha256, documentDigest(fixture));
 });
 
+test("rejects unsafe or misplaced source references before backup", () => {
+  for (const url of ["http://notes.example.test/a","https://user:pass@notes.example.test/a","https://notes.example.test/a?token=test","javascript:alert(1)",{excerpt:"Fictional passage"}]) {
+    const doc = structuredClone(fixture);
+    doc.relationships[0].sources[1].referenceUrl = url;
+    assert.throws(() => validateStore(doc), /source reference/);
+  }
+  const doc = structuredClone(fixture);
+  doc.relationships[0].sources[0].referenceUrl = doc.relationships[0].sources[1].referenceUrl;
+  assert.throws(() => validateStore(doc), /source reference/);
+});
+
 test("hash comparison is independent of object key order but respects array order", () => {
   const reordered = JSON.parse(JSON.stringify(fixture));
   const first = reordered.relationships[0];

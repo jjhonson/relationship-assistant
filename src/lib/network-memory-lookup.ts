@@ -17,7 +17,7 @@ export function findNetworkMemories(query: NonNullable<ReturnType<typeof memoryS
     if (!match) return [];
     const source = person.sources.find(s=>s.id===match.sourceId)!;
     const evidence: AnswerEvidence = {id:person.id+":"+match.id,relationshipId:person.id,label:person.personLabel,
-      value:match.value,observedAt:match.date,status:query.kind === "interest" ? "Saved personal interest" : "Recorded project experience",
+      claimId:match.id,value:match.value,observedAt:match.date,status:query.kind === "interest" ? "Saved personal interest" : "Recorded project experience",
       sources:[{id:source.id,label:source.label,source:source.source,observedAt:source.observedAt}]};
     return [evidence];
   });

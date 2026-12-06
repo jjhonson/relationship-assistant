@@ -69,9 +69,24 @@ function validateEvidence(person, fields, list) {
 const factFields = ["category", "label", "value"];
 const assertionFields = ["field", "value", "confirmedAt"];
 
+/** User-supplied navigation only. No fetch, credentials, query tokens, fragment or excerpt. */
+export function validSourceReference(value) {
+  if (typeof value !== "string" || value.length > 1024 || !/^https:\/\/[^/]+\/[^?#]+$/i.test(value) ||
+      /[\s\\\x00-\x1f\x7f]/.test(value)) return false;
+  try {
+    const url = new URL(value);
+    return url.protocol === "https:" && !url.username && !url.password && !url.port &&
+      /^[a-z0-9.-]+\.[a-z]{2,}$/i.test(url.hostname) && !url.search && !url.hash;
+  } catch { return false; }
+}
+
 function validateRelationship(person) {
   for (const source of requiredList(person, "sources")) {
     textFields(source, ["id", "source", "observedAt", "label"]);
+    if (Object.hasOwn(source, "referenceUrl") && (!(source.source === "transcript" ||
+        (source.source === "manual" && source.id.startsWith("pasted:"))) || !validSourceReference(source.referenceUrl))) {
+      throw new Error("Invalid conversation source reference.");
+    }
     optionalFields(source, ["submissionDigest", "roleUpdateBasis", "speakerAttribution"]);
     optionalFields(source, ["roleUpdateDismissed", "assumedMeetingYear", "uncertainInteractionDate"], "boolean");
     for (const item of optionalList(source, "ownerObservations")) {

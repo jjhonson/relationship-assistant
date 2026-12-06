@@ -5,7 +5,7 @@ import { updateRelationshipLabels, updateRelationshipIntention } from "../app/re
 import { relationshipEditBasis, createManualRelationshipRecord, type RelationshipRecord } from "./relationship-record";
 import { householdMembers, householdProposal } from "./household-clarification";
 import { relationshipPortrait } from "./relationship-overview";
-import { confirmHouseholdRole, correctSavedActionableMemory, saveNewCapture, saveRelationship, saveRoleUpdate } from "./relationship-store";
+import { updateConversationReference, confirmHouseholdRole, correctSavedActionableMemory, saveNewCapture, saveRelationship, saveRoleUpdate } from "./relationship-store";
 
 vi.mock("next/cache", () => ({ revalidatePath: vi.fn() }));
 vi.mock("next/navigation", () => ({ redirect: vi.fn((destination: string) => { if (destination.includes("editConflict")) throw Error("review required"); }) }));
@@ -155,4 +155,18 @@ it("confirms a named household member once, preserves history and rejects stale 
   expect(saved.durableFacts.filter(f=>f.value==="River")).toHaveLength(3);
   expect(relationshipPortrait(saved,today).flatMap(group=>group.items).filter(f=>f.value==="River").map(f=>f.label)).toEqual(["Roommate"]);
   expect(saved.lastInteractionAt).toBe(rec.lastInteractionAt);
+});
+
+it("edits only the supplied source link and refuses stale, unsafe and cross-person changes", async () => {
+  const id = "pasted:fictional-reference";
+  document.relationships[0].sources.push({id,source:"manual",label:"Conversation",observedAt:"2026-11-11"});
+  const url = "https://notes.example.test/meetings/fixture";
+  expect(await updateConversationReference(person.id,id,"",url)).toBe(true);
+  expect(await updateConversationReference(person.id,id,"",url)).toBe(true);
+  expect(await updateConversationReference(person.id,id,"","https://notes.example.test/another")).toBe(false);
+  expect(await updateConversationReference(person.id,id,url,"javascript:alert(1)")).toBe(false);
+  expect(await updateConversationReference("another-person",id,url,"")).toBe(false);
+  expect(document.relationships[0].sources.at(-1)?.referenceUrl).toBe(url);
+  expect(await updateConversationReference(person.id,id,url,"")).toBe(true);
+  expect(document.relationships[0].sources.at(-1)).not.toHaveProperty("referenceUrl");
 });

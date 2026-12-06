@@ -13,7 +13,7 @@ function Sources({ items, personId }: { items: AnswerEvidence[]; personId?: stri
         const person = item.relationshipId ?? personId;
         const type = {gmail:"Email",transcript:"Transcript",manual:"Manual entry",capture:"Saved memory"}[source.source];
         const label = type + " · " + source.label + " · " + homeInteractionDate(source.observedAt);
-        const href = source.href ?? (person && source.id && savedEvidenceHref(person, source.id));
+        const href = source.href ?? (person && source.id && savedEvidenceHref(person, source.id, item.claimId));
         return <p key={source.id ?? label}>{href ? <Link className="underline" href={href}>{label}</Link> : label}</p>;
       })}
     </li>)}</ul>
