@@ -16,7 +16,8 @@ import type { AnswerEvidence } from "./relationship-entry";
 type Search = NonNullable<DialogueContext["search"]>;
 const fresh = {awaiting:"Find someone in my network" as const};
 const reply = (message:string, dialogue:DialogueContext) => ({...localAnswer(message),dialogue});
-const near = /^(?:(?:which|who) of (?:those|these)(?: people)?(?: (?:live|are))? )?(near|within) (.+)$/i;
+// Contextual geography refinements keep the original search and every other filter.
+const near = /^(?:(?:(?:(?:which|who|any) of (?:those|these|them)(?: people)?|(?:which|any) ones)(?: (?:live|are))?|do any of (?:those|these|them)(?: people)? live|are any of (?:those|these|them)(?: people)?) )?(near|within) (.+)$/i;
 const recently = /^(?:only |which of (?:those|these) (?:have i |did i )?)?(?:people (?:i|you) )?(?:seen|met|spoken to|contacted)(?: in)? (?:the )?(?:last|past) (\d{1,3}) days$/i;
 
 // Recognize the full request so an extra industry, credential or availability
