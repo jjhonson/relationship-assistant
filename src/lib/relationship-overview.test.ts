@@ -132,7 +132,7 @@ describe("relationship overview", () => {
       fact("unknown", "Interest", "Hobby", "Unsourced claim", today, "missing"),
     );
     const groups = relationshipPortrait(p, today);
-    expect(groups.map((g) => g.label)).toEqual(["Interests & activities", "Family & life", "Shared history", "Earlier chapters"]);
+    expect(groups.map((g) => g.label)).toEqual(["Family & life", "Shared history", "Interests & activities", "Earlier chapters"]);
     expect(groups.find((g) => g.label === "Interests & activities")?.items[0].value).toBe("Enjoys playing guitar.");
     expect(groups.find((g) => g.label === "Earlier chapters")?.items[0].value).toContain("no longer fish");
     expect(JSON.stringify(groups)).not.toContain("Example Company");

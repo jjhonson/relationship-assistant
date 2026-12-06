@@ -2,7 +2,7 @@ import { relationshipVoice } from "./relationship-wording";
 import { currentFamilyFacts } from "./household-clarification";
 import type { RelationshipRecord, RelationshipSource } from "./relationship-record";
 import { CaptureModelError, readCaptureModelResponse } from "./capture-failure";
-import { relationshipContactFields } from "./relationship-overview";
+import { memoryAttribution, relationshipContactFields, undatedSourceWording } from "./relationship-overview";
 import { locationMeaning, locationDisplayLabel } from "./location-meaning";
 import { validPastDate } from "./connection-journey";
 import { homeInteractionDate } from "./home-view";
@@ -56,7 +56,7 @@ export function personAnswerEvidence(record:RelationshipRecord,today:string,quer
   const evidence:AnswerEvidence[]=[];
   const contacts=new Set<string>();
   function add(label:string,value:string,date:string,sources:AnswerEvidence["sources"],status?:string,claimId?:string){
-    if(!label.trim()||!value.trim()||value.length>1500||!validPastDate(date,today)||!sources.length)return;
+    if(!label.trim()||!value.trim()||value.length>1500||!validPastDate(date,today)||(!sources.length && status!==undatedSourceWording))return;
     evidence.push({id:"e"+(evidence.length+1),label:label.slice(0,160),value,observedAt:date,sources:sources.slice(0,5),...(claimId?{claimId}:{}),...(status?{status}:{})});
   }
   function sourceRows(ids:string[],date:string){
@@ -76,6 +76,10 @@ export function personAnswerEvidence(record:RelationshipRecord,today:string,quer
   for(const fact of currentFamilyFacts(record,today))if(!contacts.has(fact.id)){
     const meaning=locationMeaning(fact,known);
     const rows = sourceRows(fact.sourceIds,fact.lastObservedAt);
+    if (!rows.length && memoryAttribution(fact.sourceIds,fact.lastObservedAt,known,today)?.contextSourceIds) {
+      add(meaning?locationDisplayLabel(meaning):fact.label,fact.value,fact.lastObservedAt,[],undatedSourceWording);
+      continue;
+    }
     const uncertainSpeaker = rows.length && rows.every(row => known.get(row.id)?.speakerAttribution === "uncertain");
     add(meaning?locationDisplayLabel(meaning):fact.label,fact.value,fact.lastObservedAt,rows,
       meaning==="work"?"Workplace, not home":meaning==="profile"?"Profile geography, not proof of residence":meaning==="unspecified"?"Location meaning unclear; not evidence of residence":uncertainSpeaker ? "Speaker attribution uncertain" : undefined,"fact:"+fact.id);
@@ -136,6 +140,14 @@ export function summarizeEvidenceAnswer(text:string,evidence:AnswerEvidence[],to
   if(!evidence.length)return {message:unknown};
   const latest=[...evidence].sort((a,b)=>b.observedAt.localeCompare(a.observedAt));
   const first=latest[0];
+  const legacy = latest.filter(item => item.status === undatedSourceWording);
+  if (legacy.length) {
+    const exact = latest.filter(item => item.status !== undatedSourceWording);
+    const history = legacy.map(item => homeInteractionDate(item.observedAt)+" · "+item.label+" · "+item.value).join("\n");
+    if (!exact.length) return {message:"Your saved record lists "+history,note:undatedSourceWording};
+    const summary = summarizeEvidenceAnswer(text,exact,today);
+    return {...summary,note:[summary.note,"Also in the saved record: "+history+". "+undatedSourceWording].filter(Boolean).join(" ")};
+  }
   const sameField=alternativeField(first.label)&&latest.every(item=>lower(item.label)===lower(first.label));
   const values=[...new Set(latest.map(item=>item.value.trim()))];
   if (latest.every(item => /^spouse(?:[’']s name)?$/i.test(item.label))) {
@@ -243,12 +255,18 @@ export async function interpretRelationshipEntry(input:{text:string;record:Relat
   if(input.contactReviewOnly&&!allowContactReview)return answer("I couldn't resolve the contact update. Nothing was changed; your input is still here.",[],input.offlinePreview,true);
   // A correction proposal only needs the submission and selected identity,
   // not the person's existing private memories.
-  const evidence=input.contactReviewOnly?[]:personAnswerEvidence(input.record,input.today,text);
+  const available=input.contactReviewOnly?[]:personAnswerEvidence(input.record,input.today,text);
   const wording = relationshipVoice(input.record);
   function present(result: PersonEntryAnswer) {
     return {...result,message:wording(result.message),...(result.note ? {note:wording(result.note)} : {})};
   }
-  if(input.offlinePreview)return present(offlineLookup(text,evidence,input.record.personLabel,input.today));
+  // Resolve differently dated facts locally. They do not expand the evidence
+  // sent to a model, since their linked source cannot verify the wording.
+  if (input.offlinePreview || (guard==="question" && available.some(item=>item.status===undatedSourceWording))) {
+    const local = offlineLookup(text,available,input.record.personLabel,input.today);
+    if (input.offlinePreview || local.evidence.some(item=>item.status===undatedSourceWording)) return present(local);
+  }
+  const evidence = available.filter(item=>item.status!==undatedSourceWording);
   if(!options.apiKey)return answer("The relationship assistant is not configured. Nothing was changed.",[],false,true);
   const payload=await readCaptureModelResponse<{output?:Array<{content?:Array<{type?:string;text?:string}>}>}>(()=>(options.fetchImpl??fetch)("https://api.openai.com/v1/responses",{
     method:"POST",headers:{"Content-Type":"application/json",Authorization:"Bearer "+options.apiKey},
@@ -293,7 +311,7 @@ export async function interpretRelationshipEntry(input:{text:string;record:Relat
     // References establish source existence, not semantic entailment. Known
     // conflicts get a deterministic, qualified answer plus separate context.
     const fallback=summarizeEvidenceAnswer(text,selected,input.today);
-    if(hasAlternatives(selected)||selected.every(item => /^spouse$/i.test(item.label))||selected.some(item=>item.status==="User-confirmed value; not externally verified")||!usable(proposed))return present(answer(fallback.message,selected,false,false,fallback.note));
+    if(selected.some(item => item.status === undatedSourceWording)||hasAlternatives(selected)||selected.every(item => /^spouse$/i.test(item.label))||selected.some(item=>item.status==="User-confirmed value; not externally verified")||!usable(proposed))return present(answer(fallback.message,selected,false,false,fallback.note));
     return present(answer(proposed,selected,false,false,usable(proposedNote)?proposedNote:fallback.note));
   }
   if(result.intent==="change")return answer(unsupported,[],false,true);

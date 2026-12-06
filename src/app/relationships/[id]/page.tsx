@@ -98,7 +98,7 @@ export default async function RelationshipDetailPage({
   const portrait = relationshipPortrait(relationship, today);
   const history = relationshipInteractionHistory(relationship, capturedNotes, journeys, today);
   const lastConversation = history.find(entry=>entry.countsAsContact);
-  const shared = portrait.find(group=>group.label==="Shared history")?.items[0];
+  const shared = portrait.find(group=>group.label==="Shared history")?.items.find(item=>item.sourceId);
   const lastPromise = lastConversation?.sourceId && relationship.openLoops.find(loop =>
     loop.sourceIds.includes(lastConversation.sourceId!) && loop.status === "Open" && userOwnsCommitment(loop.owner, process.env.RELATIONSHIP_USER_LABEL ?? "Jason") &&
     (loop.userConfirmed || (!isConditionalIntention(loop.commitment) && !isRoutineCourtesy(loop.commitment))));
@@ -106,12 +106,13 @@ export default async function RelationshipDetailPage({
     lastConversation?.captureId ? capturedNotes.find(c => c.id === lastConversation.captureId)?.summary :
     lastConversation?.id.startsWith("event:") ? lastConversation.detail : undefined;
   const openPromises = relationship.openLoops.filter(loop=>loop.userConfirmed || (!isConditionalIntention(loop.commitment) && !isRoutineCourtesy(loop.commitment)));
+  const recordedTitles = contactFields.find(field=>field.label==="Title");
   const professional = contactFields.filter(field=>field.label==="Title" || field.label==="Company")
     .filter(field=>field.primary).sort((a,b)=>Number(b.label==="Title")-Number(a.label==="Title"));
   const savedConversation=relationship.sources.find(source=>source.id===meetingSaved&&source.id.startsWith("pasted:")&&source.source==="manual");
   const remembered = savedConversation ? conversationTakeaways(relationship,savedConversation) : [];
   const stats = relationshipConnectionStats(relationship, history, today);
-  const savedTopics = [shared, ...portrait.filter((group) => group.label !== "Earlier chapters").flatMap((group) => group.items.slice(0, 1))].filter((item,index,all) => item && all.indexOf(item) === index).slice(0,3).map(item => ({label:wording(item!.label),value:wording(item!.value,item===shared)}));
+  const savedTopics = [shared, ...portrait.filter((group) => group.label !== "Earlier chapters").flatMap((group) => group.items.slice(0, 1))].filter((item,index,all) => item && all.indexOf(item) === index).slice(0,3).map(item => ({label:wording(item!.label),value:wording(item!.value,item===shared)+(item!.contextSourceIds ? " (source unverified)" : "")}));
 
   return (
     <div className="mx-auto max-w-4xl space-y-7 pb-12">
@@ -166,6 +167,9 @@ export default async function RelationshipDetailPage({
           <div className="min-w-0">
             <h1 className="break-words text-2xl font-semibold tracking-tight text-stone-950 sm:text-3xl">{relationship.personLabel}</h1>
             {professional.length>0 && <p className="mt-1 text-stone-700">{professional.map(field => <span key={field.label} className="mr-3 inline-block">{field.label} · {field.primary!.value} <small>({homeInteractionDate(field.primary!.observedAt)})</small></span>)}</p>}
+            {recordedTitles && recordedTitles.values.length>1 && !recordedTitles.userConfirmedOn &&
+              <p className="text-sm text-stone-600">{recordedTitles.primary ? "Other recorded titles" : "Exact title unconfirmed"} · {
+                recordedTitles.values.filter(v=>v!==recordedTitles.primary).slice(0,2).map(v=>v.value).join(" / ")}</p>}
             {homeLocation && <p className="mt-1 text-sm text-stone-600">Home · {homeLocation.value}</p>}
             {shared && <p className="mt-2 text-sm">{wording(shared.value,true)} {shared.sourceId && <Link className="ra-inline-link underline" href={savedEvidenceHref(id,shared.sourceId)}>Source</Link>}</p>}
             {contextLabel && <p className="mt-1 text-sm text-stone-600" title={contextLabel.inferred ? "Suggested relationship context" : "Confirmed relationship context"}>

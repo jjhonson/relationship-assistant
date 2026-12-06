@@ -17,6 +17,7 @@ describe("relative plans in conversation preparation", () => {
     const prepare = (day:string) => prepareConversation(plan,[],day).message;
     expect(prepare("2026-11-29")).toContain("How are plans for the trip to the coast coming along?");
     expect(prepare("2026-12-02")).toContain("How are things looking for the trip to the coast?");
+    expect(prepare("2026-12-07")).toContain("the following week");
     expect(prepare("2026-12-07")).toContain("Did the trip to the coast go ahead?");
     expect(prepare("2026-12-07")).not.toMatch(/open promise|completed|did go ahead/i);
     expect(planFollowUp("Time away","I'm going to the coast next week.","2026-12-30","2027-01-03")).toContain("coming along");

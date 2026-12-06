@@ -99,7 +99,11 @@ export function normalizedContactValue(field:string,raw:string):{key:string;valu
     const compound=professionalRoles(value);
     if(compound.length>1)return {key:"roles:"+compound.map(item=>item.code).sort().join("+"),value:compound.map(item=>item.title).join(" & ")};
     const display=compactFieldText(value);
-    const titleKey = lower(display).replace(/^sr\.? /,"senior ").replace(/^(senior )?vp\b/,"$1vice president");
+    // Normalize separators only at the boundary of the same title and scope.
+    // Every department, level and remit word remains part of the key.
+    const titleKey = lower(display).replace(/^sr\.? /,"senior ").replace(/^svp\b/,"senior vice president")
+      .replace(/^(senior )?v\.?p\.?(?=\s|,|$)/,"$1vice president")
+      .replace(/^((?:senior )?vice president)(?:\s*[,–—-]\s*|\s+of\s+)(?:of\s+)?(?=[\p{L}])/u,"$1 ");
     return {key:titleKey,value:display};
   }
   if(field==="Location"){

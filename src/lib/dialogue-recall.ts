@@ -1,11 +1,12 @@
+import { selectPortrait } from "./portrait-selection";
 import { relationshipVoice } from "./relationship-wording";
-import { planFollowUp } from "./conversation-plans";
+import { datedPlanWording, planFollowUp } from "./conversation-plans";
 import type { RelationshipRecord } from "./relationship-record";
 import { promiseActor } from "./commitment-evidence";
 import { isConditionalIntention, isRoutineCourtesy } from "./contact-normalization";
 import { validPastDate } from "./connection-journey";
 import { conversationTakeaways } from "./conversation-takeaways";
-import { relationshipInteractionHistory, relationshipMemory } from "./relationship-overview";
+import { undatedSourceWording, relationshipInteractionHistory, relationshipMemory } from "./relationship-overview";
 import type { AnswerEvidence, PersonEntryAnswer } from "./relationship-entry";
 import { homeInteractionDate } from "./home-view";
 import { integrationTerm } from "./dialogue-intents";
@@ -67,15 +68,18 @@ export function prepareConversation(person: RelationshipRecord, captures: Captur
     evidence.push(...open);
   }
   const sections = ["Looking ahead", "Shared history", "Family & life", "Work & projects", "Interests & activities"];
-  const topics = sections.flatMap(section => observations.find(row => row.section === section && !shown.has(wording(row.value))) ?? []).slice(0,3);
+  const portrait = selectPortrait(observations);
+  const displayMemory = (row:{id:string;value:string}) => wording(row.id.startsWith("thread:") ? datedPlanWording(row.value) : row.value);
+  const topics = sections.flatMap(section => portrait.find(group => group.label===section)?.items.find(row => !shown.has(displayMemory(row))) ?? []).slice(0,3);
   for (const item of topics) {
-    const source = sources.get(item.sourceId)!;
-    lines.push(homeInteractionDate(item.date) + " · " + wording(item.label) + " · " + wording(item.value));
+    const source = item.sourceId ? sources.get(item.sourceId) : undefined;
+    lines.push(homeInteractionDate(item.date) + " · " + wording(item.label) + " · " + displayMemory(item) + (source ? "" : " ("+undatedSourceWording+")"));
     evidence.push({id:item.id,claimId:item.id, label:item.label, value:item.value, observedAt:item.date, relationshipId:person.id,
-      sources:[{id:source.id,label:source.label,source:source.source,observedAt:source.observedAt}]});
+      sources:source ? [{id:source.id,label:source.label,source:source.source,observedAt:source.observedAt}] : [], ...(source ? {} : {status:undatedSourceWording})});
   }
-  const developments = observations.filter(item => item.section === "Looking ahead");
-  const question = developments.map(item => planFollowUp(item.label,item.value,sources.get(item.sourceId)?.assumedMeetingYear ? "" : item.date,today)).find(Boolean);
+  const developments = observations.filter(item => item.sourceId && item.section === "Looking ahead");
+  const events = [...developments,...observations.filter(item=>item.sourceId && item.category==="Thread" && item.section==="Earlier chapters")];
+  const question = events.map(item => planFollowUp(item.label,item.value,sources.get(item.sourceId ?? "")?.assumedMeetingYear ? "" : item.date,today)).find(Boolean);
   if (question) lines.push("You could ask, “" + wording(question) + "”");
   else if (developments[0]) lines.push("You could ask, “How are things going with " + wording(developments[0].label) + "?”");
   if (!last && !promises.length && !topics.length) lines.push("I don’t have a specific topic or open promise to bring into your conversation with " + person.personLabel + " yet.");

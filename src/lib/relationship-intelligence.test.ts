@@ -61,7 +61,9 @@ describe("shared relationship understanding", () => {
     const {person,source} = scenario();
     for (let i=0;i<30;i++) person.durableFacts.push({id:"activity"+i,label:"Golf",value:"Practice course "+i,
       category:"Interest",firstObservedAt:source.observedAt,lastObservedAt:source.observedAt,sourceIds:[source.id]});
-    expect(relationshipPortrait(person,today).flatMap(g=>g.items).filter(i=>i.label==="Golf")).toHaveLength(2);
+    const golf = relationshipPortrait(person,today).flatMap(g=>g.items).filter(i=>i.label==="Golf");
+    expect(golf).toHaveLength(1);
+    expect(golf[0].related).toHaveLength(1);
     expect(relationshipMemory(person,today).filter(r=>r.label==="Golf")).toHaveLength(30);
   });
   it("preserves distinct appointments described by the same executive title", () => {

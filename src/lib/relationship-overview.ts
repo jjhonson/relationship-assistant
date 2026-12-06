@@ -1,3 +1,4 @@
+import { resolvedDevelopment, selectPortrait } from "./portrait-selection";
 import { currentFamilyFacts } from "./household-clarification";
 import type { CityLookup } from "./geonames-lookup";
 import type { CaptureEvent } from "./capture";
@@ -48,7 +49,8 @@ export type ContactField = {
   userConfirmedOn?: string;
   newerContradiction?: boolean;
 };
-export type MemoryLine = { sourceId?: string; id: string; value: string; date: string; label: string };
+export const undatedSourceWording = "The exact source for this wording is unavailable.";
+export type MemoryLine = { sourceId?: string; contextSourceIds?: string[]; related?: MemoryLine[]; id: string; value: string; date: string; label: string };
 export type PortraitGroup = { label: string; items: MemoryLine[] };
 export type RelationshipHistoryEntry = {
   id: string;
@@ -211,6 +213,10 @@ export function relationshipContactFields(record: RelationshipRecord, today: str
       const distinctKey = key + (scoped && original ? ":" + normalized(original) : "");
       const prior = distinct.get(distinctKey);
       if (!prior) { distinct.set(distinctKey, item); continue; }
+      if (field.label === "Title" && prior.value !== item.value) {
+        for (const obs of prior.observations) obs.originalValue ??= prior.value;
+        for (const obs of item.observations) obs.originalValue ??= item.value;
+      }
       const observations = new Map(prior.observations.map((source) => [source.id, source]));
       for (const source of item.observations) {
         const previous=observations.get(source.id);
@@ -292,16 +298,29 @@ export function relationshipContextSummary(record: RelationshipRecord, details: 
   return [...threads.sort(byDate).slice(0, 2), ...facts.sort(byDate)].slice(0, 5);
 }
 
+/** A fact's own date and the date of a linked source are independent in v1.
+ * An earlier or later source can be inspected as context, never as a citation
+ * for wording observed on a different date. */
+export function memoryAttribution(ids:string[], day:string, known:Map<string,RelationshipSource>, today:string) {
+  if (!validPastDate(day,today)) return;
+  const linked = evidenceFor(ids,known,today);
+  const dated = linked.filter(source => source.observedAt === day);
+  const reliable = (source:RelationshipSource) => !source.speakerAttribution && !source.uncertainInteractionDate;
+  const exact = dated.find(reliable);
+  if (exact) return {sourceId:exact.id};
+  const context = linked.filter(reliable);
+  if (!dated.length && context.length) return {contextSourceIds:context.map(source => source.id)};
+}
+
 /** All projected lines refer to a particular person's retained, dated observation.
  * Selection for a portrait or a briefing never changes the underlying memory. */
 export function relationshipMemory(record: RelationshipRecord, today: string) {
   const known = new Map(record.sources.map(source => [source.id, source]));
-  const rows: Array<MemoryLine & { section: string; sourceId: string; category: string }> = [];
+  const rows: Array<MemoryLine & { section: string; category: string }> = [];
   function add(id: string, label: string, value: string, day: string, ids: string[], section: string, category: string) {
-    const source = ids.map(id => known.get(id)).find(s => s?.observedAt === day &&
-      !s.speakerAttribution && !s.uncertainInteractionDate);
-    if (!source || !validPastDate(day, today) || !label.trim() || !value.trim()) return;
-    rows.push({id, label: label.trim(), value: value.trim(), date: day, sourceId: source.id, section, category});
+    const attribution = memoryAttribution(ids,day,known,today);
+    if (!attribution || !label.trim() || !value.trim()) return;
+    rows.push({id, label:label.trim(), value:value.trim(), date:day, ...attribution, section, category});
   }
   for (const fact of currentFamilyFacts(record,today)) {
     if (relationshipContactFieldForFact(fact, known)) continue;
@@ -309,7 +328,7 @@ export function relationshipMemory(record: RelationshipRecord, today: string) {
     const label = meaning ? locationDisplayLabel(meaning) : fact.label;
     let section = "";
     if (/^(?:shared history|shared experiences?|how we met|our history)$/i.test(label)) section = "Shared history";
-    else if (/^(?:former|past|previous|earlier) /i.test(label)) section = "Earlier chapters";
+    else if (/^(?:former|past|previous|earlier) /i.test(label) || (/\b(?:plan|trip|request)\b/i.test(label) && resolvedDevelopment(fact.value))) section = "Earlier chapters";
     else if (fact.category === "Family") section = "Family & life";
     else if (meaning === "work" || fact.category === "Work" || /\b(?:professional expertise|project experience)\b/i.test(label)) section = "Work & projects";
     else if (fact.category === "Interest") section = "Interests & activities";
@@ -318,41 +337,13 @@ export function relationshipMemory(record: RelationshipRecord, today: string) {
     add("fact:" + fact.id, label, fact.value, fact.lastObservedAt, fact.sourceIds, section, fact.category);
   }
   for (const thread of record.activeThreads) {
-    add("thread:" + thread.id, thread.topic, thread.state, thread.lastObservedAt, thread.sourceIds, "Looking ahead", "Thread");
+    add("thread:" + thread.id, thread.topic, thread.state, thread.lastObservedAt, thread.sourceIds, resolvedDevelopment(thread.state) ? "Earlier chapters" : "Looking ahead", "Thread");
   }
   return rows.sort((a,b) => b.date.localeCompare(a.date));
 }
 
 export function relationshipPortrait(record: RelationshipRecord, today: string): PortraitGroup[] {
-  const rows = relationshipMemory(record, today);
-  const used = new Set<string>();
-  const order = ["Interests & activities", "Family & life", "Shared history", "Looking ahead",
-    "Work & projects", "Earlier chapters", "Places & plans"];
-  const groups = order.map(label => {
-    const items: MemoryLine[] = [];
-    const perSubject = new Map<string, number>();
-    for (const row of rows.filter(row => row.section === label)) {
-      if (/^(?:start date|end date|date|transcription|transcription note|timestamp|meeting venue)$/i.test(row.label) ||
-          /^(?:present|\d{4}(?:-\d\d){0,2})$/i.test(row.value)) continue;
-      const subject = normalized(row.label);
-      const key = normalized(row.value).replace(/[.!]$/, "") +
-        (row.category === "Location" || row.category === "Family" || /location/i.test(subject) ? ":" + subject : "");
-      if (used.has(key) || (perSubject.get(subject) ?? 0) >= 2) continue;
-      used.add(key);
-      perSubject.set(subject, (perSubject.get(subject) ?? 0) + 1);
-      items.push(row);
-      if (items.length === 3) break;
-    }
-    return {label, items};
-  }).filter(group => group.items.length);
-  // Allocate the first eight lines across subjects before taking a second
-  // or third from a section. A long list of hobbies cannot crowd out family.
-  const selected = new Set<string>();
-  for (let level=0;level<3;level++) for (const group of groups) {
-    const row = group.items[level];
-    if (row && selected.size < 8) selected.add(row.id);
-  }
-  return groups.map(group => ({...group,items:group.items.filter(row=>selected.has(row.id))})).filter(group=>group.items.length);
+  return selectPortrait(relationshipMemory(record,today));
 }
 
 /** Saved interaction history is not a raw transcript archive. Never turn an

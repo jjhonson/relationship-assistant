@@ -198,6 +198,22 @@ def check(browser, width, captures):
         assert "One person" in answer.inner_text() and "Avery Lake" not in answer.inner_text()
         done()
 
+    page.get_by_role("button", name=re.compile("^Prepare for a conversation")).click()
+    enter("I meant Avery Lake.", True)
+    expect(turns.last).to_have_text("You I meant Avery Lake.")
+    expect(answer).to_contain_text("Did the trip to the coast go ahead?")
+    expect(answer).to_contain_text("You had received the field journal.")
+    done()
+    open_person("Avery Lake")
+    portrait = page.locator(".ra-portrait")
+    expect(portrait.locator("summary").filter(has_text="Golf · Plays golf every Sunday")).to_have_count(1)
+    expect(portrait.locator("summary").filter(has_text="Cedar Bay")).to_have_count(0)
+    legacy = portrait.locator("summary").filter(has_text="textile conservation")
+    expect(legacy).to_contain_text("Source unverified")
+    legacy.click()
+    expect(portrait.get_by_text(re.compile("The exact source for this wording is unavailable"))).to_be_visible()
+    expect(portrait.get_by_role("link", name=re.compile("Linked background"))).to_be_visible()
+
     open_person("Quinn Reed")
     suggestion = button("Clarify household relationship")
     if width == 1280:

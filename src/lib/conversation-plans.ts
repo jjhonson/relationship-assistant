@@ -32,6 +32,14 @@ function planWindow(state: string, observed: string) {
   }
 }
 
+/** Relative wording in a dated saved interpretation describes the conversation
+ * week, even if the reader opens the record months later. */
+export function datedPlanWording(value:string) {
+  const text = statedTrip(value)?.state ?? value;
+  return text.replace(/^Plans to go to (.+) next (week|month)[.!]?$/i,
+    (_,place:string,period:string) => "Planned to go to "+place+" the following "+period.toLowerCase());
+}
+
 export function planFollowUp(topic: string, state: string, observed: string, today: string) {
   const trip = statedTrip(state);
   const subject = (trip?.topic ?? topic).replace(/^Trip to /,"trip to ");

@@ -1,3 +1,5 @@
+import { datedPlanWording } from "./conversation-plans";
+import { extractionFragment } from "./portrait-selection";
 import { relationshipVoice } from "./relationship-wording";
 import { promiseActor } from "./commitment-evidence";
 import { isConditionalIntention, isRoutineCourtesy } from "./contact-normalization";
@@ -24,7 +26,7 @@ export function conversationTakeaways(record: RelationshipRecord, source: Relati
   const fulfilled = (record.actionableMemoryFeedback ?? []).filter(f => f.completionEvidence?.sourceId === source.id)
     .map(f => ({label: "Later evidence suggests fulfillment", value: f.originalText}));
   const yours = (source.ownerObservations ?? []).map(o => ({label: "Your " + o.kind.toLowerCase(), value: o.value}));
-  const facts = record.durableFacts.filter(f => linked(f.sourceIds,f.lastObservedAt) &&
+  const facts = record.durableFacts.filter(f => linked(f.sourceIds,f.lastObservedAt) && !extractionFragment(f.label,f.value,f.category) &&
     !before?.durableFacts.some(old => old.category === f.category && key(old.label) === key(f.label) && key(old.value) === key(f.value)))
     .sort((a,b) => Number(b.category === "Family") - Number(a.category === "Family"))
     .map(f => ({label: f.label, value: f.value}));
@@ -37,7 +39,7 @@ export function conversationTakeaways(record: RelationshipRecord, source: Relati
       const item = group[i];
       if (!item || !item.value.trim() || seen.has(key(item.label + " " + item.value))) continue;
       seen.add(key(item.label + " " + item.value));
-      result.push({label:wording(item.label),value:wording(item.value,group === yours)});
+      result.push({label:wording(item.label),value:wording(group===threads ? datedPlanWording(item.value) : item.value,group === yours)});
       if (result.length === 5) break;
     }
   }
