@@ -1,3 +1,4 @@
+import { planFollowUp } from "./conversation-plans";
 import type { RelationshipRecord } from "./relationship-record";
 import { promiseActor } from "./commitment-evidence";
 import { isConditionalIntention, isRoutineCourtesy } from "./contact-normalization";
@@ -11,26 +12,6 @@ import type { CaptureEvent } from "./capture";
 
 export function localAnswer(message: string, evidence: AnswerEvidence[] = []): PersonEntryAnswer {
   return {state:"answer",message,evidence,offline:false,retainInput:false};
-}
-
-function followUpQuestion(topic: string, state: string, observed: string, today: string) {
-  if (/\b(?:trip|visit|travel|race|conference|vacation)\b/i.test(topic) && /\b(?:plan|planning|planned|plans|hopes?|scheduled)\b/i.test(state)) {
-    // Date the event only when the wording links the timing to the plan.
-    // A source or booking date can precede a trip that is still in the future.
-    const dates = [...state.matchAll(/\b(?:for|on|starting|departing) (\d{4}-\d{2}-\d{2})\b/ig)];
-    const allDates = state.match(/\b\d{4}-\d{2}-\d{2}\b/g) ?? [];
-    const day = dates.length === 1 && allDates.length === 1 ? dates[0][1] : "";
-    let start = validPastDate(day,day) ? day : "", end = start;
-    if (!start && !allDates.length && /\bnext month[.!]?$/i.test(state)) {
-      const month = new Date(observed+"T00:00:00Z");
-      start = new Date(Date.UTC(month.getUTCFullYear(),month.getUTCMonth()+1,1)).toISOString().slice(0,10);
-      end = new Date(Date.UTC(month.getUTCFullYear(),month.getUTCMonth()+2,0)).toISOString().slice(0,10);
-    }
-    if (end && end < today) return "Did the " + topic + " go ahead? How did it go?";
-    if (start && start >= today) return "How are plans for the " + topic + " coming along?";
-    return "How are things looking for the " + topic + "?";
-  }
-  return "How are things going with " + topic + "?";
 }
 
 export function prepareConversation(person: RelationshipRecord, captures: CaptureEvent[], today: string) {
@@ -91,8 +72,10 @@ export function prepareConversation(person: RelationshipRecord, captures: Captur
     evidence.push({id:item.id,claimId:item.id, label:item.label, value:item.value, observedAt:item.date, relationshipId:person.id,
       sources:[{id:source.id,label:source.label,source:source.source,observedAt:source.observedAt}]});
   }
-  const thread = observations.find(item => item.section === "Looking ahead");
-  if (thread) lines.push("You could ask, “" + followUpQuestion(thread.label,thread.value,thread.date,today) + "”");
+  const developments = observations.filter(item => item.section === "Looking ahead");
+  const question = developments.map(item => planFollowUp(item.label,item.value,sources.get(item.sourceId)?.assumedMeetingYear ? "" : item.date,today)).find(Boolean);
+  if (question) lines.push("You could ask, “" + question + "”");
+  else if (developments[0]) lines.push("You could ask, “How are things going with " + developments[0].label + "?”");
   if (!last && !promises.length && !topics.length) lines.push("I don’t have a specific topic or open promise to bring into your conversation with " + person.personLabel + " yet.");
   return localAnswer(lines.join("\n\n"), evidence);
 }

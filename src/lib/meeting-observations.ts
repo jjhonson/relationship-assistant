@@ -1,3 +1,4 @@
+import { statedTrip } from "./conversation-plans";
 import type { InteractionExtraction } from "./relationship-record";
 
 export type OwnerObservation = { kind: "Interest" | "Project" | "Analogy" | "Experience" | "Plan" | "Idea" | "Ambition"; value: string; correctedAt?: string };
@@ -66,6 +67,8 @@ export function extractAttributedTurns(turns: string) {
       continue;
     }
     const text = statement.replace(/[.!]$/, "");
+    const trip = statedTrip(statement);
+    if (trip) extraction.activeThreads.push({existingThreadId:"",...trip,whyItMatters:"",nextChangeSignal:""});
     const facts: Array<[RegExp, string, InteractionExtraction["durableFacts"][number]["category"]]> = [
       [/^My spouse(?:'s|’s) name is (.+)$/i, "Spouse", "Family"],
       [/^My child(?:'s|’s) name is (.+)$/i, "Child", "Family"],

@@ -1,0 +1,40 @@
+import { describe, expect, it } from "vitest";
+import { createManualRelationshipRecord, mergeInteractionIntoRelationship } from "./relationship-record";
+import { extractAttributedTurns } from "./meeting-observations";
+import { prepareConversation } from "./dialogue-recall";
+import { planFollowUp } from "./conversation-plans";
+
+const empty = createManualRelationshipRecord("Aster Bay");
+function conversation(text:string, day:string, record=empty) {
+  const {extraction} = extractAttributedTurns(text);
+  return mergeInteractionIntoRelationship(record,extraction,{id:"pasted:fixture-"+day,source:"manual",observedAt:day,label:"Fictional discussion"},new Date("2026-12-16T18:00:00Z"));
+}
+describe("relative plans in conversation preparation", () => {
+  it("anchors next week to the attributed discussion and leaves the outcome open", () => {
+    const plan = conversation("Me: Good to see you.\nThem: I’m going to the coast next week.","2026-11-27");
+    expect(plan.openLoops).toEqual([]);
+    expect(plan.activeThreads).toHaveLength(1);
+    const prepare = (day:string) => prepareConversation(plan,[],day).message;
+    expect(prepare("2026-11-29")).toContain("How are plans for the trip to the coast coming along?");
+    expect(prepare("2026-12-02")).toContain("How are things looking for the trip to the coast?");
+    expect(prepare("2026-12-07")).toContain("Did the trip to the coast go ahead?");
+    expect(prepare("2026-12-07")).not.toMatch(/open promise|completed|did go ahead/i);
+    expect(planFollowUp("Time away","I'm going to the coast next week.","2026-12-30","2027-01-03")).toContain("coming along");
+  });
+  it("uses explicit later changes and completion, and keeps a booking separate from departure", () => {
+    const plan = conversation("Them: I'm going to the coast next week.","2026-11-27");
+    for (const [update,question] of [["I postponed my trip to the coast.","change of plans"],["I got back from my trip to the coast.","What stood out"]]) {
+      const changed = conversation("Them: "+update,"2026-12-03",plan);
+      expect(changed.activeThreads).toHaveLength(1);
+      expect(changed.activeThreads[0].sourceIds).toHaveLength(2);
+      expect(prepareConversation(changed,[],"2026-12-10").message).toContain(question);
+      expect(prepareConversation(changed,[],"2026-12-10").message).not.toContain("go ahead?");
+    }
+    for (const state of ["Planning to book the cabin trip next week", "Planning the trip next week or next month", "The trip was originally planned for 2026-11-29"]) {
+      expect(planFollowUp("Cabin trip",state,"2026-11-27","2026-12-10")).not.toContain("go ahead?");
+    }
+    const ambiguous=conversation("Them: Imagine I'm going to the coast next week.","2026-11-27");
+    expect(ambiguous.activeThreads).toEqual([]);
+    expect(prepareConversation(empty,[],"2026-12-10").message).toContain("don’t have a specific topic");
+  });
+});
