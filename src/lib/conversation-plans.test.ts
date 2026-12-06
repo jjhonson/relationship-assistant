@@ -34,6 +34,9 @@ describe("relative plans in conversation preparation", () => {
     for (const state of ["Planning to book the cabin trip next week", "Planning the trip next week or next month", "The trip was originally planned for 2026-11-29"]) {
       expect(planFollowUp("Cabin trip",state,"2026-11-27","2026-12-10")).not.toContain("go ahead?");
     }
+    for (const state of ["The visit may have been postponed", "Not sure they completed the trip", "A cancellation was possible if the trip was rescheduled"]) {
+      expect(planFollowUp("Coast trip",state,"2026-11-27","2026-12-10")).toBe("How are things looking for the Coast trip?");
+    }
     const ambiguous=conversation("Them: Imagine I'm going to the coast next week.","2026-11-27");
     expect(ambiguous.activeThreads).toEqual([]);
     expect(prepareConversation(empty,[],"2026-12-10").message).toContain("don’t have a specific topic");

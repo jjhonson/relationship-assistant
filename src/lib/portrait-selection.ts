@@ -1,3 +1,4 @@
+import { uncertainOutcome } from "./conversation-plans";
 import type { MemoryLine, PortraitGroup } from "./relationship-overview";
 
 type Row = MemoryLine & {section:string; category:string};
@@ -21,7 +22,7 @@ export function extractionFragment(label:string, value:string, category:string) 
 
 const resolved = /\b(?:cancel(?:l)?ed|called off|completed|fulfilled|finished|received|returned from|got back from|went on)\b/i;
 export function resolvedDevelopment(state:string) {
-  return resolved.test(state) && !/\b(?:if|once|when|might|not|never|hopes?|plans?|waiting|hasn['’]t|hadn['’]t|before|after)\b/i.test(state);
+  return resolved.test(state) && !uncertainOutcome.test(state) && !/\b(?:plans?|before|after)\b/i.test(state);
 }
 function priority(row:Row) {
   if (/\b(?:caregiving|family care|recovery|diagnosis)\b/i.test(row.label) || familyRoles.test(row.label)) return 3;

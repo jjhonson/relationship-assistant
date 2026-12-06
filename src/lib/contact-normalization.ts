@@ -66,7 +66,7 @@ export function professionalRole(value:string):ProfessionalRole|null {
     // Recognize a narrowly formatted CURRENT profile experience sentence.
     // Past or speculative roles, multiple roles and unknown employers stay distinct.
     if(status!=="former"&&lower(text).startsWith(name+" at ") &&
-       /^.+,\s*(?:full-time|part-time|contract),\s*[A-Za-z]{3,9} \d{4}\s*[-–—]\s*Present(?:\s+as listed in the profile)?$/i.test(text.slice(role.title.length+4))) {
+       /^[\p{L}\p{N}][\p{L}\p{N} .&’\x27-]{0,95},\s*(?:full-time|part-time|contract),\s*[A-Za-z]{3,9} \d{4}\s*[-–—]\s*Present(?:\s+as listed in the profile)?$/iu.test(text.slice(role.title.length+4))) {
       return {...role,seniority:"C-suite",status:"current"};
     }
   }

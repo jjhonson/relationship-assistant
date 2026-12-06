@@ -12,6 +12,9 @@ export function statedTrip(statement: string) {
   if (update) return {topic:"Trip to "+update[2],state:update[1][0].toUpperCase()+update[1].slice(1)+" the trip to "+update[2]};
 }
 
+// Speculation, negation and conditional clauses cannot establish an outcome.
+export const uncertainOutcome = /\b(?:if|whether|maybe|may|might|would|could|possibly|once|when|unsure|unclear|not|never|(?:hasn|hadn|wasn|isn|didn|haven)['’]t|hoping|hopes?|waiting)\b/i;
+
 function planWindow(state: string, observed: string) {
   // Mixed timing, a booking deadline or a reschedule needs more evidence.
   const dates = state.match(/\b\d{4}-\d{2}-\d{2}\b/g) ?? [];
@@ -46,10 +49,12 @@ export function planFollowUp(topic: string, state: string, observed: string, tod
   const wording = trip?.state ?? state;
   const event = /\b(?:trip|visit|travel|race|conference|vacation|holiday|outing|journey)\b/i.test(subject+" "+wording);
   if (!event) return;
+  if (uncertainOutcome.test(wording) && !/^(?:did not go|didn['’]t go)\b/i.test(wording))
+    return "How are things looking for the "+subject+"?";
   if (/\b(?:cancel(?:ed|led)|postponed|called off|reschedul(?:ed|ing)|no longer|decided against|changed plans|didn['’]t go|did not go)\b/i.test(wording))
     return "How are things looking after the change of plans?";
   if (/\b(?:returned from|got back from|went on|finished|completed|back from) (?:the |a |my |their |her |his )?(?:[\p{L}-]+ ){0,2}(?:trip|visit|race|conference|vacation|holiday|outing|journey)\b/iu.test(wording) &&
-      !/\b(?:if|maybe|might|would|once|when|not|never|hasn['’]t|book(?:ing|ed)?|reservation)\b/i.test(wording)) return "What stood out about the "+subject+"?";
+      !/\b(?:book(?:ing|ed)?|reservation)\b/i.test(wording)) return "What stood out about the "+subject+"?";
   if (!/\b(?:plans?|planning|planned|hopes?|scheduled|going|heading|travel(?:l)?ing)\b/i.test(wording)) return;
   const window = planWindow(wording,observed);
   if (window && window.end < today) return "Did the "+subject+" go ahead? How did it go?";
