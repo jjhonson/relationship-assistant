@@ -1,3 +1,4 @@
+import { currentFamilyFacts } from "./household-clarification";
 import type { RelationshipRecord, RelationshipSource } from "./relationship-record";
 import { CaptureModelError, readCaptureModelResponse } from "./capture-failure";
 import { relationshipContactFields } from "./relationship-overview";
@@ -71,7 +72,7 @@ export function personAnswerEvidence(record:RelationshipRecord,today:string,quer
           "Other observation; does not replace the user-confirmed value"
         : !field.primary?"Unresolved alternatives":item.value===field.primary.value?"Most recently recorded; not verified current":"Other recorded value; may still be valid");
   }
-  for(const fact of record.durableFacts)if(!contacts.has(fact.id)){
+  for(const fact of currentFamilyFacts(record,today))if(!contacts.has(fact.id)){
     const meaning=locationMeaning(fact,known);
     const rows = sourceRows(fact.sourceIds,fact.lastObservedAt);
     const uncertainSpeaker = rows.length && rows.every(row => known.get(row.id)?.speakerAttribution === "uncertain");

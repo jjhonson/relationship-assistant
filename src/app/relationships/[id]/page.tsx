@@ -17,6 +17,7 @@ import { userOwnsCommitment } from "@/lib/connection-subjects";
 import MemoryCorrectionForm from "./MemoryCorrectionForm";
 import ConnectionJournal from "./ConnectionJournal";
 import { relationshipContactFields, relationshipContextLabel, lastContactDescription, relationshipPortrait, relationshipInteractionHistory } from "@/lib/relationship-overview";
+import { householdMembers } from "@/lib/household-clarification";
 import { conversationTakeaways } from "@/lib/conversation-takeaways";
 import ContactCard from "./ContactCard";
 import { localCityLookup } from "@/lib/geonames-local";
@@ -98,6 +99,7 @@ export default async function RelationshipDetailPage({
   const contextLabel = relationshipContextLabel(relationship, today);
   const lastContact = lastContactDescription(relationship, today);
   const cadence = relationshipCadence(relationship, today);
+  const unconfirmedMember = householdMembers(relationship,today).find(member => !member.confirmed);
   const portrait = relationshipPortrait(relationship, today);
   const history = relationshipInteractionHistory(relationship, capturedNotes, journeys, today);
   const lastConversation = history.find(entry=>entry.countsAsContact);
@@ -208,6 +210,8 @@ export default async function RelationshipDetailPage({
           ":" + (relationship.dismissedConnectionSubjects?.length ?? 0)}
         relationshipId={relationship.id} modelAvailable={Boolean(process.env.OPENAI_API_KEY)} savedTopics={savedTopics}>
         <PersonalPortrait record={relationship} groups={portrait.map(group => ({...group, items:group.items.filter(item => item.id !== shared?.id)})).filter(group => group.items.length)} today={today} />
+        {unconfirmedMember && <p className="text-sm text-stone-600">How is {unconfirmedMember.name} related to {relationship.personLabel}?
+          {" "}<AskHere>Clarify household relationship</AskHere></p>}
       </ConnectionSubjectsReview>
 
       {typeof evidence === "string" && (

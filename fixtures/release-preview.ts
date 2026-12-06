@@ -67,7 +67,7 @@ export function releasePreviewRecords() {
   rowan = meeting(rowan, "2026-11-15", {openLoops: [promise("Send the field guide")]});
 
   let quinn = meeting(person("Quinn Reed"), "2026-11-01", { openLoops: [promise("Send the trail map"), promise("Return the compass")],
-    durableFacts: [fact("Home city", "Springfield")] });
+    durableFacts: [fact("Home city", "Springfield"), {existingFactId:"",category:"Family",label:"Household member",value:"River"}] });
   quinn = imported(quinn, "sent", "2026-11-07", "I sent the trail map.", "quinn@example.test");
   quinn = imported(quinn, "sent", "2026-11-09", "I returned the compass.", "quinn@example.test");
   const review = reviewPersonGmailMemory(quinn);

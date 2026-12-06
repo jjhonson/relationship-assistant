@@ -1,3 +1,4 @@
+import { currentFamilyFacts } from "./household-clarification";
 import type { CityLookup } from "./geonames-lookup";
 import type { CaptureEvent } from "./capture";
 import { captureLocalDay } from "./capture-calendar";
@@ -293,7 +294,7 @@ export function relationshipMemory(record: RelationshipRecord, today: string) {
     if (!source || !validPastDate(day, today) || !label.trim() || !value.trim()) return;
     rows.push({id, label: label.trim(), value: value.trim(), date: day, sourceId: source.id, section, category});
   }
-  for (const fact of record.durableFacts) {
+  for (const fact of currentFamilyFacts(record,today)) {
     if (relationshipContactFieldForFact(fact, known)) continue;
     const meaning = locationMeaning(fact, known);
     const label = meaning ? locationDisplayLabel(meaning) : fact.label;
@@ -341,7 +342,14 @@ export function relationshipPortrait(record: RelationshipRecord, today: string):
     }
     return {label, items};
   }).filter(group => group.items.length);
-  return groups;
+  // Allocate the first eight lines across subjects before taking a second
+  // or third from a section. A long list of hobbies cannot crowd out family.
+  const selected = new Set<string>();
+  for (let level=0;level<3;level++) for (const group of groups) {
+    const row = group.items[level];
+    if (row && selected.size < 8) selected.add(row.id);
+  }
+  return groups.map(group => ({...group,items:group.items.filter(row=>selected.has(row.id))})).filter(group=>group.items.length);
 }
 
 /** Saved interaction history is not a raw transcript archive. Never turn an

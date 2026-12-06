@@ -2,12 +2,13 @@ import { addPattern, personalNote, prepPattern, starterFor, starterQuestions, ty
 import { localAnswer, prepareConversation } from "./dialogue-recall";
 import { reportsRoleAcceptance } from "./meeting-observations";
 import { isPersonName } from "./framed-meeting";
-import { addNamedPerson, saveHowWeMet, saveRoleUpdate, listCapturesForRelationship, savePersonalMoment } from "./relationship-store";
+import { confirmHouseholdRole, addNamedPerson, saveHowWeMet, saveRoleUpdate, listCapturesForRelationship, savePersonalMoment } from "./relationship-store";
 import type { RelationshipRecord } from "./relationship-record";
 import { looksLikePastedConversation } from "./conversational-capture";
 import { scopedInputGuard } from "./relationship-entry";
 import { localCaptureEvidence } from "./capture-calendar";
 import { personalGmailConfig, validPersonGmailId } from "./gmail/personal-session";
+import { householdProposal, householdStatement } from "./household-clarification";
 import { networkDiscovery } from "./network-discovery";
 import { localCityLookup } from "./geonames-local";
 
@@ -34,6 +35,18 @@ export async function handleDialogueTurn(input:Input, people:RelationshipRecord[
   if (!person && !input.moments && (searching || !state?.awaiting)) {
     const result = networkDiscovery(line,people,today,state,localCityLookup);
     if (result) return result;
+  }
+  if (person && !input.moments && !searching) {
+    const scope = {personId:person.id,personLabel:person.personLabel};
+    if (state?.household && state.personId===person.id && /^yes[.!]?$/i.test(line)) {
+      startingWrite();
+      const source = await confirmHouseholdRole(person.id,person.personLabel,state.household,input.submissionId);
+      return {state:"saved" as const, message:"Confirmed the household relationship.",dialogue:scope,
+        destination:"/relationships/"+encodeURIComponent(person.id)+"?evidence="+encodeURIComponent(source)+"#saved-evidence"};
+    }
+    const proposal = householdProposal(person,line,today);
+    if (proposal) return continueWith("Save "+proposal.name+" as "+person.personLabel+"’s "+proposal.role+"? Reply yes to confirm.",{...scope,household:proposal});
+    if (householdStatement(line)) return localAnswer("I couldn’t match that name to a single unconfirmed household member on this record.");
   }
   if (person && ((state?.offeredGmail && /^yes[.!]?$/i.test(line)) || /^(?:yes,? )?(?:use |check |import from |look in )?gmail[.!?]?$/i.test(line))) {
     const available = canReviewGmail(person.id);

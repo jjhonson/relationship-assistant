@@ -51,7 +51,8 @@ describe("shared relationship understanding", () => {
     }
     const title = relationshipContactFields(person,today).find(f=>f.label==="Title");
     expect(title?.primary).toBeNull();
-    expect(title?.values).toHaveLength(2);
+    expect(title?.values.map(item=>item.value)).toEqual(expect.arrayContaining(["Chief Financial Officer", ...["Juniper Lab","Copper Studio"].map(company=>"Chief Financial Officer at "+company+", part-time, Feb 2025–Present")]));
+    expect(title?.values).toHaveLength(3);
     const copy: RelationshipRecord = structuredClone(person);
     expect(relationshipContactFields(copy,today)).toEqual(relationshipContactFields(person,today));
   });

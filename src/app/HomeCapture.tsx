@@ -9,6 +9,7 @@ import type { HomePersonChoice } from "@/lib/home-identity";
 import { captureAttachmentAccept, classifyCaptureAttachment, clipboardPhoto, hasFileDrag, droppedCaptureFile } from "@/lib/capture-attachment";
 import type { PersonEntryAnswer } from "@/lib/relationship-entry";
 import type { ContactEditReview } from "@/lib/contact-edit-review";
+import { householdStatement } from "@/lib/household-clarification";
 import { shouldSubmitComposerKey } from "@/lib/composer-keyboard";
 import { composerSubmissionAvailable } from "@/lib/composer-availability";
 import { meetingHeaderDay, recentAssumedMeetingDay, parseMeetingExport } from "@/lib/meeting-export";
@@ -104,7 +105,7 @@ export default function HomeCapture({
   const attachmentRef = useRef<HTMLInputElement>(null);
   const localFrame = framedMeeting(text) ?? exportAssignment(text,contextPersonLabel || undefined,undefined,true);
   const canResolveMeeting = !!localFrame || hasAssignableExport(text);
-  const localTurn = networkQuestionAvailable && !photo && (!importedTextFile || canResolveMeeting || !!clarification) && (moments || !!dialogue.awaiting || !!dialogue.network ||
+  const localTurn = networkQuestionAvailable && !photo && (!importedTextFile || canResolveMeeting || !!clarification) && (moments || !!dialogue.awaiting || !!dialogue.household || (!!contextRelationshipId && !!householdStatement(text)) || !!dialogue.network ||
     reportsRoleAcceptance(text) || canResolveMeeting || !!clarification || !!starterFor(text) || personalNote.test(text) || addPattern.test(text) || prepPattern.test(text) || integrationTerm.test(text) || /^my moment:/i.test(text));
   const canSubmit = localTurn || composerSubmissionAvailable({text,captureAvailable,questionAvailable,networkQuestionAvailable,
     hasContext:!!contextRelationshipId,hasPhoto:!!photo,importedTextFile});
@@ -395,7 +396,7 @@ export default function HomeCapture({
   useImperativeHandle(ref, () => ({
     start: starter => send(starter, true), task,
     unfinished: () => !!(saving || importing || text || photo || clarification || contactReview || momentUrl ||
-      considerMoment || dialogue.awaiting || dialogue.introductionSource || dialogue.offeredGmail),
+      considerMoment || dialogue.household || dialogue.awaiting || dialogue.introductionSource || dialogue.offeredGmail),
   }));
 
   return (

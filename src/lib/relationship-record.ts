@@ -824,6 +824,10 @@ function mergeFacts(
     // Model-issued IDs are not authority to overwrite a different contact
     // value. Retain distinct dated title, employer and location observations.
     const compatible = (item: DurableRelationshipFact) => {
+      if (item.sourceIds.some(id => id.startsWith("household:"))) return false;
+      if (item.category === "Family" || fact.category === "Family") {
+        return item.category === fact.category && normalize(item.label) === normalize(fact.label) && normalize(item.value) === normalize(fact.value);
+      }
       const prior = locationMeaning(item,known);
       const priorWork=workContactField(item);
       const identityField = /^(?:(?:work|personal) )?email(?: address)?$/i;

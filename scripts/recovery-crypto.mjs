@@ -75,7 +75,7 @@ export function validateStore(document) {
         throw new Error("Connection evidence references a missing journal event.");
       }
       const [kind, id] = source.id.split(":");
-      if (["profile", "pasted", "introduction", "role-update", "contact-assertion"].includes(kind) && isUuid(id) && source.id === kind + ":" + id) request(id);
+      if (["profile", "pasted", "introduction", "role-update", "household", "contact-assertion"].includes(kind) && isUuid(id) && source.id === kind + ":" + id) request(id);
     }
     sourcesByPerson.set(person.id, ids);
     for (const source of sources) {

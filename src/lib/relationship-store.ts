@@ -17,6 +17,7 @@ import {
   type CaptureExtraction,
 } from "./capture";
 import { ownerObservation, type OwnerObservation } from "./meeting-observations";
+import { householdProposal, type HouseholdReview } from "./household-clarification";
 import { captureLocalDay } from "./capture-calendar";
 import { relationshipEditBasis, type EditableRelationshipField, createManualRelationshipRecord, commitmentCompletionCandidates, correctActionableMemory, mergeInteractionIntoRelationship, type InteractionExtraction,
   type RelationshipSource, type ActionableMemoryTarget,
@@ -163,13 +164,13 @@ function validateSubmissionId(id?: string) {
     throw new Error("Invalid private save request identifier.");
   }
 }
-type SubmissionKind = "pasted" | "contact-assertion" | "profile" | "role-update" | "introduction" | "capture" | "moment";
+type SubmissionKind = "pasted" | "contact-assertion" | "profile" | "role-update" | "introduction" | "household" | "capture" | "moment";
 
 /** One submission key identifies a single retention path and person. Runs
  * inside the mutation so concurrent requests cannot reuse it across paths. */
 function checkSubmissionScope(store: StoreFile, id:string | undefined, kind:SubmissionKind, personId?:string | null) {
   if (!id) return;
-  const prefixes = ["pasted", "contact-assertion", "profile", "role-update", "introduction"];
+  const prefixes = ["pasted", "contact-assertion", "profile", "role-update", "introduction", "household"];
   // Keep original v1 spellings readable. A differently cased spelling of an
   // already-used UUID must never mint another receipt, even on the same path.
   const conflicts = (saved: string | undefined, sameScope: boolean) =>
@@ -965,6 +966,33 @@ export async function saveHowWeMet(id:string, label:string, requestId:string, pl
       person.durableFacts.push({id:randomUUID(),category:"Other",label:"How we met",value:place,sourceIds:[sourceId],firstObservedAt:day,lastObservedAt:day});
       person.updatedAt = now;
     }
+    return sourceId;
+  });
+}
+
+export async function confirmHouseholdRole(personId:string, personLabel:string, review:HouseholdReview, requestId:string) {
+  validateSubmissionId(requestId);
+  return mutateStore(store => {
+    checkSubmissionScope(store,requestId,"household",personId);
+    const record = store.relationships.find(p => p.id===personId && p.personLabel===personLabel);
+    if (!record) throw new Error("The selected person changed.");
+    const now = new Date().toISOString();
+    const today = captureLocalDay(now);
+    const sourceId = "household:"+requestId;
+    const previous = record.durableFacts.find(f => f.sourceIds.includes(sourceId));
+    if (previous) {
+      if (previous.value!==review.name || previous.label.toLowerCase()!==review.role) throw new Error("This confirmation changed.");
+      return sourceId;
+    }
+    const checked = householdProposal(record,review.name+" is their "+review.role,today);
+    if (!checked || checked.factId!==review.factId || checked.name!==review.name || checked.priorSource!==review.priorSource ||
+        checked.role!==review.role) throw new Error("The household detail changed. Review it again.");
+    const existing = record.durableFacts.find(f=>f.sourceIds.includes(checked.priorSource));
+    if (existing?.label.toLowerCase()===checked.role) return checked.priorSource;
+    record.sources.push({id:sourceId,source:"manual",label:"Household relationship confirmed by you",observedAt:today});
+    record.durableFacts.push({id:randomUUID(),category:"Family",label:checked.role[0].toUpperCase()+checked.role.slice(1),
+      value:checked.name,firstObservedAt:today,lastObservedAt:today,sourceIds:[sourceId]});
+    record.updatedAt=now;
     return sourceId;
   });
 }
