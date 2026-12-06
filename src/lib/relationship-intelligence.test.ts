@@ -1,0 +1,59 @@
+import { describe, expect, it } from "vitest";
+import { releasePreviewRecords } from "../../fixtures/release-preview";
+import { relationshipMemory, relationshipPortrait, relationshipContactFields } from "./relationship-overview";
+import { conversationTakeaways } from "./conversation-takeaways";
+import { prepareConversation } from "./dialogue-recall";
+import type { RelationshipRecord } from "./relationship-record";
+
+const today = "2026-12-06";
+function scenario() {
+  const [person] = releasePreviewRecords();
+  const source = {id:"pasted:fictional-trip", observedAt:"2026-11-20", source:"manual" as const, label:"November conversation"};
+  person.sources.push(source);
+  person.activeThreads.push({id:"trip", topic:"Cabin trip", state:"Planning a cabin trip for 2026-12-01",
+    whyItMatters:"",nextChangeSignal:"",sourceIds:[source.id],lastObservedAt:source.observedAt});
+  person.openLoops.push({commitment:"Share the cabin map",owner:person.personLabel,status:"Open",sourceIds:[source.id]});
+  return {person, source};
+}
+describe("shared relationship understanding", () => {
+  it("keeps both sides of a conversation, dates a plan and leaves its outcome open", () => {
+    const {person,source} = scenario();
+    source.label = "Planning call";
+    expect(prepareConversation(person,[],today).message).toMatch(/Rowan Vale’s open promises.*share the cabin map/i);
+    expect(prepareConversation(person,[],today).message).toContain("Did the Cabin trip go ahead?");
+    expect(prepareConversation(person,[],"2026-11-21").message).toContain("How are plans for the Cabin trip coming along?");
+    source.observedAt = "2026-12-07";
+    expect(prepareConversation(person,[],today).message).not.toMatch(/cabin/i);
+  });
+  it("only highlights changes supported by the saved conversation, with separate attribution", () => {
+    const {person,source} = scenario();
+    const before = structuredClone(person);
+    person.sources.at(-1)!.ownerObservations = [{kind:"Plan",value:"Visit the pottery studio"}];
+    expect(conversationTakeaways(person,person.sources.at(-1)!,before)).toEqual([{label:"Your plan",value:"Visit the pottery studio"}]);
+    expect(conversationTakeaways(person,source)).toContainEqual({label:"Rowan Vale’s promise",value:"Share the cabin map"});
+    person.sources.at(-1)!.speakerAttribution = "uncertain";
+    expect(conversationTakeaways(person,person.sources.at(-1)!)).toEqual([]);
+    expect(prepareConversation(person,[],today).message).not.toMatch(/cabin/i);
+  });
+  it("bounds repeated subjects while retaining searchable, attributed detail", () => {
+    const {person,source} = scenario();
+    for (let i=0;i<30;i++) person.durableFacts.push({id:"activity"+i,label:"Golf",value:"Practice course "+i,
+      category:"Interest",firstObservedAt:source.observedAt,lastObservedAt:source.observedAt,sourceIds:[source.id]});
+    expect(relationshipPortrait(person,today).flatMap(g=>g.items).filter(i=>i.label==="Golf")).toHaveLength(2);
+    expect(relationshipMemory(person,today).filter(r=>r.label==="Golf")).toHaveLength(30);
+  });
+  it("preserves distinct appointments described by the same executive title", () => {
+    const {person,source} = scenario();
+    for (const company of ["Juniper Lab","Copper Studio"]) {
+      person.durableFacts.push({id:company,category:"Work",label:"Title",
+        value:"Chief Financial Officer at "+company+", part-time, Feb 2025–Present",firstObservedAt:source.observedAt,
+        lastObservedAt:source.observedAt,sourceIds:[source.id]});
+    }
+    const title = relationshipContactFields(person,today).find(f=>f.label==="Title");
+    expect(title?.primary).toBeNull();
+    expect(title?.values).toHaveLength(2);
+    const copy: RelationshipRecord = structuredClone(person);
+    expect(relationshipContactFields(copy,today)).toEqual(relationshipContactFields(person,today));
+  });
+});
+

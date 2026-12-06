@@ -89,13 +89,18 @@ export function professionalRoles(value:string):ProfessionalRole[]{
 export function normalizedContactValue(field:string,raw:string):{key:string;value:string} {
   const value=raw.trim();
   if(field==="Email")return {key:value.toLowerCase(),value};
+  if(field==="Company") {
+    const display = compact(value);
+    return {key:lower(display).replace(/\b(inc|ltd|corp)\.$/,"$1"),value:display};
+  }
   if(field==="Title"){
     const role=professionalRole(value);
     if(role&&role.status!=="former")return {key:"role:"+role.code,value:role.title};
     const compound=professionalRoles(value);
     if(compound.length>1)return {key:"roles:"+compound.map(item=>item.code).sort().join("+"),value:compound.map(item=>item.title).join(" & ")};
     const display=compactFieldText(value);
-    return {key:lower(display),value:display};
+    const titleKey = lower(display).replace(/^sr\.? /,"senior ").replace(/^(senior )?vp\b/,"$1vice president");
+    return {key:titleKey,value:display};
   }
   if(field==="Location"){
     const place=normalizePlace(compactFieldText(value));

@@ -826,6 +826,11 @@ function mergeFacts(
     const compatible = (item: DurableRelationshipFact) => {
       const prior = locationMeaning(item,known);
       const priorWork=workContactField(item);
+      const identityField = /^(?:(?:work|personal) )?email(?: address)?$/i;
+      if (identityField.test(fact.label.trim()) || identityField.test(item.label.trim())) {
+        return item.category === fact.category && normalize(item.label) === normalize(fact.label) &&
+          normalize(item.value) === normalize(fact.value);
+      }
       if(workField||priorWork)return workField===priorWork&&meaning===null&&prior===null&&item.value.trim()===fact.value.trim();
       if(meaning!==null||prior!==null)
         return meaning!==null&&prior===meaning&&normalize(item.value)===normalize(fact.value);

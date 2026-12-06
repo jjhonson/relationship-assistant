@@ -6,6 +6,7 @@ import { requirePrivateAlphaRuntime } from "@/lib/private-alpha-runtime";
 import { revalidatePath } from "next/cache";
 import { interpretConversationalCapture, introducedEmail, looksLikePastedConversation, type CaptureKind, type CaptureSource } from "@/lib/conversational-capture";
 import { suggestHomePerson, transcriptParticipantHint } from "@/lib/home-identity";
+import { conversationTakeaways } from "@/lib/conversation-takeaways";
 import type { DialogueContext } from "@/lib/dialogue-intents";
 import { canReviewGmail, handleDialogueTurn } from "@/lib/dialogue-turn";
 import { attributedMeeting, conflictingParticipant, hasAssignableExport, exportAssignment, framedMeeting, hasMeetingIntroduction, needsSpeakerLabels } from "@/lib/framed-meeting";
@@ -419,7 +420,11 @@ export async function submitHomeText(input: {
   const source = savedPerson?.sources.find(s=>s.id==="pasted:"+input.submissionId);
   const askOrigin = !!source && savedPerson?.sources.filter(s=>s.id.startsWith("pasted:")).length === 1 && !savedPerson.durableFacts.some(f=>/shared history|how we met/i.test(f.label));
   const offerGmail = !!source && !!savedPerson && !askOrigin && canReviewGmail(savedPerson.id);
-  const receiptText = frame && !options.apiKey ? "Recorded the meeting and recognized details using local phrase matching." : "Saved.";
+  const takeaways = savedPerson && source ? conversationTakeaways(savedPerson,source,known.find(p => p.id === savedPerson.id)) : [];
+  const receiptText = takeaways.length ? "Here’s what I’m taking away from this" + "\n" +
+    takeaways.map(row => "• " + row.label + " · " + row.value).join("\n") :
+    source ? (source.speakerAttribution ? "Conversation saved. Speaker attribution is uncertain." :
+      "Conversation saved. I have no distinct new takeaway to highlight.") : "Saved.";
   return { state: "saved" as const, destination: saved.destination,
     ...(savedPerson ? {dialogue:{personId:savedPerson.id,personLabel:savedPerson.personLabel,...(askOrigin ? {introductionSource:source.id} : {}),...(offerGmail ? {offeredGmail:true} : {})}} : {}),
     message:receiptText+(askOrigin ? " How did you meet?" : offerGmail ? " Would you like to review Gmail enrichment for this person?" : "") };

@@ -1,7 +1,10 @@
 import type { RelationshipRecord } from "./relationship-record";
-import { buildConnectionCandidates } from "./connection-subjects";
-import { relationshipInteractionHistory } from "./relationship-overview";
-import { personAnswerEvidence, type AnswerEvidence, type PersonEntryAnswer } from "./relationship-entry";
+import { promiseActor } from "./commitment-evidence";
+import { isConditionalIntention, isRoutineCourtesy } from "./contact-normalization";
+import { validPastDate } from "./connection-journey";
+import { conversationTakeaways } from "./conversation-takeaways";
+import { relationshipInteractionHistory, relationshipMemory, portraitWording } from "./relationship-overview";
+import type { AnswerEvidence, PersonEntryAnswer } from "./relationship-entry";
 import { homeInteractionDate } from "./home-view";
 import { integrationTerm } from "./dialogue-intents";
 import type { CaptureEvent } from "./capture";
@@ -10,45 +13,80 @@ export function localAnswer(message: string, evidence: AnswerEvidence[] = []): P
   return {state:"answer",message,evidence,offline:false,retainInput:false};
 }
 
+function followUpQuestion(topic: string, state: string, observed: string, today: string) {
+  if (/\b(?:trip|visit|travel|race|conference|vacation)\b/i.test(topic) && /\b(?:plan|planning|planned|plans|hopes?|scheduled)\b/i.test(state)) {
+    const dates = state.match(/\b\d{4}-\d{2}-\d{2}\b/g) ?? [];
+    if (dates.length === 1 && validPastDate(dates[0],dates[0])) {
+      if (dates[0] < today) return "Did the " + topic + " go ahead? How did it go?";
+      return "How are plans for the " + topic + " coming along?";
+    }
+    if (/\bnext month\b/i.test(state) && observed.slice(0,7) === today.slice(0,7)) return "How are plans for the " + topic + " coming along?";
+    return "What happened with the plans for the " + topic + "?";
+  }
+  return "How are things going with " + topic + "?";
+}
+
 export function prepareConversation(person: RelationshipRecord, captures: CaptureEvent[], today: string) {
   const evidence: AnswerEvidence[] = [];
   const lines: string[] = [];
   const sources = new Map(person.sources.map(source => [source.id, source]));
-  const last = relationshipInteractionHistory(person, captures, [], today)
-    .find(item => item.countsAsContact && !sources.get(item.sourceId ?? "")?.uncertainInteractionDate);
+  const observations = relationshipMemory(person, today);
+  const history = relationshipInteractionHistory(person, captures, [], today);
+  const last = history.find(item => {
+    if (!item.countsAsContact) return false;
+    if (item.captureId) {
+      const capture = captures.find(c => c.id === item.captureId);
+      return capture?.status === "interpreted" && capture.people.every(p => p.relationshipId === person.id && p.resolution !== "needs-review");
+    }
+    const source = sources.get(item.sourceId ?? "");
+    return source && !source.speakerAttribution && !source.uncertainInteractionDate &&
+      conversationTakeaways(person,source).length > 0;
+  });
+  const shown = new Set<string>();
   if (last) {
     const source = sources.get(last.sourceId ?? "");
-    lines.push("Your last saved contact with " + person.personLabel + " was " + homeInteractionDate(last.date) +
-      (source?.assumedMeetingYear ? " (year inferred)." : "."));
-    evidence.push({id:"last", label:"Last recorded contact", value:last.detail, observedAt:last.date, relationshipId:person.id,
-      sources:[{id:last.sourceId, label:last.label, source:source?.source ?? "capture", observedAt:last.date,
+    const discussion = source ? conversationTakeaways(person,source)
+      .filter(item => !/promise|fulfillment/i.test(item.label)).slice(0,2) : [];
+    const detail = discussion.map(item => item.label + " · " + portraitWording(item.value)).join(". ");
+    discussion.forEach(item => shown.add(item.value));
+    lines.push("Your last substantive discussion on record with " + person.personLabel + " was " +
+      homeInteractionDate(last.date) + (source?.assumedMeetingYear ? " (year inferred)." : ".") +
+      (detail ? " " + detail : last.captureId ? " " + last.detail : ""));
+    evidence.push({id:"last", label:"Last recorded discussion", value:detail || last.detail, observedAt:last.date, relationshipId:person.id,
+      sources:[{id:last.sourceId,label:last.label,source:source?.source ?? "capture",observedAt:last.date,
         ...(last.captureId ? {href:"/captures/"+encodeURIComponent(last.captureId)} : {})}]});
   }
-  const promises = buildConnectionCandidates(person, process.env.RELATIONSHIP_USER_LABEL ?? "Jason")
-    .filter(item => item.kind === "commitment" && item.evidence.every(s => s.observedAt <= today))
-    .slice(0, 2);
-  if (promises.length) {
-    const wording = promises.map(item => item.description.replace(/[.!]$/, "").replace(/^(Send|Book|Return|Share)\b/, verb => verb.toLowerCase()));
-    lines.push("Your notes still list " + (wording.length === 1 ? "one open promise" : "two open promises") + ": " + new Intl.ListFormat("en").format(wording) + ".");
-    for (const item of promises) evidence.push({id:item.id, label:"Your open promise", value:item.description,
-      observedAt:item.evidence.map(s => s.observedAt).sort().at(-1)!, relationshipId:person.id,
-      sources:item.evidence.map(s => ({...s,source:sources.get(s.id)!.source}))});
+  const promises = person.openLoops.flatMap((loop,index) => {
+    const actor = promiseActor(loop.owner,person.personLabel);
+    if (!actor || loop.status === "Unclear" || (!loop.userConfirmed &&
+      (isRoutineCourtesy(loop.commitment) || isConditionalIntention(loop.commitment)))) return [];
+    const support = loop.sourceIds.flatMap(id => {
+      const s = sources.get(id);
+      return s && !s.speakerAttribution && !s.uncertainInteractionDate && validPastDate(s.observedAt,today)
+        ? [{id:s.id,label:s.label,source:s.source,observedAt:s.observedAt}] : [];
+    }).sort((a,b) => b.observedAt.localeCompare(a.observedAt));
+    return support.length ? [{actor, item:{id:"promise:"+index,label:actor === "user" ? "Your open promise" : person.personLabel + "’s open promise",
+      value:loop.commitment, status:loop.status, observedAt:support[0].observedAt,relationshipId:person.id,sources:support}}] : [];
+  });
+  for (const actor of ["user","contact"]) {
+    const open = promises.filter(p => p.actor === actor).slice(0,3).map(p => p.item);
+    if (!open.length) continue;
+    const wording = open.map(item => item.value.replace(/[.!]$/,"").replace(/^(Send|Book|Return|Share)\b/,verb => verb.toLowerCase()) +
+      (item.status === "Overdue" ? " (recorded as overdue)" : ""));
+    lines.push((actor === "user" ? "Your open promises" : person.personLabel + "’s open promises") + " · " + new Intl.ListFormat("en").format(wording) + ".");
+    evidence.push(...open);
   }
-  const facts = personAnswerEvidence(person, today, "how we met shared history interests projects");
-  const context = facts.filter(item => /shared|how we met|project|experience|interest|hobby|spouse|child/i.test(item.label) &&
-    item.sources.some(s => s.id && sources.get(s.id)?.speakerAttribution !== "uncertain" && !sources.get(s.id)?.uncertainInteractionDate));
-  const shared = context.find(item => /how we met|shared history/i.test(item.label));
-  const interest = context.find(item => /interest|hobby/i.test(item.label));
-  const topics = [...new Set([shared, interest, ...context])].filter((item): item is AnswerEvidence => !!item);
-  for (const item of topics.slice(0, 2)) {
-    const day = homeInteractionDate(item.observedAt);
-    const value = item.value.replace(/[.!]$/, "");
-    if (item === shared && /^met (?:at|through|during|in) /i.test(value)) lines.push("You " + value[0].toLowerCase() + value.slice(1) + ".");
-    else if (item === interest) lines.push("An interest in your notes from " + day + ": " + value + ".");
-    else lines.push("From " + day + " (" + item.label + "): " + value + ".");
-    evidence.push({...item,relationshipId:person.id});
+  const sections = ["Looking ahead", "Shared history", "Family & life", "Work & projects", "Interests & activities"];
+  const topics = sections.flatMap(section => observations.find(row => row.section === section && !shown.has(row.value)) ?? []).slice(0,3);
+  for (const item of topics) {
+    const source = sources.get(item.sourceId)!;
+    lines.push(homeInteractionDate(item.date) + " · " + item.label + " · " + portraitWording(item.value));
+    evidence.push({id:item.id, label:item.label, value:item.value, observedAt:item.date, relationshipId:person.id,
+      sources:[{id:source.id,label:source.label,source:source.source,observedAt:source.observedAt}]});
   }
-  if (!promises.length && !context.length) lines.push("I don’t have a specific topic or open promise to bring into your conversation with " + person.personLabel + " yet.");
+  const thread = observations.find(item => item.section === "Looking ahead");
+  if (thread) lines.push("You could ask, “" + followUpQuestion(thread.label,thread.value,thread.date,today) + "”");
+  if (!last && !promises.length && !topics.length) lines.push("I don’t have a specific topic or open promise to bring into your conversation with " + person.personLabel + " yet.");
   return localAnswer(lines.join("\n\n"), evidence);
 }
 

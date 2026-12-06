@@ -59,9 +59,12 @@ export async function handleDialogueTurn(input:Input, people:RelationshipRecord[
   const prep = prepPattern.exec(line);
   if (prep || state?.awaiting === "Prepare for a conversation") {
     const label = prep ? prep[1] : line;
-    const matches = label ? people.filter(p=>p.personLabel.toLowerCase()===label.toLowerCase()) : person ? [person] : [];
+    const name = label?.trim().toLowerCase();
+    const pool = person ? [person] : people;
+    const exact = pool.filter(p => p.personLabel.toLowerCase() === name);
+    const matches = exact.length ? exact : name ? pool.filter(p => p.personLabel.toLowerCase().split(/\s+/)[0] === name) : person ? [person] : [];
     if (matches.length !== 1 || (person && person.id !== matches[0].id)) return continueWith(
-      matches.length > 1 ? "More than one person has that name. Open their record and ask me to prepare." :
+      matches.length > 1 ? "Which person did you mean? " + [...new Set(matches.slice(0,5).map(p => p.personLabel))].join(" or ") + ". If the full names match, open the intended record in People." :
         label ? "I couldn’t find that person here. What is their saved full name?" : "Who are you meeting?",{awaiting:"Prepare for a conversation"});
     const selected = matches[0];
     const captures = await listCapturesForRelationship(selected.id);
