@@ -7,6 +7,7 @@ import { parseNetworkEmployerQuery, findNetworkEmployerMatches } from "./network
 import { findNetworkMemories } from "./network-memory-lookup";
 import { resolveNetworkRadiusQuery } from "./network-radius";
 import { answerNetworkQuestion } from "./network-lookup";
+import { namedPeople } from "./home-identity";
 import { validPastDate } from "./connection-journey";
 import type { CityLookup } from "./geonames-lookup";
 import type { RelationshipRecord } from "./relationship-record";
@@ -34,7 +35,7 @@ export function networkDiscovery(text:string, people:RelationshipRecord[], today
   const active = context?.network || context?.awaiting === fresh.awaiting;
   const line = text.trim().replace(/[.?]$/,"").trim();
   if (!line || line.length > 180 || /[\r\n]/.test(text)) return active ? reply("Ask one short network question.",fresh) : null;
-  const prior = context?.search;
+  const prior = context?.search ?? (context?.network === "integration" ? {query:"Who has acquisition integration experience?"} : undefined);
   let search = prior && typeof prior.query === "string" && prior.query.length <= 180 ? changedSearch(line,prior) : null;
   if (!search) {
     const combined = /^(.+?) (near|within) (.+)$/i.exec(line);
@@ -42,17 +43,45 @@ export function networkDiscovery(text:string, people:RelationshipRecord[], today
     search = base ? {query:combined![1],radius:combined![2].toLowerCase()==="near" ?
       "Within 50 miles of "+combined![3] : "Within "+combined![3]} : {query:line};
   }
+  if (active && !parseNetworkRoleQuery(search.query)) {
+    const implied = parseNetworkRoleQuery("Any "+search.query);
+    if (implied && !("message" in implied)) search = {...search,query:"Any "+search.query};
+  }
   const query = search.query;
   const dialogue = {network:"lookup" as const,search};
-  const role = parseNetworkRoleQuery(query);
-  const employer = parseNetworkEmployerQuery(query);
+  const withExperience = /^(.+?) with (?:experience (?:in|with) (.+)|(.+) experience)$/i.exec(query);
+  const compound = withExperience && !/\b(?:someone|anyone|people|person|somebody|anybody|contacts)$/i.test(withExperience[1]) ? withExperience : null;
+  const role = parseNetworkRoleQuery(compound?.[1] ?? query);
+  const employer = parseNetworkEmployerQuery(compound?.[1] ?? query);
+  const extraTopic = compound?.[2] ?? compound?.[3];
   const memory = memorySearchIntent(query);
-  const integration = integrationTerm.test(query) && (active || expertiseRequest.test(query)) &&
-    !/\b(?:except|without|not|never|near|within|only|licensed|fluent|available|willing)\b/i.test(query);
+  const requestedIntegration = extraTopic ?? query;
+  const integration = integrationTerm.test(requestedIntegration) &&
+    (active || expertiseRequest.test(query) || !!compound) &&
+    !/\b(?:and|or|except|without|not|never|near|within|only|licensed|fluent|available|willing|at|from)\b/i.test(requestedIntegration) &&
+    (!parseNetworkRoleQuery(requestedIntegration) || !!withExperience) &&
+    !/^(?:any|which)\b/i.test(requestedIntegration);
   let rows: AnswerEvidence[];
   let subject: string;
-  if (integration) {
-    const result = integrationMatches(people,today,!!search.leadersOnly,people.length);
+  if (compound && extraTopic && ((role && !("message" in role)) || (employer && !("message" in employer)))) {
+    const positions = role && !("message" in role) ? findNetworkRoleMatches(role,people,today) :
+      employer && !("message" in employer) ? findNetworkEmployerMatches(employer,people,today) : [];
+    const request = memorySearchIntent("Who has experience in "+extraTopic);
+    if (!request) return reply("I couldn’t interpret the experience criterion. Ask about one project or activity.",context ?? fresh);
+    const experience = integration ? integrationMatches(people,today,!!search.leadersOnly,people.length).evidence :
+      findNetworkMemories({...request,leadership:!!search.leadersOnly},people,today);
+    const byPerson = new Map(experience.map(row => [row.relationshipId,row]));
+    rows = positions.flatMap(({evidence,rank}) => {
+      const project = byPerson.get(evidence.relationshipId);
+      if (!project || ((search.currentOnly || /\bcurrent\b/i.test(compound[1])) && rank!==0)) return [];
+      return [{...evidence,value:evidence.value+" · "+project.value,status:evidence.status+" · "+project.status,
+        sources:[...new Map([...evidence.sources,...project.sources].map(s=>[s.id,s])).values()]}];
+    });
+    subject = compound[1]+" with "+extraTopic+" experience";
+  } else if (compound && extraTopic && !memory) {
+    return reply("I couldn’t interpret both the role or employer and the experience criterion.",context ?? fresh);
+  } else if (integration) {
+    const result = integrationMatches(people,today,!!search.leadersOnly || !!memory?.leadership || /\b(?:who led|leaders?)\b/i.test(query),people.length);
     rows = result.evidence;
     subject = "acquisition integration";
   } else if (memory) {
@@ -66,13 +95,19 @@ export function networkDiscovery(text:string, people:RelationshipRecord[], today
     rows = findNetworkRoleMatches(role,people,today).filter(h=>!current || h.rank===0).map(h=>h.evidence);
     subject = role.role.title;
   } else {
+    const names = active ? namedPeople(people,query) : [];
+    if (names.length) {
+      const matches = names.slice(0,5).map(p => ({id:p.id,relationshipId:p.id,label:p.personLabel,
+        value:"Saved name",observedAt:p.createdAt.slice(0,10),status:"Profile created",sources:[]}));
+      return {...localAnswer(names.length===1 ? "I found this saved person." : "Several people match. Choose the intended record.",matches),peopleResult:true,dialogue};
+    }
     const answer = answerNetworkQuestion(query,people,today);
-    if (answer) return {...answer,dialogue:active ? context ?? fresh : fresh};
+    if (answer) return {...answer,dialogue:context ?? fresh};
     if (active) return reply("I couldn’t interpret that network filter. Try a title, a saved employer, or “Who enjoys skiing?”",context ?? fresh);
     return null;
   }
-  if ((search.leadersOnly && !integration && memory?.kind!=="experience") ||
-      (search.currentOnly && (integration || memory))) return reply("That filter needs evidence of a role or project leadership. Try a more specific question.",context ?? fresh);
+  if ((search.leadersOnly && !compound && !integration && memory?.kind!=="experience") ||
+      (search.currentOnly && !compound && (integration || memory))) return reply("That filter needs evidence of a role or project leadership. Try a more specific question.",context ?? fresh);
   const notes = [];
   if (search.radius) {
     const ids = new Set(rows.map(r=>r.relationshipId));

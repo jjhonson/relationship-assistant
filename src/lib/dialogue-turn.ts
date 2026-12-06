@@ -9,6 +9,7 @@ import { scopedInputGuard } from "./relationship-entry";
 import { localCaptureEvidence } from "./capture-calendar";
 import { personalGmailConfig, validPersonGmailId } from "./gmail/personal-session";
 import { householdProposal, householdStatement } from "./household-clarification";
+import { namedPeople } from "./home-identity";
 import { networkDiscovery } from "./network-discovery";
 import { localCityLookup } from "./geonames-local";
 
@@ -82,8 +83,7 @@ export async function handleDialogueTurn(input:Input, people:RelationshipRecord[
     const label = prep ? prep[1] : line;
     const name = label?.trim().toLowerCase();
     const pool = person ? [person] : people;
-    const exact = pool.filter(p => p.personLabel.toLowerCase() === name);
-    const matches = exact.length ? exact : name ? pool.filter(p => p.personLabel.toLowerCase().split(/\s+/)[0] === name) : person ? [person] : [];
+    const matches = name ? namedPeople(pool,name) : person ? [person] : [];
     if (matches.length !== 1 || (person && person.id !== matches[0].id)) return continueWith(
       matches.length > 1 ? "Which person did you mean? " + [...new Set(matches.slice(0,5).map(p => p.personLabel))].join(" or ") + ". If the full names match, open the intended record in People." :
         label ? "I couldn’t find that person here. What is their saved full name?" : "Who are you meeting?",{awaiting:"Prepare for a conversation"});

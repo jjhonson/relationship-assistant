@@ -9,7 +9,7 @@ import type { HomeCaptureChoices, HomeCapturePlan } from "@/lib/home-direct-capt
 import type { HomePersonChoice } from "@/lib/home-identity";
 import { captureAttachmentAccept, classifyCaptureAttachment, clipboardPhoto, hasFileDrag, droppedCaptureFile } from "@/lib/capture-attachment";
 import type { PersonEntryAnswer } from "@/lib/relationship-entry";
-import type { ContactEditReview } from "@/lib/contact-edit-review";
+import { localContactProposal, type ContactEditReview } from "@/lib/contact-edit-review";
 import { validSourceReference } from "../../scripts/store-collections.mjs";
 import { editedAttachment, type AttachedRange } from "@/lib/attachment-draft";
 import { householdStatement } from "@/lib/household-clarification";
@@ -110,7 +110,7 @@ export default function HomeCapture({
   const attachmentRef = useRef<HTMLInputElement>(null);
   const localFrame = framedMeeting(text) ?? exportAssignment(text,contextPersonLabel || undefined,undefined,true);
   const canResolveMeeting = !!localFrame || hasAssignableExport(text);
-  const localTurn = networkQuestionAvailable && !photo && (!importedTextFile || canResolveMeeting || !!clarification) && (moments || !!dialogue.awaiting || !!dialogue.household || (!!contextRelationshipId && !!householdStatement(text)) || !!dialogue.network ||
+  const localTurn = networkQuestionAvailable && !photo && (!importedTextFile || canResolveMeeting || !!clarification) && (moments || !!dialogue.awaiting || !!dialogue.household || (!!contextRelationshipId && (!!householdStatement(text) || !!localContactProposal(text,contextPersonLabel) || !!contactReview)) || !!dialogue.network ||
     reportsRoleAcceptance(text) || canResolveMeeting || !!clarification || !!starterFor(text) || personalNote.test(text) || addPattern.test(text) || prepPattern.test(text) || integrationTerm.test(text) || /^my moment:/i.test(text));
   const canSubmit = localTurn || composerSubmissionAvailable({text,captureAvailable,questionAvailable,networkQuestionAvailable,
     hasContext:!!contextRelationshipId,hasPhoto:!!photo,importedTextFile});
@@ -320,7 +320,8 @@ export default function HomeCapture({
       return dialogueInputLabel(text, {
         photo:!!photo, file:importedTextFile, pasted:pasted.current,
         privateNote:privateNote || (moments && !useRoleForHome) || dialogue.awaiting === "Remember something",
-        awaitingName:dialogue.awaiting === "Prepare for a conversation" || dialogue.awaiting === "Add someone",
+        awaitingName:dialogue.awaiting === "Prepare for a conversation" || dialogue.awaiting === "Add someone" ||
+          (!!searching && people.some(p => [p.label,p.label.split(/\s+/)[0]].some(n=>n.toLowerCase()===text.trim().toLowerCase()))),
         personQuestion:question && !!contextRelationshipId,
       });
     }

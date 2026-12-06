@@ -34,6 +34,7 @@ type EvidenceValue = Omit<ContactDetail, "label">;
 export type ContactObservation = Pick<RelationshipSource, "id" | "source" | "label" | "observedAt"> & {
   // Older sources linked to a mutable fact may have described an earlier value.
   attribution: "value" | "earlier-context";
+  uncertain?: boolean;
   /** Unmodified wording of the linked fact, if the display projection normalized it. */
   originalValue?: string;
   originalValues?: string[];
@@ -92,7 +93,7 @@ function newestUnambiguous(values: ContactValue[]): ContactValue | undefined {
   // A confirmed identity establishes whose address it is, not that it is
   // still their preferred address. Use observation date, never identity
   // confirmation alone, to rank distinct addresses.
-  const sorted = [...values].sort((a, b) => b.observedAt.localeCompare(a.observedAt));
+  const sorted = values.filter(v=>v.observations.some(o=>o.attribution==="value" && o.observedAt===v.observedAt && !o.uncertain)).sort((a, b) => b.observedAt.localeCompare(a.observedAt));
   const latest = sorted[0];
   if (!latest) return;
   const equallyCurrent = sorted.filter((item) => item.observedAt === latest.observedAt);
@@ -141,6 +142,7 @@ export function relationshipContactFields(record: RelationshipRecord, today: str
       if (field.label === "Title" && professionalRole(value.value)?.status === "former") continue;
       const observations = evidenceFor(value.sourceIds, known, today).map((source): ContactObservation => ({
         id: source.id, source: source.source, label: source.label, observedAt: source.observedAt,
+        ...(source.speakerAttribution || source.uncertainInteractionDate ? {uncertain:true} : {}),
         attribution: source.observedAt === fact.lastObservedAt ? "value" : "earlier-context",
         ...(display.value !== value.value ? { originalValue: value.value } : {}),
       }));
@@ -164,7 +166,8 @@ export function relationshipContactFields(record: RelationshipRecord, today: str
           label: field.label, value: identity.value.trim(), observedAt, sourceIds: evidence.map((source) => source.id),
           factIds: [], confirmed: identity.confirmed,
           observations: evidence.map((source) => ({ id: source.id, source: source.source,
-            label: source.label, observedAt: source.observedAt, attribution: "value" })),
+            label: source.label, observedAt: source.observedAt, attribution: "value",
+            ...(source.speakerAttribution || source.uncertainInteractionDate ? {uncertain:true} : {}) })),
         });
       }
     }

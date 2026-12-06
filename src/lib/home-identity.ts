@@ -71,3 +71,13 @@ export function transcriptParticipantHint(text: string, people: HomePersonChoice
     /\b(?:speaker|participant|unknown|host|guest|interviewer|interviewee|meeting|assistant)\b/i.test(name)) return null;
   return {id:null,ambiguous:false,newPersonLabel:name};
 }
+
+/** Resolve only exact saved names or complete given-name tokens. Do not
+ * guess which same-name person was intended from frequency or recency. */
+export function namedPeople<T extends {personLabel:string}>(people:readonly T[], text:string) {
+  const name = text.trim().toLowerCase();
+  return people.filter(person => {
+    const full = person.personLabel.trim().toLowerCase();
+    return full === name || (!name.includes(" ") && full.split(/\s+/)[0] === name);
+  });
+}

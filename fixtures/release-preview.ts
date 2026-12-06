@@ -81,5 +81,11 @@ export function releasePreviewRecords() {
     "11111111-1111-4111-8111-111111111111", new Date("2026-11-01T18:00:00Z")).record;
   const conflict = meeting(lane, "2026-11-05", { durableFacts: [fact("Home city", "Boston, MA")] });
   const office = meeting(person("Avery Lake"), "2026-11-05", { durableFacts: [fact("Office city", "Denver, CO", "Work"),fact("Former role","CFO","Work"),fact("Project experience","Supported post-merger integration","Work")] });
-  return [rowan, quinn, conflict, office, person("Kit Finch")];
+  const avery = meeting(office,"2026-11-18",{
+    activeThreads:[{existingThreadId:"",topic:"Cabin trip",state:"Planning a cabin trip for 2026-11-29",
+      whyItMatters:"A chance to spend time with family",nextChangeSignal:"Travel plans may change"}],
+    openLoops:[promise("Share the hiking route",office.personLabel)],
+    durableFacts:[{existingFactId:"",category:"Family",label:"Family care",value:"Helping a parent settle in after a move"}],
+  });
+  return [rowan, quinn, conflict, avery, person("Kit Finch")];
 }

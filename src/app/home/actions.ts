@@ -12,7 +12,7 @@ import { canReviewGmail, handleDialogueTurn } from "@/lib/dialogue-turn";
 import { attributedMeeting, conflictingParticipant, hasAssignableExport, exportAssignment, framedMeeting, hasMeetingIntroduction, needsSpeakerLabels } from "@/lib/framed-meeting";
 import { priorPastedReceipt, pastedCaptureDestination } from "@/lib/pasted-submission";
 import { parseContactAssertions, priorContactAssertionReceipt, contactAssertionDestination, ContactAssertionEmailConflictError } from "@/lib/contact-assertions";
-import { mayProposeContactEdit } from "@/lib/contact-edit-review";
+import { localContactProposal, mayProposeContactEdit } from "@/lib/contact-edit-review";
 import { parseMeetingExport, hasMultipleMeetingTranscriptSections } from "@/lib/meeting-export";
 import { answerNetworkQuestion } from "@/lib/network-lookup";
 import { CapturePipelineError, captureFailureMessage, captureModelFailure, type CaptureFailureStage } from "@/lib/capture-failure";
@@ -340,10 +340,12 @@ export async function submitHomeText(input: {
     // no write until the user explicitly accepts the actual field values.
     const guard=scopedInputGuard(input.text);
     const allowContactReview=!input.importedTextFile&&!introduced&&!parseMeetingExport(input.text)&&
-      !reviewedConversation&&!input.choices?.kind&&!!options.apiKey&&
+      !reviewedConversation&&!input.choices?.kind&&
       guard!=="question"&&guard!=="uncertain"&&!looksLikePastedConversation(input.text)&&
       mayProposeContactEdit(input.text);
-    if(correction.kind==="invalid"&&!allowContactReview)
+    const localReview = allowContactReview && !options.apiKey && correction.kind==="none" ? localContactProposal(input.text,pageContext.personLabel) : null;
+    if (localReview) return localReview;
+    if(correction.kind==="invalid"&&(!allowContactReview || !options.apiKey))
       return {state:"answer" as const,message:"I couldn't safely identify all the contact changes. Nothing was changed; your input is still here.",evidence:[],offline:false,retainInput:true};
     if(correction.kind==="assertions"){
         stage="save";

@@ -30,7 +30,7 @@ export default function AnswerSources({ answer, personId }: { answer: PersonEntr
         <Link className="ra-inline-link underline" href={"/relationships/" + encodeURIComponent(item.relationshipId!)}>{item.label}</Link>
         <p>{item.value}</p>
         <p className="text-sm text-stone-600">{item.status} · {homeInteractionDate(item.observedAt)}</p>
-        <Sources items={[item]} />
+        {item.sources.length > 0 && <Sources items={[item]} />}
       </li>)}</ul> : answer.evidence.length > 0 && <Sources items={answer.evidence} personId={personId} />}
   </>;
 }

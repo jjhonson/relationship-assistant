@@ -15,13 +15,20 @@ export function localAnswer(message: string, evidence: AnswerEvidence[] = []): P
 
 function followUpQuestion(topic: string, state: string, observed: string, today: string) {
   if (/\b(?:trip|visit|travel|race|conference|vacation)\b/i.test(topic) && /\b(?:plan|planning|planned|plans|hopes?|scheduled)\b/i.test(state)) {
-    const dates = state.match(/\b\d{4}-\d{2}-\d{2}\b/g) ?? [];
-    if (dates.length === 1 && validPastDate(dates[0],dates[0])) {
-      if (dates[0] < today) return "Did the " + topic + " go ahead? How did it go?";
-      return "How are plans for the " + topic + " coming along?";
+    // Date the event only when the wording links the timing to the plan.
+    // A source or booking date can precede a trip that is still in the future.
+    const dates = [...state.matchAll(/\b(?:for|on|starting|departing) (\d{4}-\d{2}-\d{2})\b/ig)];
+    const allDates = state.match(/\b\d{4}-\d{2}-\d{2}\b/g) ?? [];
+    const day = dates.length === 1 && allDates.length === 1 ? dates[0][1] : "";
+    let start = validPastDate(day,day) ? day : "", end = start;
+    if (!start && !allDates.length && /\bnext month[.!]?$/i.test(state)) {
+      const month = new Date(observed+"T00:00:00Z");
+      start = new Date(Date.UTC(month.getUTCFullYear(),month.getUTCMonth()+1,1)).toISOString().slice(0,10);
+      end = new Date(Date.UTC(month.getUTCFullYear(),month.getUTCMonth()+2,0)).toISOString().slice(0,10);
     }
-    if (/\bnext month\b/i.test(state) && observed.slice(0,7) === today.slice(0,7)) return "How are plans for the " + topic + " coming along?";
-    return "What happened with the plans for the " + topic + "?";
+    if (end && end < today) return "Did the " + topic + " go ahead? How did it go?";
+    if (start && start >= today) return "How are plans for the " + topic + " coming along?";
+    return "How are things looking for the " + topic + "?";
   }
   return "How are things going with " + topic + "?";
 }
@@ -46,13 +53,13 @@ export function prepareConversation(person: RelationshipRecord, captures: Captur
   if (last) {
     const source = sources.get(last.sourceId ?? "");
     const discussion = source ? conversationTakeaways(person,source)
-      .filter(item => !/promise|fulfillment/i.test(item.label)).slice(0,2) : [];
+      .filter(item => !/promise/i.test(item.label)).slice(0,2) : [];
     const detail = discussion.map(item => item.label + " · " + portraitWording(item.value)).join(". ");
     discussion.forEach(item => shown.add(item.value));
     lines.push("Your last substantive discussion on record with " + person.personLabel + " was " +
       homeInteractionDate(last.date) + (source?.assumedMeetingYear ? " (year inferred)." : ".") +
       (detail ? " " + detail : last.captureId ? " " + last.detail : ""));
-    evidence.push({id:"last", label:"Last recorded discussion", value:detail || last.detail, observedAt:last.date, relationshipId:person.id,
+    evidence.push({id:"last", label:"Last recorded contact", value:detail || last.detail, observedAt:last.date, relationshipId:person.id,
       sources:[{id:last.sourceId,label:last.label,source:source?.source ?? "capture",observedAt:last.date,
         ...(last.captureId ? {href:"/captures/"+encodeURIComponent(last.captureId)} : {})}]});
   }

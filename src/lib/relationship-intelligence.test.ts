@@ -2,6 +2,8 @@ import { describe, expect, it } from "vitest";
 import { releasePreviewRecords } from "../../fixtures/release-preview";
 import { relationshipMemory, relationshipPortrait, relationshipContactFields } from "./relationship-overview";
 import { conversationTakeaways } from "./conversation-takeaways";
+import { editedAttachment } from "./attachment-draft";
+import { localContactProposal } from "./contact-edit-review";
 import { inspectSavedEvidence } from "./attention-evidence";
 import { prepareConversation } from "./dialogue-recall";
 import type { RelationshipRecord } from "./relationship-record";
@@ -17,6 +19,19 @@ function scenario() {
   return {person, source};
 }
 describe("shared relationship understanding", () => {
+  it("reviews one scoped offline edit and keeps compound or reported statements out of the write path", () => {
+    expect(localContactProposal("She now works at Copper Studio.","Rowan Vale")?.confirmationText).toBe("Company: Copper Studio");
+    expect(localContactProposal("Rowan Vale lives in Boulder, CO.","Rowan Vale")?.confirmationText).toBe("Home location: Boulder, CO");
+    for (const text of ["Avery Lake lives in Denver.","She works at Copper Studio and manages finance.",
+      "She may live in Denver.","He said she works at Copper Studio."]) expect(localContactProposal(text,"Rowan Vale")).toBeNull();
+  });
+  it("removes imported text while retaining edits before and after it", () => {
+    const initial = "Draft\\n\\nFictional file";
+    const first = editedAttachment({name:"note.txt", start:5,end:initial.length},initial,"New "+initial);
+    const next = "New "+initial+" tail";
+    const range = editedAttachment(first,"New "+initial,next);
+    expect(next.slice(0,range.start)+next.slice(range.end)).toBe("New Draft tail");
+  });
   it("resolves the clicked claim within the selected source and person", () => {
     const {person,source} = scenario();
     expect(inspectSavedEvidence(person,source.id,"thread:trip")?.claim?.value).toContain("cabin");

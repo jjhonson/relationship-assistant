@@ -18,6 +18,8 @@ describe("network discovery in working dialogue", () => {
     for (const text of ["Any CFOs?","Are there any chief financial officers?", "Find CFOs"]) {
       expect(find(text).evidence.map(r=>r.label)).toEqual(["Rowan Vale","Avery Lake"]);
     }
+    expect(find("CFO",initial).evidence).toHaveLength(2);
+    expect(find("Rowan",initial).evidence.map(p=>p.label)).toEqual(["Rowan Vale"]);
     const roles = find("Any CFOs?",initial);
     expect(roles.evidence[1].status).toMatch(/former/);
     const near = find("Which of those live near Denver?",roles.dialogue);
@@ -25,6 +27,9 @@ describe("network discovery in working dialogue", () => {
     expect("note" in near && near.note).toMatch(/50 mi.*Denver.*1 matching profiles lack/);
     expect(find("Only current roles",roles.dialogue).evidence.map(r=>r.label)).toEqual(["Rowan Vale"]);
     expect(find("Any CFOs near Springfield?",initial).message).toMatch(/Which city/);
+    expect(find("Any CFOs with acquisition integration experience near Denver?",initial).evidence.map(r=>r.label)).toEqual(["Rowan Vale"]);
+    expect(find("Any CTOs with acquisition integration experience?",initial).evidence).toEqual([]);
+    expect(find("Who led acquisition integration?",initial).evidence.map(r=>r.label)).toEqual(["Rowan Vale"]);
     expect(find("Only leaders",roles.dialogue).message).toMatch(/needs evidence/);
     expect(JSON.stringify(people)).toBe(before);
     expect(dialogueInputLabel("Any CFOs?",{pasted:true})).toBe("Any CFOs?");

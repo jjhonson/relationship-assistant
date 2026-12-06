@@ -22,7 +22,7 @@ function ValueEvidence({ value, primary, confirmed }: { value: ContactValue; pri
         {observed.map((source) => (
           <li key={source.id} className="border-l-2 border-stone-200 pl-2">
             <span className="font-medium">{sourceType(source)} · {homeInteractionDate(source.observedAt)}</span>
-            <span className="block">{source.label}</span>
+            <span className="block">{source.label}{source.uncertain ? " · Attribution or date uncertain" : ""}</span>
             {(source.originalValues?.length||source.originalValue) && <span className="block text-stone-500">Recorded as: {source.originalValues?.join(" · ")||source.originalValue}</span>}
           </li>
         ))}
@@ -64,7 +64,7 @@ function ContactSlot({ field, geography }: { field: ContactField; geography?: Ge
           <details className="group">
             <summary className="flex cursor-pointer list-none items-start gap-1.5 rounded text-sm font-medium leading-relaxed text-stone-900 outline-offset-4 hover:underline focus-visible:outline-2 [&::-webkit-details-marker]:hidden"
               title={conflict ? "Multiple values on the latest date" : multiple ? values.length + " recorded values" : "View supporting evidence"}>
-              <span className="min-w-0 break-words">{matched?.display ?? primary?.value ?? "Multiple values"}</span>
+              <span className="min-w-0 break-words">{matched?.display ?? primary?.value ?? (multiple ? "Multiple values" : "Evidence needs clarification")}</span>
               {multiple && <span className={"mt-0.5 flex shrink-0 items-center gap-0.5 " + (conflict ? "text-amber-700" : "text-stone-500")}>
                 <InterfaceIcon name={conflict ? "alert" : "layers"} className="size-3.5" />
                 <span className="sr-only">{conflict ? "Unresolved alternatives" : values.length + " recorded values"}</span>

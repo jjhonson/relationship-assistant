@@ -8,7 +8,7 @@ export function findNetworkMemories(query: NonNullable<ReturnType<typeof memoryS
   const term = new RegExp("(?:^|[^\\p{L}\\p{N}])" + phrase + "(?:$|[^\\p{L}\\p{N}])","iu");
   return people.flatMap(person => {
     const match = relationshipMemory(person,today).find(row => {
-      if (row.section === "Earlier chapters" || /\b(?:not|never|stopped|used to|no longer|hopes?|wants?|might|colleague|spouse|daughter|son|partner|their team)\b/i.test(row.value)) return false;
+      if (row.section === "Earlier chapters" || /\b(?:not|never|isn[’\x27]t|doesn[’\x27]t|stopped|used to|no longer|hopes?|wants?|might|colleague|spouse|daughter|son|partner|sister|brother|friend|their team)\b/i.test(row.value)) return false;
       if (query.kind === "interest") return row.section === "Interests & activities" && term.test(row.label+" "+row.value);
       return row.section === "Work & projects" && /experience|project/i.test(row.label) && term.test(row.value) &&
         (query.leadership ? /^(?:(?:previously|formerly) )?(?:led|directed|managed)\b/i :
