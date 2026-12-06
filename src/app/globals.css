@@ -131,6 +131,10 @@ body {
    the grid's height. Named controls are at least 44px for touch/keyboard use. */
 .ra-attention-section { container-type: inline-size; }
 .ra-attention-list { display:grid; gap:.65rem; max-width:54rem; }
+.ra-avatar-1 { background:var(--ra-sage-tile); color:var(--ra-sage-ink); }
+.ra-avatar-2 { background:var(--ra-ochre-tile); color:var(--ra-ochre-ink); }
+.ra-avatar-large { width:60px; height:60px; font-size:1.125rem; }
+.ra-avatar img { width:100%; height:100%; object-fit:cover; border-radius:inherit; }
 .ra-attention-copy { flex:1; min-width:0; }
 .ra-attention-card { position: relative; display: flex; align-items:center; flex-wrap:wrap; padding: 12px 16px; gap: .8rem; background: var(--ra-surface); border: 1px solid var(--ra-divider); }
 .ra-attention-card:focus-within, .ra-attention-card:hover { z-index: 2; }

@@ -1,4 +1,5 @@
 import "server-only";
+import { cache } from "react";
 import { isSupabaseStorageEnabled, readSupabaseDocument, mutateSupabaseDocument } from "./supabase-document-store";
 import { mkdir, readFile, rename, open, unlink, rmdir } from "node:fs/promises";
 import { validateRecordCollections, validSourceReference } from "../../scripts/store-collections.mjs";
@@ -194,13 +195,37 @@ function validDay(value: string) {
 }
 
 export async function listRelationships() {
-  const store = await readStore();
+  return sortedRelationships(await readStore());
+}
+
+function sortedRelationships(store:StoreFile) {
   return [...store.relationships].sort((a, b) => a.personLabel.localeCompare(b.personLabel));
 }
 
 export async function getRelationship(id: string) {
   const store = await readStore();
   return store.relationships.find((relationship) => relationship.id === id) ?? null;
+}
+
+// React shares validated reads only within the current server render. Actions
+// and the mutation queue always read the active backend afresh.
+const readRenderStore = cache(readStore);
+
+export async function renderPersonChoices() {
+  return sortedRelationships(await readRenderStore()).map(p => ({id:p.id,label:p.personLabel}));
+}
+
+export async function directorySnapshot(forRender = false) {
+  const store = forRender ? await readRenderStore() : await readStore();
+  return {relationships:sortedRelationships(store),captures:store.captures,recentCaptures:recentCaptures(store)};
+}
+
+export async function renderPersonDetail(id:string) {
+  const store = await readRenderStore();
+  const person = store.relationships.find(p=>p.id===id);
+  if (!person) return null;
+  return {person,capturedNotes:capturesFor(store,id),journeys:journeysFor(store,id),
+    connectedPeople:connectionsFor(store,id),sharedHouseholdContext:householdFor(store,id)};
 }
 
 function insertRelationship(store: StoreFile, record: RelationshipRecord) {
@@ -343,13 +368,19 @@ export async function getCapture(id: string) {
 }
 
 export async function listCapturesForRelationship(relationshipId: string) {
-  const store = await readStore();
+  return capturesFor(await readStore(),relationshipId);
+}
+
+function capturesFor(store: StoreFile, relationshipId: string) {
   return store.captures.filter((event) => isCaptureForRelationship(event, relationshipId))
     .sort((a, b) => b.capturedAt.localeCompare(a.capturedAt));
 }
 
 export async function listConnectedPeopleForRelationship(relationshipId: string) {
-  const store = await readStore();
+  return connectionsFor(await readStore(),relationshipId);
+}
+
+function connectionsFor(store: StoreFile, relationshipId: string) {
   const known = new Map(store.relationships.map((record) => [record.id, record]));
   return connectedPeopleFromCaptures(store.captures, relationshipId).flatMap((connection) => {
     const related = known.get(connection.relatedRelationshipId);
@@ -358,7 +389,10 @@ export async function listConnectedPeopleForRelationship(relationshipId: string)
 }
 
 export async function listSharedHouseholdContextForRelationship(relationshipId: string) {
-  const store = await readStore();
+  return householdFor(await readStore(),relationshipId);
+}
+
+function householdFor(store: StoreFile, relationshipId: string) {
   const known = new Map(store.relationships.map((record) => [record.id, record]));
   return sharedHouseholdContextFromCaptures(store.captures, relationshipId).flatMap((context) => {
     const via = known.get(context.viaRelationshipId);
@@ -367,7 +401,10 @@ export async function listSharedHouseholdContextForRelationship(relationshipId: 
 }
 
 export async function listRecentCaptures() {
-  const store = await readStore();
+  return recentCaptures(await readStore());
+}
+
+function recentCaptures(store:StoreFile) {
   return [...store.captures].sort((a, b) => b.capturedAt.localeCompare(a.capturedAt)).slice(0, 8);
 }
 
@@ -476,7 +513,10 @@ export async function setPersonalMomentConsideration(
  * evidence of an action, and no contact channels are queried or changed here.
  */
 export async function listConnectionJourneys(relationshipId: string) {
-  const store = await readStore();
+  return journeysFor(await readStore(),relationshipId);
+}
+
+function journeysFor(store: StoreFile, relationshipId: string) {
   return store.connectionJourneys.filter((item) => item.relationshipId === relationshipId)
     .sort((a, b) => b.startedAt.localeCompare(a.startedAt));
 }

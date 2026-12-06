@@ -1,6 +1,6 @@
 import Link from "next/link";
 import { createManualRelationship } from "./actions";
-import { listRecentCaptures, listRelationships } from "@/lib/relationship-store";
+import { directorySnapshot } from "@/lib/relationship-store";
 import { projectDirectoryEntry } from "@/lib/network-directory-projection";
 import { localCityLookup } from "@/lib/geonames-local";
 import RelationshipDirectory from "./RelationshipDirectory";
@@ -31,13 +31,13 @@ const roleOptions = [
 ];
 
 export default async function RelationshipsPage() {
-  const [relationships, recentCaptures] = await Promise.all([listRelationships(), listRecentCaptures()]);
+  const {relationships,captures,recentCaptures} = await directorySnapshot(true);
   const today = new Intl.DateTimeFormat("sv-SE", {
     timeZone: process.env.RELATIONSHIP_USER_TIME_ZONE ?? "America/Denver",
     year: "numeric", month: "2-digit", day: "2-digit",
   }).format(new Date());
   const entries = relationships.map(relationship =>
-    projectDirectoryEntry(localCaptureEvidence(relationship, recentCaptures), today, localCityLookup));
+    projectDirectoryEntry(localCaptureEvidence(relationship, captures), today, localCityLookup));
   const people=entries.map(entry=>entry.person);
   const cityPoints=[...new Map(entries.flatMap(entry=>entry.cityPoint?[[entry.cityPoint.id,entry.cityPoint] as const]:[])).values()];
 

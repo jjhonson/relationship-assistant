@@ -1,15 +1,10 @@
+import PersonAvatar from "@/app/PersonAvatar";
 import { relationshipEditBasis } from "@/lib/relationship-record";
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { updateRelationshipIntention, updateRelationshipLabels } from "../actions";
 import { correctRelationshipName, dismissInferredConnection } from "../capture-actions";
-import {
-  getRelationship,
-  listConnectionJourneys,
-  listCapturesForRelationship,
-  listConnectedPeopleForRelationship,
-  listSharedHouseholdContextForRelationship,
-} from "@/lib/relationship-store";
+import { renderPersonDetail } from "@/lib/relationship-store";
 import type { RelationshipContextValue, RelationshipRoleValue } from "@/lib/inference-benchmark";
 import { relationshipIntentionModes } from "@/lib/relationship-record";
 import ConnectionSubjectsReview from "./ConnectionSubjectsReview";
@@ -66,18 +61,14 @@ export default async function RelationshipDetailPage({
 }) {
   const { id } = await params;
   const { editConflict, meetingSaved, labels, intention, name, memorySaved, contactUpdated, evidence, claim } = await searchParams;
-  const storedRelationship = await getRelationship(id);
-  if (!storedRelationship) notFound();
-  const capturedNotes = await listCapturesForRelationship(id);
+  const data = await renderPersonDetail(id);
+  if (!data) notFound();
+  const {person:storedRelationship,capturedNotes,journeys,connectedPeople,sharedHouseholdContext} = data;
   const relationship = localCaptureEvidence(storedRelationship, capturedNotes);
   const selectedEvidence = typeof evidence === "string" ? inspectSavedEvidence(relationship,evidence,typeof claim==="string" ? claim : undefined) : null;
   const evidenceCapture = selectedEvidence?.captureId ? capturedNotes.find(capture=>capture.id===selectedEvidence.captureId) : undefined;
   // Never render a success receipt or link from an arbitrary query parameter.
   const savedMemory = capturedNotes.find((capture) => capture.id === memorySaved && captureAppliedToPerson(capture, id));
-  const journeys = await listConnectionJourneys(id);
-  const connectedPeople = await listConnectedPeopleForRelationship(id);
-  const sharedHouseholdContext = await listSharedHouseholdContextForRelationship(id);
-
   const labelsAction = updateRelationshipLabels.bind(null, relationship.id, relationshipEditBasis(storedRelationship, "labels"));
   const intentionAction = updateRelationshipIntention.bind(null, relationship.id, relationshipEditBasis(storedRelationship, "intention"));
   const primaryFacts = relationship.durableFacts.slice(0, 4);
@@ -118,7 +109,6 @@ export default async function RelationshipDetailPage({
   const remembered = savedConversation ? conversationTakeaways(relationship,savedConversation) : [];
   const stats = relationshipConnectionStats(relationship, history, today);
   const savedTopics = [shared, ...portrait.filter((group) => group.label !== "Earlier chapters").flatMap((group) => group.items.slice(0, 1))].filter((item,index,all) => item && all.indexOf(item) === index).slice(0,3).map(item => ({label:item!.label,value:item!.value}));
-  const initials = relationship.personLabel.replace(/\s*\(fictional\)$/i, "").split(/\s+/).filter(Boolean).slice(0, 2).map((part) => part[0].toUpperCase()).join("");
 
   return (
     <div className="mx-auto max-w-4xl space-y-7 pb-12">
@@ -169,7 +159,7 @@ export default async function RelationshipDetailPage({
 
       <header className="ra-identity">
         <div className="flex items-center gap-4">
-          <div aria-hidden="true" className="flex size-14 shrink-0 items-center justify-center rounded-full bg-stone-100 text-lg font-medium text-stone-600 sm:size-16">{initials || "?"}</div>
+          <PersonAvatar id={id} name={relationship.personLabel} large />
           <div className="min-w-0">
             <h1 className="break-words text-2xl font-semibold tracking-tight text-stone-950 sm:text-3xl">{relationship.personLabel}</h1>
             {professional.length>0 && <p className="mt-1 text-stone-700">{professional.map(field => <span key={field.label} className="mr-3 inline-block">{field.label} · {field.primary!.value} <small>({homeInteractionDate(field.primary!.observedAt)})</small></span>)}</p>}

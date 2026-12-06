@@ -142,7 +142,7 @@ def check(browser, width, captures):
         enter(request, paste)
         expect(turns.last).to_contain_text(request)
         expect(box).to_have_attribute("placeholder", "Who are you meeting?")
-        enter("Rowan Vale", paste)
+        enter("Rowan" if paste else "Rowan Vale", paste)
         expect(answer).to_contain_text("Nov 15, 2026")
         visible = answer.inner_text()
         assert "book the studio and send the field guide" in visible
@@ -170,6 +170,17 @@ def check(browser, width, captures):
         enter("skip")
         expect(answer).to_contain_text("Okay.")
         done()
+
+    page.get_by_role("button", name=re.compile("^Find someone in my network")).click()
+    enter("Any CFOs?", True)
+    expect(turns.last).to_have_text("You Any CFOs?")
+    expect(answer.get_by_role("link", name="Rowan Vale")).to_be_visible()
+    expect(answer).to_contain_text("Explicitly recorded former role")
+    enter("Which of those live near Denver?")
+    expect(answer).to_contain_text("50 mi")
+    expect(answer.get_by_role("link", name="Rowan Vale")).to_be_visible()
+    expect(answer.get_by_role("link", name="Avery Lake")).to_have_count(0)
+    done()
 
     enter("Who do I know within 50 miles of Denver?")
     expect(answer).to_contain_text("Open People")
@@ -315,8 +326,8 @@ def check(browser, width, captures):
     expect(answer).to_contain_text("Ellis.")
     done()
     open_person("Ari Reed")
-    expect(page.get_by_text("Spouse: Ellis", exact=True).first).to_be_visible()
-    expect(page.get_by_text("Enjoys making ceramic bowls", exact=True).first).to_be_visible()
+    expect(page.locator(".ra-portrait summary").filter(has_text="Spouse · Ellis").first).to_be_visible()
+    expect(page.locator(".ra-portrait summary").filter(has_text="making ceramic bowls").first).to_be_visible()
     screenshot("ari")
 
     nav("Home")
@@ -327,11 +338,16 @@ def check(browser, width, captures):
     expect(box).to_have_value("")
     done()
     open_person("Cora Pine")
-    expect(page.get_by_text("Nov 11, 2020 · Interest: making lanterns", exact=True)).to_be_visible()
+    expect(page.locator(".ra-portrait summary").filter(has_text="making lanterns").filter(has_text="Nov 11, 2020")).to_be_visible()
     expect(page.get_by_text("Where you left off", exact=True)).to_have_count(0)
 
     # Upload the same export: only the material label may enter a completed turn.
     nav("Home")
+    page.locator(".ra-composer:visible input[type=file]").set_input_files({
+        "name":"fixture-transcript.txt","mimeType":"text/plain","buffer":TRANSCRIPT.encode()})
+    expect(box).to_have_value(TRANSCRIPT)
+    button("Remove text file").click()
+    expect(box).to_have_value("")
     page.locator(".ra-composer:visible input[type=file]").set_input_files({
         "name":"fixture-transcript.txt","mimeType":"text/plain","buffer":TRANSCRIPT.encode()})
     expect(box).to_have_value(TRANSCRIPT)
