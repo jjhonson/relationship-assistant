@@ -20,3 +20,8 @@ export const addPattern = /^(?:(?:please |I(?: want| would like|['’]d like) to
 export const personalNote = /^(?:(?:please |I(?: want| would like|[’']d like) to )?remember (?:that )?)(I(?:[’']|\s).+)$/i;
 export const expertiseRequest = /^(?:(?:can you |please )?(?:help me )?)?(?:who|find|do i know|i(?: am|'m|’m) looking for|a recruiter (?:seeks|needs)|i need)\b/i;
 export const integrationTerm = /\b(?:post[- ](?:merger|acquisition) integration|(?:acquisition|merger)[- ]integration|integrat(?:ed|ing) (?:an? )?acqui(?:sition|red (?:business|team|company)))\b/i;
+
+// Strip a clarification only where the dialogue explicitly asked for a name.
+export function clarifiedName(text:string) {
+  return /^(?:I (?:meant|mean)|I was referring to) (.+?)[.!]?$/i.exec(text.trim())?.[1] ?? text.trim();
+}

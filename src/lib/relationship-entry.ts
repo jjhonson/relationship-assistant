@@ -1,3 +1,4 @@
+import { relationshipVoice } from "./relationship-wording";
 import { currentFamilyFacts } from "./household-clarification";
 import type { RelationshipRecord, RelationshipSource } from "./relationship-record";
 import { CaptureModelError, readCaptureModelResponse } from "./capture-failure";
@@ -243,7 +244,11 @@ export async function interpretRelationshipEntry(input:{text:string;record:Relat
   // A correction proposal only needs the submission and selected identity,
   // not the person's existing private memories.
   const evidence=input.contactReviewOnly?[]:personAnswerEvidence(input.record,input.today,text);
-  if(input.offlinePreview)return offlineLookup(text,evidence,input.record.personLabel,input.today);
+  const wording = relationshipVoice(input.record);
+  function present(result: PersonEntryAnswer) {
+    return {...result,message:wording(result.message),...(result.note ? {note:wording(result.note)} : {})};
+  }
+  if(input.offlinePreview)return present(offlineLookup(text,evidence,input.record.personLabel,input.today));
   if(!options.apiKey)return answer("The relationship assistant is not configured. Nothing was changed.",[],false,true);
   const payload=await readCaptureModelResponse<{output?:Array<{content?:Array<{type?:string;text?:string}>}>}>(()=>(options.fetchImpl??fetch)("https://api.openai.com/v1/responses",{
     method:"POST",headers:{"Content-Type":"application/json",Authorization:"Bearer "+options.apiKey},
@@ -288,8 +293,8 @@ export async function interpretRelationshipEntry(input:{text:string;record:Relat
     // References establish source existence, not semantic entailment. Known
     // conflicts get a deterministic, qualified answer plus separate context.
     const fallback=summarizeEvidenceAnswer(text,selected,input.today);
-    if(hasAlternatives(selected)||selected.every(item => /^spouse$/i.test(item.label))||selected.some(item=>item.status==="User-confirmed value; not externally verified")||!usable(proposed))return answer(fallback.message,selected,false,false,fallback.note);
-    return answer(proposed,selected,false,false,usable(proposedNote)?proposedNote:fallback.note);
+    if(hasAlternatives(selected)||selected.every(item => /^spouse$/i.test(item.label))||selected.some(item=>item.status==="User-confirmed value; not externally verified")||!usable(proposed))return present(answer(fallback.message,selected,false,false,fallback.note));
+    return present(answer(proposed,selected,false,false,usable(proposedNote)?proposedNote:fallback.note));
   }
   if(result.intent==="change")return answer(unsupported,[],false,true);
   if(result.intent==="clarify"||guard==="question"||result.evidenceIds.length||(typeof result.answerText==="string"&&result.answerText.trim())||(typeof result.answerNote==="string"&&result.answerNote.trim()))return answer(ambiguous,[],false,true);

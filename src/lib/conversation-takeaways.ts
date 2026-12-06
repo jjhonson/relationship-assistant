@@ -1,3 +1,4 @@
+import { relationshipVoice } from "./relationship-wording";
 import { promiseActor } from "./commitment-evidence";
 import { isConditionalIntention, isRoutineCourtesy } from "./contact-normalization";
 import type { RelationshipRecord, RelationshipSource } from "./relationship-record";
@@ -27,6 +28,7 @@ export function conversationTakeaways(record: RelationshipRecord, source: Relati
     !before?.durableFacts.some(old => old.category === f.category && key(old.label) === key(f.label) && key(old.value) === key(f.value)))
     .sort((a,b) => Number(b.category === "Family") - Number(a.category === "Family"))
     .map(f => ({label: f.label, value: f.value}));
+  const wording = relationshipVoice(record);
   const groups = [threads, fulfilled, promises, facts, yours];
   const seen = new Set<string>();
   const result: Insight[] = [];
@@ -35,7 +37,7 @@ export function conversationTakeaways(record: RelationshipRecord, source: Relati
       const item = group[i];
       if (!item || !item.value.trim() || seen.has(key(item.label + " " + item.value))) continue;
       seen.add(key(item.label + " " + item.value));
-      result.push(item);
+      result.push({label:wording(item.label),value:wording(item.value,group === yours)});
       if (result.length === 5) break;
     }
   }

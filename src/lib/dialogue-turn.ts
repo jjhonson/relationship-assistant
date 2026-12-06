@@ -1,4 +1,4 @@
-import { addPattern, personalNote, prepPattern, starterFor, starterQuestions, type DialogueContext } from "./dialogue-intents";
+import { clarifiedName, addPattern, personalNote, prepPattern, starterFor, starterQuestions, type DialogueContext } from "./dialogue-intents";
 import { localAnswer, prepareConversation } from "./dialogue-recall";
 import { reportsRoleAcceptance } from "./meeting-observations";
 import { isPersonName } from "./framed-meeting";
@@ -80,7 +80,7 @@ export async function handleDialogueTurn(input:Input, people:RelationshipRecord[
   }
   const prep = prepPattern.exec(line);
   if (prep || state?.awaiting === "Prepare for a conversation") {
-    const label = prep ? prep[1] : line;
+    const label = prep ? prep[1] : clarifiedName(line);
     const name = label?.trim().toLowerCase();
     const pool = person ? [person] : people;
     const matches = name ? namedPeople(pool,name) : person ? [person] : [];

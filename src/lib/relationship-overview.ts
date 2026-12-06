@@ -323,12 +323,6 @@ export function relationshipMemory(record: RelationshipRecord, today: string) {
   return rows.sort((a,b) => b.date.localeCompare(a.date));
 }
 
-export function portraitWording(value: string) {
-  // Preserve quoted material rather than changing its speaker or exact wording.
-  if (/["“”]/.test(value)) return value;
-  return value.replace(/\bthe owner['’]s\b/gi, "your").replace(/\bwith the owner\b/gi, "with you");
-}
-
 export function relationshipPortrait(record: RelationshipRecord, today: string): PortraitGroup[] {
   const rows = relationshipMemory(record, today);
   const used = new Set<string>();

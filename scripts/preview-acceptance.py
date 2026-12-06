@@ -207,6 +207,7 @@ def check(browser, width, captures):
         button("Ask or update · Quinn Reed").click()
     role = "sibling" if width == 1280 else "roommate"
     enter("River is their "+role)
+    expect(turns.last).to_have_text("You River is their "+role)
     expect(answer).to_contain_text("Reply yes to confirm")
     enter("Yes")
     expect(answer).to_contain_text("Confirmed the household relationship")

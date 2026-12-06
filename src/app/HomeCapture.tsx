@@ -312,7 +312,7 @@ export default function HomeCapture({
 
     setError(null);
     setReply(null);
-    function userLabel(question = false, privateNote = false) {
+    function userLabel(question = false, privateNote = false, contextualReply = false) {
       if (clarification) return {
         speaker:"Assigned the speaker labels", date:"Confirmed the meeting date",
         person:"Confirmed the participant", kind:"Confirmed the material type",
@@ -322,11 +322,11 @@ export default function HomeCapture({
         privateNote:privateNote || (moments && !useRoleForHome) || dialogue.awaiting === "Remember something",
         awaitingName:dialogue.awaiting === "Prepare for a conversation" || dialogue.awaiting === "Add someone" ||
           (!!searching && people.some(p => [p.label,p.label.split(/\s+/)[0]].some(n=>n.toLowerCase()===text.trim().toLowerCase()))),
-        personQuestion:question && !!contextRelationshipId,
+        personQuestion:question && !!contextRelationshipId, contextualReply,
       });
     }
     function finish(destination: string, message = "Saved.", next?: DialogueContext) {
-      const label = userLabel(false, destination.startsWith("/moments?saved="));
+      const label = userLabel(false, destination.startsWith("/moments?saved="), !!dialogue.introductionSource && destination.includes("?evidence="));
       setContactReview(null);
       setDraftPerson(undefined);
       setText(""); setTextRange(null); setPhoto(null); setClarification(null); setChoices({});
@@ -384,7 +384,7 @@ export default function HomeCapture({
               ? {personId:contextRelationshipId, personLabel:contextPersonLabel} : {}));
             const link = "gmailHref" in result ? result.gmailHref : "personHref" in result ? result.personHref : undefined;
             const plainRecall = /^(?:what|when|who|where) (?:is|was|are|were) their (?:spouse[’']s name|birthday|email|home|job title|interests)\?$/i.test(text.trim());
-            remember(userLabel(result.evidence.length > 0 || plainRecall), result.message, typeof link === "string" ? link : undefined, result);
+            remember(userLabel(result.evidence.length > 0 || plainRecall || (!!contextRelationshipId && text.trim().endsWith("?")), false, !!next && typeof next === "object" && "household" in next && !!next.household), result.message, typeof link === "string" ? link : undefined, result);
             setDraftPerson(undefined);
             pasted.current = false;
             setText(""); setTextRange(null); setImportNotice(""); setImportedTextFile(false); submissionRef.current=null;
