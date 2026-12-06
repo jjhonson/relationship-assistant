@@ -28,11 +28,11 @@ describe("network discovery in working dialogue", () => {
       const near = find(phrase,roles.dialogue);
       expect(near.evidence.map(r=>r.label)).toEqual(["Rowan Vale"]);
       expect("note" in near && near.note).toMatch(/50 mi.*Denver.*1 matching profiles lack/);
-      expect(near.dialogue.search?.query).toBe(roles.dialogue.search?.query);
+      expect(near.dialogue).toMatchObject({search:{query:"Any CFOs"}});
     }
     const current = find("Only current roles",roles.dialogue);
     const refined = find("Any of those live near Denver?",current.dialogue);
-    expect(refined.dialogue.search).toMatchObject({currentOnly:true,query:roles.dialogue.search?.query});
+    expect(refined.dialogue).toMatchObject({search:{currentOnly:true,query:"Any CFOs"}});
     expect(refined.evidence.map(r=>r.label)).toEqual(["Rowan Vale"]);
     expect(find("Only current roles",roles.dialogue).evidence.map(r=>r.label)).toEqual(["Rowan Vale"]);
     expect(find("Any CFOs near Springfield?",initial).message).toMatch(/Which city/);
