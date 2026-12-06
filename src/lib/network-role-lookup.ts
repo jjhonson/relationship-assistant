@@ -71,7 +71,7 @@ function matchPerson(person:RelationshipRecord,query:RoleQuery,today:string):Hit
       if(formerPrefix.test(item.value)||!contains(item.value))continue;
       const primary=field.primary===item;
       const confirmed=primary&&!!field.userConfirmedOn;
-      const sources=item.observations.filter(source=>source.attribution==="value"&&validPastDate(source.observedAt,today))
+      const sources=item.observations.filter(source=>source.attribution==="value"&&!known.get(source.id)?.speakerAttribution&&!known.get(source.id)?.uncertainInteractionDate&&validPastDate(source.observedAt,today))
         .map(({id,label,source,observedAt})=>({id,label,source,observedAt}));
       add(item.value,item.observedAt,
         confirmed?"User-confirmed title"+(field.newerContradiction?"; newer evidence differs":""):
@@ -87,7 +87,7 @@ function matchPerson(person:RelationshipRecord,query:RoleQuery,today:string):Hit
     if(!isFormer)continue;
     const sources=fact.sourceIds.flatMap(id=>{
       const s=known.get(id);
-      return s&&s.observedAt===fact.lastObservedAt&&validPastDate(s.observedAt,today)?
+      return s&&!s.speakerAttribution&&!s.uncertainInteractionDate&&s.observedAt===fact.lastObservedAt&&validPastDate(s.observedAt,today)?
         [{id:s.id,label:s.label,source:s.source,observedAt:s.observedAt}]:[];
     });
     add("code" in role?role.title:fact.value,fact.lastObservedAt,"Explicitly recorded former role",1,sources);

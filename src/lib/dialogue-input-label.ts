@@ -17,12 +17,15 @@ export function dialogueInputLabel(text: string, input: Input = {}) {
 
   const line = text.trim();
   const material = input.pasted ? "Pasted material submitted" : "Text submitted";
-  if (line.length > 120 || /[\r\n@:"“”<>]|[.!?]\s+\S/.test(line) || /\b(?:said|says|wrote|quoted|example|forwarded)\b/i.test(line)) return material;
+  if (line.length > 120 || /[\r\n@:"“”<>]|[!?].|[.!?]\s+\S/.test(line) || /\b(?:said|says|wrote|quoted|example|forwarded)\b/i.test(line)) return material;
+  if (/^(?:yes|no|okay|ok|sure|thanks|thank you|never mind|only current roles)[.!]?$/i.test(line) ||
+      (input.awaitingName && /^[\p{L}][\p{L}'’-]{0,45}$/u.test(line))) return line;
   if (starterFor(line) || reportsRoleAcceptance(line) || (input.awaitingName && isPersonName(line)) ||
       /^(?:skip|stop|no thanks|only leaders|just leaders|gmail)[.!]?$/i.test(line)) return line;
   const name = addPattern.exec(line)?.[1] ?? prepPattern.exec(line)?.[1];
   if (name && isPersonName(name)) return line;
+  if (/^(?:which of (?:those|these)(?: people)? (?:live |are )?)?(?:near|within) [\p{L}\p{N} ,.-]{1,70}\??$/iu.test(line)) return line;
   if ((integrationTerm.test(line) && expertiseRequest.test(line)) || isNetworkQuestion(line)) return line;
   if (/^(?:what|when|how|who|where|does|is|did)\b/i.test(line) && line.endsWith("?") && (!input.pasted || input.personQuestion)) return line;
-  return input.pasted ? material : "Submitted a note";
+  return input.pasted ? material : "Text submitted";
 }

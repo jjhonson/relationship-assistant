@@ -6,7 +6,7 @@ export function matchNetworkRoleQuestion(text:string){
   const which=/^(?:which|what)\s+(.+?)\s+(?:do i know|are in my (?:network|contacts|relationships)|are among my contacts|have i met)\??$/i.exec(line);
   const who=/^who\s+(?:(?:in my (?:network|contacts|relationships))|(?:do i know (?:who|that)))\s+(is|are|was|were|has been|have been)\s+(?:(?:a|an|the)\s+)?(.+?)\??$/i.exec(line);
   const contracted=/^who\s+do i know\s+(?:who|that)['’]s\s+(?:(?:a|an|the)\s+)?(.+?)\??$/i.exec(line);
-  const any=/^do i know\s+(?:any|a|an)\s+(.+?)\??$/i.exec(line);
+  const any=/^(?:(?:do i know|are there)\s+(?:any|a|an)|any|find(?: me)?|show me)\s+(.+?)\??$/i.exec(line);
   if(!which&&!who&&!contracted&&!any)return null;
   return {which,who,contracted,any};
 }
@@ -49,8 +49,19 @@ export function parseNetworkRadiusQuery(text:string):ParsedRadius|null{
   return {destination,distance,unit};
 }
 
+export function memorySearchIntent(text: string) {
+  const line = text.trim().replace(/\?$/, "");
+  if (line.length > 180 || /[\r\n]/.test(text)) return null;
+  const interest = /^(?:who(?: in my network| do i know who)?|(?:anyone|anybody|do i know anyone)(?: who| that)?) (?:enjoys?|likes?|is interested in|is into) (.+)$/i.exec(line);
+  const work = /^(?:who(?: in my network| do i know who)?|(?:anyone|anybody|do i know anyone)(?: who| that)?) (?:has experience (?:with|in)|has worked on|worked on|has led|led) (.+)$/i.exec(line);
+  const topic = (interest ?? work)?.[1].trim();
+  if (!topic || topic.length > 64 || !/^[\p{L}\p{N}][\p{L}\p{N} -]*$/u.test(topic) ||
+      /\b(?:and|or|near|within|except|available|doesn.t|not|without)\b/i.test(topic)) return null;
+  return {kind: interest ? "interest" as const : "experience" as const, topic, leadership: /\bled /i.test(line)};
+}
+
 export function isNetworkQuestion(text:string):boolean{
-  if(matchNetworkEmployerQuestion(text)||matchNetworkRoleQuestion(text))return true;
+  if(matchNetworkEmployerQuestion(text)||matchNetworkRoleQuestion(text)||memorySearchIntent(text))return true;
   const line=text.trim();
   if(!line||line.length>180||/[\r\n]/.test(line))return false;
   const radius = parseNetworkRadiusQuery(line);

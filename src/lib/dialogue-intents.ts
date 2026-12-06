@@ -1,10 +1,10 @@
 export const starters = ["Add someone", "Prepare for a conversation", "Find someone in my network", "Remember something"] as const;
 export type Starter = typeof starters[number];
-export type DialogueContext = { awaiting?: Starter; network?: "integration"; personId?: string; personLabel?: string; introductionSource?: string; offeredGmail?: boolean };
+export type DialogueContext = { awaiting?: Starter; network?: "integration" | "lookup"; search?: {query:string; currentOnly?:boolean; radius?:string; recentDays?:number; leadersOnly?:boolean}; personId?: string; personLabel?: string; introductionSource?: string; offeredGmail?: boolean };
 export const starterQuestions: Record<Starter, string> = {
   "Add someone": "What is their full name?",
   "Prepare for a conversation": "Who are you meeting?",
-  "Find someone in my network": "What experience are you looking for? I can look for acquisition integration, saved employers or job titles.",
+  "Find someone in my network": "What experience are you looking for? Ask about a title, employer, project or interest.",
   "Remember something": "What would you like to remember? Tell me a personal observation in your own words, or introduce a conversation with its participant and date.",
 };
 export function starterFor(text: string) {

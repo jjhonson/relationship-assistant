@@ -90,7 +90,7 @@ export function prepareConversation(person: RelationshipRecord, captures: Captur
   return localAnswer(lines.join("\n\n"), evidence);
 }
 
-export function integrationMatches(people: RelationshipRecord[], today: string, leadersOnly: boolean) {
+export function integrationMatches(people: RelationshipRecord[], today: string, leadersOnly: boolean, limit = 5) {
   const rows: AnswerEvidence[] = [];
   for (const person of people) {
     const examples = person.durableFacts.flatMap(fact => {
@@ -114,7 +114,7 @@ export function integrationMatches(people: RelationshipRecord[], today: string, 
   }
   const count = rows.length === 1 ? "One person matches" : rows.length + " people match";
   const message = rows.length ? count + (leadersOnly ? " the leadership request." : " that experience.") +
-    (rows.length > 5 ? " Showing five matches." : "") + " Current availability and willingness to help are unknown." :
+    (rows.length > limit ? " Showing "+limit+" matches." : "") + " Current availability and willingness to help are unknown." :
     "I couldn’t find dated work experience matching that request.";
-  return {...localAnswer(message, rows.slice(0,5)), peopleResult:true};
+  return {...localAnswer(message, rows.slice(0,limit)), peopleResult:true};
 }

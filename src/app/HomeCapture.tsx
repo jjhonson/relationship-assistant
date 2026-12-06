@@ -266,11 +266,16 @@ export default function HomeCapture({
   }
   function send(text:string, starter = false) {
     const namedActivity = prepPattern.exec(text)?.[1] ?? addPattern.exec(text)?.[1];
+    const searching = dialogue.network || dialogue.awaiting === "Find someone in my network";
     const generalStarter = !originPersonId && !moments && !clarification && !photo && !importedTextFile &&
-      !/[\r\n]/.test(text) && (!!starterFor(text) || (namedActivity && isPersonName(namedActivity)) ||
+      !/[\r\n]/.test(text) && (!!starterFor(text) || (!searching && namedActivity && isPersonName(namedActivity)) ||
         (integrationTerm.test(text) && /^(?:who|find|do I know)\b/i.test(text)));
     onEngage();
     if (saving || importing || (!canSubmit && !starter)) return;
+    if (photo && searching && !starter) {
+      setError("Remove the photo to continue your network search.");
+      return;
+    }
     if (photo && text.trim().length > 1500) {
       setError("Keep the note with a photo under 1,500 characters.");
       return;
