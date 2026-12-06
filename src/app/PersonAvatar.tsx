@@ -8,4 +8,3 @@ export default function PersonAvatar({id,name,large=false,photo}:{id:string;name
   for (const ch of id) tone = (tone*31+ch.charCodeAt(0)) % 3;
   return <span aria-hidden="true" className={"ra-avatar ra-avatar-"+tone+(large?" ra-avatar-large":"")}>{photo ?? (initials || "?")}</span>;
 }
-

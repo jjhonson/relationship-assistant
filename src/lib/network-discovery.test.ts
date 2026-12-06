@@ -34,6 +34,15 @@ describe("network discovery in working dialogue", () => {
     expect(JSON.stringify(people)).toBe(before);
     expect(dialogueInputLabel("Any CFOs?",{pasted:true})).toBe("Any CFOs?");
   });
+  it("requires every integration qualifier and excludes uncertain dates", () => {
+    const people = releasePreviewRecords();
+    const find = (text:string) => networkDiscovery(text,people,today,initial,lookup)!;
+    expect(find("Who has healthcare acquisition integration experience?").evidence).toEqual([]);
+    expect(find("Who has worked on acquisition integration near Denver?").evidence.map(r=>r.label)).toEqual(["Rowan Vale"]);
+    expect(find("Find someone who managed acquisition integration").evidence.map(r=>r.label)).toEqual(["Rowan Vale"]);
+    for (const source of people[0].sources) source.uncertainInteractionDate = true;
+    expect(find("Who has acquisition integration experience?").evidence.map(r=>r.label)).toEqual(["Avery Lake"]);
+  });
   it("grounds interests and project experience in their own subject and source", () => {
     const people = releasePreviewRecords();
     expect(networkDiscovery("Who enjoys oral history?",people,today,initial,lookup)?.evidence.map(r=>r.label)).toEqual(["Rowan Vale"]);
@@ -56,4 +65,3 @@ describe("network discovery in working dialogue", () => {
     expect(result?.message).toMatch(/Rowan Vale or Rowan Reed/);
   });
 });
-

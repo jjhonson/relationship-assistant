@@ -79,4 +79,3 @@ describe("shared relationship understanding", () => {
     expect(relationshipContactFields(copy,today)).toEqual(relationshipContactFields(person,today));
   });
 });
-

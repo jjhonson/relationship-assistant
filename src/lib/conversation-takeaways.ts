@@ -41,4 +41,3 @@ export function conversationTakeaways(record: RelationshipRecord, source: Relati
   }
   return result;
 }
-

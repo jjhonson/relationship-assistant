@@ -19,6 +19,16 @@ const reply = (message:string, dialogue:DialogueContext) => ({...localAnswer(mes
 const near = /^(?:(?:which|who) of (?:those|these)(?: people)?(?: (?:live|are))? )?(near|within) (.+)$/i;
 const recently = /^(?:only |which of (?:those|these) (?:have i |did i )?)?(?:people (?:i|you) )?(?:seen|met|spoken to|contacted)(?: in)? (?:the )?(?:last|past) (\d{1,3}) days$/i;
 
+// Recognize the full request so an extra industry, credential or availability
+// requirement cannot silently disappear behind an integration keyword.
+function isIntegrationRequest(text: string) {
+  if (!integrationTerm.test(text)) return false;
+  const form = text.trim().toLowerCase().replace(/[.?]$/, "").replace(integrationTerm, "#");
+  const request = form.replace(/^who (?:has )?/, "").replace(
+    /^(?:(?:can you |please )?(?:help me )?find|do i know|i need|i(?: am|['’]m) looking for|a recruiter (?:needs|seeks)) (?:someone|anyone|somebody|anybody|people) (?:with |who (?:has )?)/, "");
+  return /^(?:#(?: experience)?|experience (?:(?:in|with) )?#|(?:worked on|led|managed|directed) #)$/.test(request);
+}
+
 function changedSearch(line:string, prior:Search): Search | null {
   if (/^(?:only|just) current(?: roles| titles| employers)?$/i.test(line)) return {...prior,currentOnly:true};
   if (/^(?:only (?:people who led|leaders)|just leaders|who led(?: it)?)$/i.test(line)) return {...prior,leadersOnly:true};
@@ -39,7 +49,7 @@ export function networkDiscovery(text:string, people:RelationshipRecord[], today
   let search = prior && typeof prior.query === "string" && prior.query.length <= 180 ? changedSearch(line,prior) : null;
   if (!search) {
     const combined = /^(.+?) (near|within) (.+)$/i.exec(line);
-    const base = combined && (parseNetworkRoleQuery(combined[1]) || memorySearchIntent(combined[1]) || parseNetworkEmployerQuery(combined[1]));
+    const base = combined && (parseNetworkRoleQuery(combined[1]) || memorySearchIntent(combined[1]) || parseNetworkEmployerQuery(combined[1]) || isIntegrationRequest(combined[1]));
     search = base ? {query:combined![1],radius:combined![2].toLowerCase()==="near" ?
       "Within 50 miles of "+combined![3] : "Within "+combined![3]} : {query:line};
   }
@@ -56,11 +66,10 @@ export function networkDiscovery(text:string, people:RelationshipRecord[], today
   const extraTopic = compound?.[2] ?? compound?.[3];
   const memory = memorySearchIntent(query);
   const requestedIntegration = extraTopic ?? query;
-  const integration = integrationTerm.test(requestedIntegration) &&
-    (active || expertiseRequest.test(query) || !!compound) &&
-    !/\b(?:and|or|except|without|not|never|near|within|only|licensed|fluent|available|willing|at|from)\b/i.test(requestedIntegration) &&
-    (!parseNetworkRoleQuery(requestedIntegration) || !!withExperience) &&
-    !/^(?:any|which)\b/i.test(requestedIntegration);
+  const integration = isIntegrationRequest(requestedIntegration) && (active || expertiseRequest.test(query) || !!compound);
+  if (!integration && !compound && !memory && integrationTerm.test(query) && (active || expertiseRequest.test(query))) {
+    return reply("I couldn’t verify all the criteria in that experience request. Try a single project or a title with experience.",context ?? fresh);
+  }
   let rows: AnswerEvidence[];
   let subject: string;
   if (compound && extraTopic && ((role && !("message" in role)) || (employer && !("message" in employer)))) {
@@ -81,7 +90,7 @@ export function networkDiscovery(text:string, people:RelationshipRecord[], today
   } else if (compound && extraTopic && !memory) {
     return reply("I couldn’t interpret both the role or employer and the experience criterion.",context ?? fresh);
   } else if (integration) {
-    const result = integrationMatches(people,today,!!search.leadersOnly || !!memory?.leadership || /\b(?:who led|leaders?)\b/i.test(query),people.length);
+    const result = integrationMatches(people,today,!!search.leadersOnly || !!memory?.leadership || /\b(?:led|managed|directed)\b/i.test(query),people.length);
     rows = result.evidence;
     subject = "acquisition integration";
   } else if (memory) {
@@ -135,4 +144,3 @@ export function networkDiscovery(text:string, people:RelationshipRecord[], today
   if (count > 5) notes.push("Showing five of "+count+" matches.");
   return {...localAnswer(message,rows.slice(0,5)),peopleResult:true,note:notes.join(" "),dialogue};
 }
-

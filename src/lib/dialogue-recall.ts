@@ -110,7 +110,7 @@ export function integrationMatches(people: RelationshipRecord[], today: string, 
       const led = /^(led|managed|directed)$/i.test(action[1]);
       if (leadersOnly && !led) return [];
       const sources = person.sources.filter(s => fact.sourceIds.includes(s.id) && s.observedAt === fact.lastObservedAt &&
-        /^\d{4}-\d{2}-\d{2}$/.test(s.observedAt) && s.observedAt <= today && s.speakerAttribution !== "uncertain");
+        validPastDate(s.observedAt,today) && !s.speakerAttribution && !s.uncertainInteractionDate);
       if (!sources.length) return [];
       return [{led,row:{id:person.id+":"+fact.id,relationshipId:person.id,label:person.personLabel,value:fact.value,
         observedAt:fact.lastObservedAt,status: led ? "Recorded leadership experience" : "Adjacent experience · leadership unconfirmed",

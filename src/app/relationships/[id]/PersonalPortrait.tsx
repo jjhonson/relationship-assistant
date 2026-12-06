@@ -32,4 +32,3 @@ export default function PersonalPortrait({groups, record, today, captureIds}: {g
       })}</ul>
     </section>)}</div>;
 }
-

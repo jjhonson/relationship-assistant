@@ -12,4 +12,3 @@ export function editedAttachment(range:AttachedRange, before:string, after:strin
   if (first >= range.end) return range;
   return {...range,start:Math.min(first,range.start),end:Math.max(newEnd,range.end+delta)};
 }
-

@@ -60,4 +60,3 @@ export function householdProposal(record:RelationshipRecord,text:string,today:st
   const person = householdMembers(record,today).find(m=>key(m.name)===key(statement.name));
   return person ? {factId:person.fact.id,name:person.name,role:statement.role,priorSource:person.priorSource} : null;
 }
-

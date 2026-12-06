@@ -26,4 +26,3 @@ export default function SourceReference({personId,sourceId,url=""}:{personId:str
     </details>
   </div>;
 }
-

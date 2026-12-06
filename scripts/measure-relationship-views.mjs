@@ -41,4 +41,3 @@ try {
   await vite.close();
   await rm(folder,{recursive:true,force:true});
 }
-
