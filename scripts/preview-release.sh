@@ -10,9 +10,10 @@ revision=${1:?Supply the full release commit from the release PR}
   echo "Use the preview launcher from the specified commit." >&2; exit 1;
 }
 preview_mode=${2:-full}
-[[ "$preview_mode" == full || "$preview_mode" == granola-read-only ]] || exit 1
+[[ "$preview_mode" == full || "$preview_mode" == granola-read-only || "$preview_mode" == granola-personal-import ]] || exit 1
 fixture_args=()
 if [[ "$preview_mode" == granola-read-only ]]; then fixture_args+=(RA_GRANOLA_PILOT_FIXTURE=yes); fi
+if [[ "$preview_mode" == granola-personal-import ]]; then fixture_args+=(RA_GRANOLA_IMPORT_FIXTURE=selected-import); fi
 preview_dir="$(mktemp -d "${TMPDIR:-/tmp}/ra-release.XXXXXXXX")"
 trap 'rm -rf -- "$preview_dir"' EXIT
 trap 'exit 129' HUP
@@ -47,7 +48,7 @@ isolated node scripts/seed-release-preview.mjs
 echo "Fictional release $revision"
 if [[ -z "${RA_PREVIEW_OVER_SSH:-}" ]]; then
   preview_path=/relationships
-  if [[ "$preview_mode" == granola-read-only ]]; then preview_path=/; fi
+  if [[ "$preview_mode" != full ]]; then preview_path=/; fi
   echo "When ready, open http://127.0.0.1:3002$preview_path in a private browser window. Control+C closes the preview."
 fi
 isolated node node_modules/next/dist/bin/next dev --hostname 127.0.0.1 --port 3002

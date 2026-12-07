@@ -4,8 +4,8 @@ import {tmpdir} from "node:os";
 import path from "node:path";
 import {randomUUID} from "node:crypto";
 import {releasePreviewRecords} from "../../../fixtures/release-preview";
-import {listGranola,selectGranola,saveGranola,cancelGranola,readGranolaPassage} from "../../app/home/granola/actions";
-import {correctOwnerObservation,getRelationship,saveRelationship,updateConversationReference} from "../relationship-store";
+import {startGranola,listGranola,checkGranolaEncounter,searchGranolaPeople,confirmGranolaPerson,previewGranolaSpeakers,selectGranola,saveGranola,cancelGranola,readGranolaPassage} from "../../app/home/granola/actions";
+import {correctOwnerObservation,getRelationship,saveRelationship,saveRelationshipCadence,updateConversationReference} from "../relationship-store";
 import {granolaConnection} from "./connection";
 import {fixtureNote,fixtureTransport,fixtureOwner} from "./fixture";
 import {GranolaReader} from "./reader";
@@ -14,7 +14,7 @@ import {validateRecordCollections} from "../../../scripts/store-collections.mjs"
 
 const mock=vi.hoisted(()=>({cookies:new Map<string,string>(),flush:vi.fn(),transport:vi.fn<typeof fetch>(),scope:"a".repeat(64),epoch:"review-1"}));
 vi.mock("next/cache",()=>({revalidatePath:(...args:unknown[])=>mock.flush(...args)}));
-vi.mock("next/headers",()=>({cookies:async()=>({get:(name:string)=>({value:mock.cookies.get(name)}),set:(n:string,v:string)=>mock.cookies.set(n,v),delete:(n:string)=>mock.cookies.delete(n)})}));
+vi.mock("next/headers",()=>({headers:async()=>new Headers({host:"localhost:3002",origin:"http://localhost:3002"}),cookies:async()=>({get:(name:string)=>({value:mock.cookies.get(name)}),set:(n:string,v:string)=>mock.cookies.set(n,v),delete:(n:string)=>mock.cookies.delete(n)})}));
 vi.mock("./connection",async original=>({...await original<typeof import("./connection")>(),granolaConnection:vi.fn()}));
 const old=process.cwd();
 let directory:string, personId:string;
@@ -28,9 +28,10 @@ beforeEach(async()=>{
   const rowan=releasePreviewRecords()[0];
   personId=rowan.id;await saveRelationship(rowan);
 });
-afterEach(async()=>{process.chdir(old);await rm(directory,{recursive:true,force:true});});
+afterEach(async()=>{vi.unstubAllEnvs();process.chdir(old);await rm(directory,{recursive:true,force:true});});
 async function list() {
-  const v=await listGranola("");
+  const opened=await startGranola();if (!opened.ok) throw Error(opened.message);
+  const v=await listGranola("",undefined,opened.challenge);
   if (v.kind!=="list") throw Error(JSON.stringify(v));
   return v.items;
 }
@@ -50,7 +51,7 @@ describe("Granola server actions through the shared fictional store",()=>{
     expect(transcriptReads()).toBe(2);
     const results=await Promise.all([saveGranola(review.handle,review.day,false,true),saveGranola(review.handle,review.day,false,true)]);
     expect(results.map(r=>r.kind).sort()).toEqual(["error","saved"]);
-    expect(transcriptReads()).toBe(2);
+    expect(transcriptReads()).toBe(4);
     const r=(await getRelationship(personId))!, sources=r.sources.filter(s=>s.granola);
     expect(sources).toHaveLength(1);
     expect(r.lastInteractionAt).toBe("2026-11-20");
@@ -300,4 +301,116 @@ it("reads only the explicitly confirmed diarized actor and rechecks a rotated co
     return res;
   });
   expect((await readGranolaPassage(personId,source.id,claim)).text).toBe("");
+});
+
+it("uses the grant-free private rehearsal for a missing attendee list and dates through retention, replay and removal",async()=>{
+  vi.stubEnv("NODE_ENV","development");vi.stubEnv("RA_DATASET_MODE","fictional");vi.stubEnv("RA_STORAGE_BACKEND","json");
+  vi.stubEnv("RA_RELEASE_PREVIEW","fictional");vi.stubEnv("RA_GRANOLA_IMPORT_FIXTURE","selected-import");
+  vi.stubEnv("OPENAI_API_KEY","never-use-this-fixture");
+  const real=await vi.importActual<typeof import("./connection")>("./connection");
+  vi.mocked(granolaConnection).mockImplementation(real.granolaConnection);
+  const external=vi.spyOn(globalThis,"fetch").mockRejectedValue(Error("unexpected external request"));
+  try {
+    const original=(await getRelationship(personId))!;
+    const choose=async()=>{
+      const opened=await startGranola();if (!opened.ok) throw Error(opened.message);
+      const page=await listGranola("2025-05-01",undefined,opened.challenge);
+      if (page.kind!=="list") throw Error(JSON.stringify(page));
+      const choice=await selectGranola(page.items[0].handle);
+      if (choice.kind!=="choice") throw Error(JSON.stringify(choice));
+      expect(choice.suggested).toBe("Rowan Vale");
+      const search=await searchGranolaPeople(choice.handle,"Rowan");
+      if (!search.ok) throw Error(search.message);
+      const person=search.items[0];
+      expect(await confirmGranolaPerson(choice.handle,"unlisted",person.revision)).toMatchObject({kind:"error"});
+      const review=await confirmGranolaPerson(choice.handle,person.id,person.revision);
+      if (review.kind!=="review") throw Error(JSON.stringify(review));
+      return review;
+    };
+    const r=await choose();
+    expect(r).toMatchObject({needsSpeaker:true,day:"",timedDay:"",scheduledDay:""});
+    expect(await previewGranolaSpeakers(r.handle)).toMatchObject({ok:true,other:"I enjoy making lanterns."});
+    expect((await saveGranola(r.handle,"2025-04-02",false,true)).kind).toBe("error");
+    expect((await checkGranolaEncounter(r.handle,"2025-04-02",true)).kind).toBe("checked");
+    expect(await getRelationship(personId)).toEqual(original);
+    expect((await saveGranola(r.handle,"2025-04-02",true,true)).kind).toBe("saved");
+    const saved=(await getRelationship(personId))!;
+    const source=saved.sources.find(s=>s.granola)!;
+    expect(source.granola).toMatchObject({correspondentReview:"owner-confirmed",speakerReview:"confirmed-pair",spans:[]});
+    expect(saved.identities).toEqual(original.identities);
+    const raw=await readFile(path.join(directory,".data/relationships.json"),"utf8");
+    expect(raw).not.toMatch(/I enjoy making lanterns|never-use-this-fixture|Spring studio visit/);
+    expect((await saveGranola((await choose()).handle,"2025-04-02",true,true)).kind).toBe("saved");
+    expect(await getRelationship(personId)).toEqual(saved);
+    const {reviewRemoval,confirmRemoval}=await import("../../app/home/granola/removal-actions");
+    const removal=await reviewRemoval(personId,source.id);
+    if (!removal.ok) throw Error(removal.message);
+    expect((await confirmRemoval(removal.handle)).ok).toBe(true);
+    expect((await getRelationship(personId))!.identities).toEqual(original.identities);
+    expect((await getRelationship(personId))!.sources).toEqual(original.sources);
+    expect(external).not.toHaveBeenCalled();
+  } finally {external.mockRestore();}
+});
+
+it.each(["word spacing","speaker","attendee","owner","title","creation","version","unavailable"])(
+  "rejects a fresh %s change before extraction or a write",async change=>{
+    const r=await reviewed();
+    const before=await getRelationship(personId);
+    mock.transport.mockImplementation(async(u,i)=>{
+      const res=await fixtureTransport(u,i),body=await res.json();
+      if (body.transcript) {
+        if (change==="unavailable") return new Response("private provider message",{status:403});
+        if (change==="word spacing") body.transcript[0].text+=" ";
+        if (change==="speaker") body.transcript[0].speaker.name="Different speaker";
+      }
+      if (body.object==="note") {
+        if (change==="attendee") body.attendees=[body.attendees[1]];
+        if (change==="owner") body.owner.email="different@example.test";
+        if (change==="title") body.title+=" updated";
+        if (change==="creation") body.created_at="2026-11-22T02:00:00Z";
+        if (change==="version") body.updated_at="2026-11-25T02:00:00Z";
+      }
+      return Response.json(body);
+    });
+    const extraction=vi.spyOn(await import("../meeting-observations"),"extractAttributedTurns");
+    try {
+      const result=await saveGranola(r.handle,r.day,false,true);
+      expect(result.kind).toBe("error");
+      expect(JSON.stringify(result)).not.toContain("private provider message");
+      expect(extraction).not.toHaveBeenCalled();
+      expect(await getRelationship(personId)).toEqual(before);
+    } finally {extraction.mockRestore();}
+  });
+
+it("rejects a changed target revision or a newly matched contact at commit",async()=>{
+  const review=await reviewed();
+  const before=(await getRelationship(personId))!;
+  await saveRelationshipCadence(personId,45);
+  expect((await saveGranola(review.handle,review.day,false,true)).kind).toBe("error");
+  expect((await getRelationship(personId))!.sources).toEqual(before.sources);
+  expect(()=>inspectImport({relationships:[before],captures:[],connectionJourneys:[]},{
+    scope:mock.scope,noteId:fixtureNote,version:"v",personId,email:"rowan@example.test",confirmedName:"Rowan Vale",
+    day:review.day,digest:"test"},review.day)).toThrow(/email now matches/);
+});
+
+it("offers ambiguous first names for explicit selection and withholds inconsistent speakers even under one diarization label",async()=>{
+  const second=releasePreviewRecords()[0];
+  await saveRelationship({...second,personLabel:"Rowan Snow",identities:[]});
+  let conflict=false;
+  mock.transport.mockImplementation(async(u,i)=>{
+    const body=await (await fixtureTransport(u,i)).json();
+    if (body.attendees) body.attendees=[body.owner];
+    for (const t of body.transcript ?? []) if (t.speaker.attribution==="them")
+      t.speaker.name=conflict && t.text.includes("exhibit") ? "Another visitor" : "Rowan";
+    return Response.json(body);
+  });
+  const [item]=await list();
+  const choice=await selectGranola(item.handle);
+  if (choice.kind!=="choice") throw Error(JSON.stringify(choice));
+  expect(choice.suggested).toBe("");
+  const search=await searchGranolaPeople(choice.handle,"Rowan");if (!search.ok) throw Error(search.message);
+  expect(search.items.map(p=>p.label).sort()).toEqual(["Rowan Snow","Rowan Vale"]);
+  conflict=true;
+  expect((await selectGranola(item.handle)).kind).toBe("error");
+  expect((await getRelationship(personId))!.sources.some(s=>s.granola)).toBe(false);
 });

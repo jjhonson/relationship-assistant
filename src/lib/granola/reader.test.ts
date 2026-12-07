@@ -64,7 +64,7 @@ describe("Granola read contract",()=>{
   it("uses actual turn dates in owner time zone and checks scheduled discrepancies",async()=>{
     const {note,turns}=await sample();
     expect(reviewTurns(note,turns,"America/Denver",null)).toMatchObject({day:"2026-11-20",needsSpeaker:false});
-    const midnight=turns.map(t=>({...t,start:instant("2026-11-20T02:30:00Z")}));
+    const midnight=turns.map(t=>({...t,start:instant("2026-11-20T02:30:00Z"),end:instant("2026-11-20T02:30:08Z")}));
     expect(reviewTurns({...note,scheduled:null},midnight,"America/Denver",null).day).toBe("2026-11-19");
     expect(reviewTurns(note,midnight,"America/Denver",null).day).toBe("");
     const untimed=turns.map(t=>({...t,start:null,end:null}));
@@ -84,4 +84,17 @@ describe("Granola read contract",()=>{
     expect(evidenceSpans(turns,facts)).toHaveLength(1);
     expect(evidenceSpans(turns.map(t=>({...t,end:turns.at(-1)!.end})),facts)).toHaveLength(0);
   });
+});
+
+it("distinguishes absent or invalid email, the configured owner's aliases and real groups without relaxing ownership",async()=>{
+  const data=await (await fixtureTransport("https://public-api.granola.ai/v1/notes/"+fixtureNote,{method:"GET"})).json();
+  const alias={email:"studio-owner@example.test",name:"Studio account"};
+  const other={name:"Rowan Vale",email:"not an address"};
+  const note=(patch:Record<string,unknown>)=>new GranolaReader(fixtureOwner,"fixture",
+    async()=>Response.json({...data,...patch}),undefined,undefined,undefined,[alias.email]).note(fixtureNote,version);
+  for (const attendees of [null,[],[data.owner],[alias],[{name:data.owner.name}]])
+    expect((await note({attendees})).other).toEqual({name:"",email:""});
+  expect((await note({attendees:[alias,other]})).other).toEqual({name:"Rowan Vale",email:""});
+  await expect(note({owner:alias})).rejects.toThrow(/owned/);
+  await expect(note({attendees:[other,{name:"Second visitor"}]})).rejects.toThrow(/Multiple/);
 });

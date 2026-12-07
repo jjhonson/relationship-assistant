@@ -39,6 +39,13 @@ with sync_playwright() as playwright:
         assert cookie["secure"] and cookie["httpOnly"] and cookie["sameSite"] == "Strict"
         assert "ra-granola-pilot" not in page.evaluate("document.cookie")
         page.get_by_role("radio", name="Earlier workshop meeting", exact=False).check()
+        other=context.new_page()
+        other.bring_to_front()
+        page.evaluate("""() => {Object.defineProperty(document,'hidden',{configurable:true,value:true});
+          document.dispatchEvent(new Event('visibilitychange')); delete document.hidden;}""")
+        page.bring_to_front()
+        other.close()
+        expect(page.get_by_role("radio",name="Earlier workshop meeting",exact=False)).to_be_checked()
         expect(button("Read selected meeting")).to_be_disabled()
         page.get_by_label("I am permitted", exact=False).check()
         if width == 1280:

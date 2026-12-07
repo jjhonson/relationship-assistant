@@ -1,6 +1,7 @@
 import "server-only";
 import {randomUUID} from "node:crypto";
-import {cookies,headers} from "next/headers";
+import {checkOrigin} from "./origin";
+import {cookies} from "next/headers";
 import {pilotConnection,pacePilotGet} from "./pilot-connection";
 import {digest} from "./meeting";
 import {GranolaError,type NoteMeta} from "./reader";
@@ -20,12 +21,6 @@ function expire(id:string) {
   s.stop.abort();
   s.choices.clear();
   sessions.delete(id);
-}
-async function checkOrigin(fixture:boolean) {
-  const h=await headers(), host=h.get("host");
-  const allowed=fixture ? /^(localhost|127\.0\.0\.1):[0-9]{1,5}$/.test(host ?? "") : host==="localhost:3001";
-  if (!allowed || h.get("origin")!=="http://"+host || (h.has("x-forwarded-host") && h.get("x-forwarded-host")!==host) ||
-      (h.has("sec-fetch-site") && h.get("sec-fetch-site")!=="same-origin")) throw new GranolaError("Open this pilot in the private loopback browser.");
 }
 export async function openPilotSession() {
   const config=pilotConnection();

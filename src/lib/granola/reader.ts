@@ -60,8 +60,8 @@ function next(page: Record<string,unknown>, seen: Set<string>) {
 export class TooLarge extends GranolaError {}
 const choosePassage = () => new TooLarge("This meeting exceeds the import limit. Choose a timed five-minute passage.");
 export class GranolaReader {
-  constructor(private readonly owner: string, private readonly key: string, private readonly transport: typeof fetch, private readonly signal?:AbortSignal, private readonly check?:()=>void, private readonly pace?:(signal:AbortSignal)=>Promise<void>) {}
-  withSignal(signal:AbortSignal, check?:()=>void, pace?:(signal:AbortSignal)=>Promise<void>) { return new GranolaReader(this.owner,this.key,this.transport,signal,check,pace); }
+  constructor(private readonly owner: string, private readonly key: string, private readonly transport: typeof fetch, private readonly signal?:AbortSignal, private readonly check?:()=>void, private readonly pace?:(signal:AbortSignal)=>Promise<void>, private readonly ownerAliases:readonly string[] = []) {}
+  withSignal(signal:AbortSignal, check?:()=>void, pace?:(signal:AbortSignal)=>Promise<void>) { return new GranolaReader(this.owner,this.key,this.transport,signal,check,pace,this.ownerAliases); }
   private async get(path: string, query: URLSearchParams) {
     this.check?.();
     const controller = new AbortController();
@@ -114,14 +114,19 @@ export class GranolaReader {
     if (meta.deleted) throw new GranolaError("This meeting was deleted.");
     if (meta.id !== id || meta.owner.email !== this.owner) throw new GranolaError("Only meetings owned by the configured account are eligible.");
     if (meta.version !== version) throw new GranolaError("The meeting changed. Open a new review.");
-    if (!Array.isArray(item.attendees) || item.attendees.length > 2) throw new GranolaError("This import requires a verified one-to-one meeting.");
-    const attendees = item.attendees.map(address);
-    const others = attendees.filter(a=>a.email !== this.owner);
-    if (others.length !== 1 || !others[0].email) throw new GranolaError("A single identifiable correspondent is required.");
+    // Attendance is optional. Ownership above always requires the primary account.
+    const rows = item.attendees ?? [];
+    if (!Array.isArray(rows) || rows.length > 2) throw new GranolaError("Multiple participants or unsupported attendee metadata. Import withheld.");
+    const attendees = rows.map(address);
+    const others = attendees.filter(a => a.email !== this.owner && !this.ownerAliases.includes(a.email) &&
+      !(!a.email && a.name && a.name.toLowerCase() === meta.owner.name.toLowerCase()));
+    if (others.length > 1) throw new GranolaError("Multiple possible correspondents. Choose a one-to-one meeting.");
+    const other = others[0] ?? {email:"", name:""};
+    const attendance = createHash("sha256").update(JSON.stringify(attendees)).digest("hex");
     const event = item.calendar_event == null ? null : object(item.calendar_event);
     const scheduled = event?.scheduled_start_time == null ? null : instant(event.scheduled_start_time);
     const url = validGranolaLink(item.web_url) ? item.web_url : null;
-    return {...meta,other:others[0],scheduled,url};
+    return {...meta,other,attendance,scheduled,url};
   }
   async transcript(id: string, window: Window | null) {
     const path = "/"+noteId(id)+"/transcript";

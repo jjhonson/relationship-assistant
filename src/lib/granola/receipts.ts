@@ -1,14 +1,30 @@
 import { isCaptureForRelationship, type CaptureEvent } from "../capture";
 import type { RelationshipRecord, RelationshipSource } from "../relationship-record";
 import type { ConnectionJourney } from "../connection-journey";
+import { latestContactAssertions } from "../contact-assertions";
 import { matchesAttendee } from "./meeting";
 import { GranolaError } from "./reader";
 
-export type ImportIdentity = {scope:string; noteId:string; version:string; personId:string; email:string; day:string; digest:string};
+export type Correspondent = {email:string; confirmedName?:string};
+const normalize = (s:string) => s.trim().toLowerCase();
+export function eligibleCorrespondents(records:RelationshipRecord[], identity:Correspondent, today:string) {
+  const exact = records.filter(p=>matchesAttendee(p,identity.email,today));
+  const confirmedName=identity.confirmedName;
+  if (confirmedName===undefined) return exact;
+  if (exact.length) throw new GranolaError("The attendee email now matches a saved relationship. Review the selection again.");
+  return records.filter(p=>{
+    const name=normalize(p.personLabel), hint=normalize(confirmedName);
+    if (hint && hint!==name && hint!==name.split(/\s+/)[0]) return false;
+    // A known, different address is contradictory. Never update a contact to make it fit.
+    return !identity.email || (!p.identities?.some(i=>i.confirmed && i.kind==="email") &&
+      !latestContactAssertions(p,today).get("Email"));
+  });
+}
+export type ImportIdentity = {scope:string; noteId:string; version:string; personId:string; day:string; digest:string} & Correspondent;
 export function inspectImport(store:{relationships:RelationshipRecord[];captures:CaptureEvent[];connectionJourneys:ConnectionJourney[]}, input:ImportIdentity,today:string) {
-  const people=store.relationships.filter(p=>matchesAttendee(p,input.email,today));
-  if (people.length!==1 || people[0].id!==input.personId) throw new GranolaError("The confirmed relationship match is missing, ambiguous or changed.");
-  const person=people[0];
+  const people=eligibleCorrespondents(store.relationships,input,today);
+  const person=people.find(p=>p.id===input.personId);
+  if (!person || (input.confirmedName===undefined && people.length!==1)) throw new GranolaError("The confirmed relationship match is missing, ambiguous or changed.");
   for (const record of store.relationships) {
     const source=record.sources.find(s=>s.granola?.scope===input.scope && s.granola.noteId===input.noteId);
     if (!source) continue;
@@ -16,8 +32,7 @@ export function inspectImport(store:{relationships:RelationshipRecord[];captures
       return {kind:"saved" as const,person,source};
     return {kind:"overlap" as const,person,label:"A different version, selection, speaker decision or person is already linked to this meeting."};
   }
-  const previous=person.sources.find(s=>s.observedAt===input.day && (s.granola ? s.granola.scope!==input.scope :
-    (s.source==="transcript" || s.id.startsWith("pasted:") || s.id.startsWith("connection-event:"))));
+  const previous=person.sources.find(s=>s.observedAt===input.day && (s.source==="transcript" || s.id.startsWith("pasted:") || s.id.startsWith("connection-event:")));
   const capture=store.captures.find(c=>c.reportedInteractionAt===input.day && isCaptureForRelationship(c,person.id));
   const journey=store.connectionJourneys.some(j=>j.relationshipId===person.id && j.events.some(e=>e.kind==="interaction_occurred" && e.happenedOn===input.day));
   if (previous || capture || journey) return {kind:"overlap" as const,person,label:

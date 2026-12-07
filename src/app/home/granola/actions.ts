@@ -11,13 +11,15 @@ import { reviewedMeetingCompletionTokens } from "@/lib/commitment-evidence";
 import { commitmentCompletionCandidates, type RelationshipRecord,type RelationshipSource } from "@/lib/relationship-record";
 import { savedEvidenceHref } from "@/lib/attention-evidence";
 import { GranolaError, TooLarge, instant } from "@/lib/granola/reader";
-import { digest,evidenceSpans,factKey,matchesAttendee,noteBinding,reviewedDay,reviewTurns } from "@/lib/granola/meeting";
-import { granolaReceiptFor } from "@/lib/granola/receipts";
-import { endSession,granolaSession } from "@/lib/granola/session";
+import { digest,evidenceSpans,factKey,matchesAttendee,noteBinding,headerBinding,reviewMetadata,reviewedDay,reviewTurns } from "@/lib/granola/meeting";
+import { eligibleCorrespondents,granolaReceiptFor } from "@/lib/granola/receipts";
+import { openSession,endSession,granolaSession,type Review } from "@/lib/granola/session";
 
 export type GranolaView =
   | {kind:"list";items:{handle:string;title:string;created:string;status:string}[];next:string|null}
-  | {kind:"review";handle:string;person:string;title:string;day:string;scheduledDay:string;timedDay:string;needsSpeaker:boolean;ownerLabel:string;otherLabel:string;range:{from:string;to:string}|null;partial:boolean;count:number}
+  | {kind:"choice";handle:string;suggested:string;until:number}
+  | {kind:"checked";message:string}
+  | {kind:"review";handle:string;until:number;person:string;title:string;day:string;scheduledDay:string;timedDay:string;needsSpeaker:boolean;ownerLabel:string;otherLabel:string;range:{from:string;to:string}|null;partial:boolean;count:number}
   | {kind:"large";handle:string;suggestedStart:string}
   | {kind:"overlap";message:string}
   | {kind:"saved";href:string;person:string;takeaways:{label:string;value:string}[]}
@@ -31,14 +33,20 @@ async function attempt(fn:()=>Promise<GranolaView>, uncertain=false):Promise<Gra
 function saved(person:RelationshipRecord,source:RelationshipSource):GranolaView {
   return {kind:"saved",person:person.personLabel,href:savedEvidenceHref(person.id,source.id),takeaways:conversationTakeaways(person,source)};
 }
-export async function listGranola(before:string, more?:string) {
+export async function startGranola() {
+  try {return {ok:true as const,...await openSession()};}
+  catch {return {ok:false as const,message:"Open Granola using the private loopback connection."};}
+}
+export async function listGranola(before:string, more?:string, challenge?:string) {
   return attempt(async()=>{
-    const session=await granolaSession(!more);
+    const session=await granolaSession();
+    if (!challenge || session.challenge!==challenge) throw new GranolaError("Private cookie or session missing. List meetings again.");
+    const selection=session.beginSelection();
     const page=more ? session.take(more) : {kind:"page" as const,before,cursors:[] as string[]};
     if (page.kind!=="page" || page.cursors.length>30) throw new GranolaError("Start another creation-date search.");
-    const {items,cursor}=await session.reader.list(page.before,page.cursors);
+    const {items,cursor}=await selection.reader.list(page.before,page.cursors);
     const people=await listRelationships();
-    session.clear();
+    selection.current();session.clear();
     return {kind:"list",items:items.map(n=>{
       const receipt=granolaReceiptFor(people,session.scope,n.id);
       let status="";
@@ -46,7 +54,7 @@ export async function listGranola(before:string, more?:string) {
         const prior=receipt.source.granola!;
         status=prior.version!==n.version ? "Changed since import" : prior.range ? "Passage previously imported" : "Previously imported";
       }
-      return {handle:session.put({kind:"note",id:n.id,version:n.version,window:null}),title:n.title,created:n.created,status};
+      return {handle:session.put({kind:"note",id:n.id,version:n.version,header:headerBinding(n),window:null}),title:n.title,created:n.created,status};
     }),next:cursor ? session.put({kind:"page",before:page.before,cursors:[...page.cursors,cursor]}) : null};
   });
 }
@@ -62,29 +70,33 @@ export async function selectGranola(handle:string, from?:string) {
     const window=start ? {from:start,to:new Date(Date.parse(start)+300_000).toISOString()} : null;
     const pick={...item,window};
     const note=await selection.reader.note(item.id,item.version);
+    if (headerBinding(note)!==item.header) throw new GranolaError("The listed meeting changed. Refresh the meeting list.");
     const people=await listRelationships();
     const today=captureLocalDay(new Date().toISOString(),session.zone);
     const matches=people.filter(p=>matchesAttendee(p,note.other.email,today));
-    if (matches.length!==1) throw new GranolaError("A unique saved person with a confirmed matching email is required. New or ambiguous people need separate review.");
-    const person=matches[0];
+    if (matches.length>1) throw new GranolaError("A unique confirmed email match is required. Resolve the conflicting saved addresses.");
     try {
       const turns=await selection.reader.transcript(item.id,window);
       const reviewed=reviewTurns(note,turns,session.zone,window);
       if (reviewed.day>today) throw new GranolaError("The transcript gives a future encounter date. Import withheld.");
-      const metadata=noteBinding(note);
-      if (noteBinding(await selection.reader.note(item.id,item.version))!==metadata) throw new GranolaError("The meeting metadata changed. Review it again.");
-      if (reviewed.day && !reviewed.needsSpeaker) {
-        const prior=await inspectGranolaImport({scope:session.scope,noteId:item.id,version:item.version,personId:person.id,email:note.other.email,
-          day:reviewed.day,digest:digest([reviewed.digest,person.id,reviewed.day,"named-pair"])},today);
-        selection.current();
-        if (prior.kind==="saved") return saved(prior.person,prior.source);
-        if (prior.kind==="overlap") return {kind:"overlap",message:prior.label};
+      if (matches.length && reviewed.otherName) {
+        const name=reviewed.otherName.trim().toLowerCase(), target=matches[0].personLabel.trim().toLowerCase();
+        if (name!==target && name!==target.split(/\s+/)[0]) throw new GranolaError("The correspondent name conflicts with the matched relationship. Skip this meeting.");
       }
+      const metadata=reviewMetadata(note);
+      if (reviewMetadata(await selection.reader.note(item.id,item.version))!==metadata) throw new GranolaError("The meeting metadata changed. Review it again.");
       selection.current();
-      const token=session.put({kind:"review",pick,personId:person.id,expectedVersion:relationshipMemoryVersion(person),expectedLabel:person.personLabel,email:note.other.email,
-        digest:reviewed.digest,metadata,turns,supportedDay:reviewed.day,needsSpeaker:reviewed.needsSpeaker});
-      return {kind:"review",handle:token,title:note.title,person:person.personLabel,day:reviewed.day,needsSpeaker:reviewed.needsSpeaker,
-        ownerLabel:reviewed.ownerLabel,otherLabel:reviewed.otherLabel,scheduledDay:reviewed.scheduledDay,timedDay:reviewed.timedDay,range:window,partial:!!window,count:turns.length};
+      const identity=matches.length ? {email:note.other.email} : {email:note.other.email,confirmedName:reviewed.otherName};
+      const review:Review={pick,identity,metadata,digest:reviewed.digest,supportedDay:reviewed.day,days:reviewed.days,
+        needsSpeaker:reviewed.needsSpeaker || !matches.length,otherLabel:reviewed.otherLabel,ownerLabel:reviewed.ownerLabel,
+        scheduledDay:reviewed.scheduledDay,timedDay:reviewed.timedDay,count:turns.length,title:note.title,until:Math.min(session.until,Date.now()+600_000)};
+      if (!matches.length) {
+        const candidates=eligibleCorrespondents(people,identity,today);
+        if (!candidates.length) throw new GranolaError("No existing relationship fits the available participant evidence. Skip this meeting.");
+        return {kind:"choice",handle:session.put({...review,kind:"choice"}),until:review.until,
+          suggested:reviewed.otherName && candidates.length===1 ? candidates[0].personLabel : ""};
+      }
+      return await prepareReview(session,review,matches[0],today,selection.current);
     } catch(error) {
       selection.current();
       if (error instanceof TooLarge) return {kind:"large",handle:session.put({kind:"passage",pick:item}),suggestedStart:note.scheduled?.slice(0,16) ?? ""};
@@ -92,20 +104,87 @@ export async function selectGranola(handle:string, from?:string) {
     }
   });
 }
-export async function saveGranola(handle:string, chosenDay:string, confirmSpeaker:boolean, consent:boolean) {
+type Session=Awaited<ReturnType<typeof granolaSession>>;
+async function prepareReview(session:Session,review:Review,person:RelationshipRecord,today:string,current:()=>void):Promise<GranolaView> {
+  if (review.supportedDay && !review.needsSpeaker) {
+    const prior=await inspectGranolaImport({scope:session.scope,noteId:review.pick.id,version:review.pick.version,
+      personId:person.id,...review.identity,day:review.supportedDay,digest:digest([review.digest,person.id,review.supportedDay,"named-pair"])},today);
+    current();
+    if (prior.kind==="saved") return saved(prior.person,prior.source);
+    if (prior.kind==="overlap") return {kind:"overlap",message:prior.label};
+  }
+  current();
+  const handle=session.put({...review,kind:"review",personId:person.id,expectedLabel:person.personLabel,expectedVersion:relationshipMemoryVersion(person)});
+  return {kind:"review",handle,title:review.title,person:person.personLabel,day:review.supportedDay,needsSpeaker:review.needsSpeaker,
+    ownerLabel:review.ownerLabel,otherLabel:review.otherLabel,scheduledDay:review.scheduledDay,timedDay:review.timedDay,
+    range:review.pick.window,partial:!!review.pick.window,count:review.count,until:review.until};
+}
+async function personChoices(handle:string) {
+  const session=await granolaSession(), review=session.take(handle);
+  if (review.kind!=="choice") throw new GranolaError("Review the selected meeting again.");
+  const today=captureLocalDay(new Date().toISOString(),session.zone);
+  const people=eligibleCorrespondents(await listRelationships(),review.identity,today);
+  const current=()=>{if (session.take(handle)!==review) throw new GranolaError("This selection was replaced.");};
+  current();
+  return {session,review,people,today,current};
+}
+export async function searchGranolaPeople(handle:string,query:string) {
+  try {
+    if (typeof query!=="string" || query.length>160) throw new GranolaError("Shorten the search.");
+    const {people}=await personChoices(handle);
+    const matches=people.filter(p=>p.personLabel.toLowerCase().includes(query.trim().toLowerCase()));
+    return {ok:true as const,more:matches.length>12,items:matches.slice(0,12).map(p=>({id:p.id,label:p.personLabel,revision:relationshipMemoryVersion(p)}))};
+  } catch(error) {return {ok:false as const,message:error instanceof GranolaError ? error.message : "Search could not be completed."};}
+}
+export async function confirmGranolaPerson(handle:string,id:string,revision:string) {
   return attempt(async()=>{
-    if (consent!==true) throw new GranolaError("Consent is required for interpretation and save.");
+    const {session,review,people,today,current}=await personChoices(handle);
+    const person=people.find(p=>p.id===id && relationshipMemoryVersion(p)===revision);
+    if (!person) throw new GranolaError("The selected relationship changed. Search again.");
+    return prepareReview(session,review,person,today,current);
+  });
+}
+export async function previewGranolaSpeakers(handle:string) {
+  try {
     const session=await granolaSession(), review=session.take(handle);
-    if (review.kind!=="review" || (review.needsSpeaker && confirmSpeaker!==true)) throw new GranolaError("Confirm the speakers before saving.");
-    const today=captureLocalDay(new Date().toISOString(),session.zone);
-    const day=reviewedDay(review.supportedDay,chosenDay,today);
+    if (review.kind!=="review" || !review.needsSpeaker) throw new GranolaError("Open a current speaker review.");
     const {id,version,window}=review.pick;
-    const checkReview=()=>{if (session.take(handle)!==review) throw new GranolaError("This selection was replaced. Review again.");};
-    const turns=review.turns;
+    const turns=await session.reader.transcript(id,window);
     const note=await session.reader.note(id,version);
-    if (noteBinding(note)!==review.metadata) throw new GranolaError("The meeting metadata changed. Review it again.");
+    if (session.take(handle)!==review || reviewMetadata(note)!==review.metadata || reviewTurns(note,turns,session.zone,window).digest!==review.digest)
+      throw new GranolaError("Meeting details changed. Review the selection again.");
+    const excerpt=(role:string)=>Array.from(turns.find(t=>t.role===role)!.text).slice(0,160).join("");
+    return {ok:true as const,owner:excerpt("me"),other:excerpt("them"),until:Math.min(review.until,Date.now()+60_000)};
+  } catch(error) {return {ok:false as const,message:error instanceof GranolaError ? error.message : "Speaker excerpts are unavailable."};}
+}
+export async function checkGranolaEncounter(handle:string,chosenDay:string,confirmSpeaker:boolean) {
+  return finishReview(handle,chosenDay,confirmSpeaker,false);
+}
+export async function saveGranola(handle:string, chosenDay:string, confirmSpeaker:boolean, consent:boolean) {
+  if (consent!==true) return {kind:"error" as const,message:"Consent is required for interpretation and save."};
+  return finishReview(handle,chosenDay,confirmSpeaker,true);
+}
+async function finishReview(handle:string,chosenDay:string,confirmSpeaker:boolean,save:boolean) {
+  return attempt(async()=>{
+    const session=await granolaSession(), review=session.take(handle);
+    if (save && !session.fictional) throw new GranolaError("Personal interpretation and save await separate approval.");
+    if (review.kind!=="review" || (review.needsSpeaker && confirmSpeaker!==true)) throw new GranolaError("Confirm the speakers before continuing.");
+    const today=captureLocalDay(new Date().toISOString(),session.zone);
+    const day=reviewedDay(review.supportedDay,chosenDay,today,review.days);
+    const {id,version,window}=review.pick;
+    const expectedMetadata=review.metadata;
+    const checkReview=()=>{if (session.take(handle)!==review) throw new GranolaError("This selection was replaced. Review again.");};
+    async function verifyMetadata() {
+      try {
+        const note=await session.reader.note(id,version);
+        if (reviewMetadata(note)!==expectedMetadata) throw new GranolaError("The meeting metadata changed. Review it again.");
+        checkReview();
+        return note;
+      } catch(error) {session.forget(handle);throw error;}
+    }
+    const note=await verifyMetadata();
     const speakerReview=review.needsSpeaker ? "confirmed-pair" : "named-pair";
-    const input={scope:session.scope,noteId:id,version,personId:review.personId,email:review.email,day,
+    const input={scope:session.scope,noteId:id,version,personId:review.personId,...review.identity,day,
       digest:digest([review.digest,review.personId,day,speakerReview])};
     const prior=await inspectGranolaImport(input,today);
     checkReview();
@@ -113,21 +192,25 @@ export async function saveGranola(handle:string, chosenDay:string, confirmSpeake
     if (prior.kind==="saved") return saved(prior.person,prior.source);
     if (prior.kind==="overlap") return {kind:"overlap",message:prior.label};
     if (relationshipMemoryVersion(prior.person)!==review.expectedVersion) throw new GranolaError("The saved relationship changed. Open the meeting again.");
+    if (!save) return {kind:"checked",message:"No earlier encounter found for this person and day."};
     const result=await session.commitOnce(handle,input.digest,async()=>{
-      if (!turns) throw new GranolaError("This review ended. Reopen the meeting to check its receipt.");
-      const checked=reviewTurns(note,turns,session.zone,window);
-      if (checked.digest!==review.digest) throw new GranolaError("The reviewed source changed. Open a fresh review.");
+      const turns=await session.reader.transcript(id,window);
+      const fresh=await verifyMetadata();
+      let checked;
+      try {
+        checked=reviewTurns(fresh,turns,session.zone,window);
+        if (checked.digest!==review.digest) throw new GranolaError("The reviewed source changed. Open a fresh review.");
+      } catch(error) {session.forget(handle);throw error;}
       const local=extractAttributedTurns(checked.text);
       const {extraction}=local;
-      if (noteBinding(await session.reader.note(id,version))!==review.metadata) throw new GranolaError("The meeting changed during interpretation. Review it again.");
       const candidates=(window ? [] : commitmentCompletionCandidates(prior.person,day)).map(({token,loop,latestPromiseDay,historyItem})=>({
         token,commitment:loop.commitment,owner:loop.owner,latestPromiseDay,withdrawn:!!historyItem}));
       extraction.completedCommitmentTokens=reviewedMeetingCompletionTokens(checked.text,prior.person.personLabel,day,candidates);
       const source:RelationshipSource={id:"granola:"+randomUUID(),source:"transcript",label:"Granola conversation",observedAt:day,
         ownerObservations:local.owner,granola:{scope:session.scope,noteId:id,version,range:window,digest:input.digest,relationshipId:prior.person.id,
-          observations:{metadata:review.metadata,threads:[],promises:[]},speakerReview,importedAt:new Date().toISOString(),url:note.url,spans:evidenceSpans(turns,extraction.durableFacts)}};
-      const committed=await commitGranolaImport(input,source,extraction,today,review.expectedVersion,checkReview);
-      review.turns=null;
+          ...(review.identity.confirmedName===undefined ? {} : {correspondentReview:"owner-confirmed" as const}),
+          observations:{metadata:review.metadata,threads:[],promises:[]},speakerReview,importedAt:new Date().toISOString(),url:note.url,spans:review.identity.confirmedName!==undefined ? [] : evidenceSpans(turns,extraction.durableFacts)}};
+      const committed=await commitGranolaImport(input,source,extraction,today,review.expectedVersion,checkReview,verifyMetadata);
       return committed;
     });
     revalidatePath("/","layout");
@@ -136,6 +219,10 @@ export async function saveGranola(handle:string, chosenDay:string, confirmSpeake
     if (current.kind!=="saved" || current.source.id!==result.source.id) throw new GranolaError("The saved meeting changed. Reopen its history.");
     return saved(current.person,current.source);
   },true);
+}
+export async function leaveGranolaReview(challenge:string) {
+  const session=await granolaSession();
+  if (session.challenge===challenge) session.beginSelection();
 }
 export async function cancelGranola() {await endSession();}
 export async function readGranolaPassage(personId:string,sourceId:string,claim:string) {
@@ -148,7 +235,7 @@ export async function readGranolaPassage(personId:string,sourceId:string,claim:s
     if (!r || !span || !person || r.scope!==session.scope || !person.durableFacts.some(f=>f.sourceIds.includes(sourceId) &&
         f.id===span.factId && f.lastObservedAt===source!.observedAt && factKey(f)===claim)) throw new GranolaError("An exact supporting passage is unavailable for this memory.");
     const note=await session.reader.note(r.noteId,r.version);
-    if (!r.observations || r.observations.metadata!==noteBinding(note)) throw new GranolaError("The original speaker and attendee binding cannot be verified.");
+    if (!r.observations || ![reviewMetadata(note),noteBinding(note)].includes(r.observations.metadata)) throw new GranolaError("The original speaker and attendee binding cannot be verified.");
     const today=captureLocalDay(new Date().toISOString(),session.zone);
     const unique=(records:RelationshipRecord[])=>{
       const matched=records.filter(p=>matchesAttendee(p,note.other.email,today));
@@ -159,7 +246,8 @@ export async function readGranolaPassage(personId:string,sourceId:string,claim:s
     const t=turns.length===1 && turns[0];
     if (!t || t.role!=="them" || t.source!=="speaker" || (t.name ? t.name.toLowerCase()!==note.other.name.toLowerCase() : r.speakerReview!=="confirmed-pair" || !t.label) || t.start!==span.from || t.end!==span.to || digest(t)!==span.turn ||
         !matchesAttendee(person,note.other.email,captureLocalDay(new Date().toISOString(),session.zone))) throw new GranolaError("The supporting passage has changed or cannot be verified.");
-    if (noteBinding(await session.reader.note(r.noteId,r.version))!==r.observations.metadata) throw new GranolaError("The meeting changed during the passage check.");
+    const finalNote=await session.reader.note(r.noteId,r.version);
+    if (reviewMetadata(finalNote)!==reviewMetadata(note)) throw new GranolaError("The meeting changed during the passage check.");
     const records=await listRelationships();
     const current=records.find(p=>p.id===personId);
     const currentSource=current?.sources.find(s=>s.id===sourceId);

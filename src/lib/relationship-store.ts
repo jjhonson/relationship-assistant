@@ -654,18 +654,25 @@ export async function inspectGranolaImport(input:ImportIdentity,today:string) {
 }
 
 export async function commitGranolaImport(input:ImportIdentity, source:RelationshipSource, extraction:InteractionExtraction,
-    today:string, expectedRecordVersion:string, checkAuthorization:()=>void) {
+    today:string, expectedRecordVersion:string, checkAuthorization:()=>void, verifyProvider:()=>Promise<unknown>) {
   const guard=()=>{
     if (process.env.RA_DATASET_MODE==="personal" || pilotRequested()) throw new GranolaError("Granola memory writes are disabled in this profile.");
     checkAuthorization();
   };
   guard();
-  return mutateStore(store=>{
+  return mutateStore(async store=>{
     guard();
+    const receipt=source.granola;
+    if (!receipt || receipt.scope!==input.scope || receipt.noteId!==input.noteId || receipt.version!==input.version ||
+        receipt.relationshipId!==input.personId || receipt.digest!==input.digest || source.observedAt!==input.day ||
+        (receipt.correspondentReview==="owner-confirmed")!==(input.confirmedName!==undefined))
+      throw new GranolaError("The source does not match the reviewed selection.");
     const result=inspectImport(store,input,today);
     if (result.kind==="saved") return {person:result.person,source:result.source};
     if (result.kind==="overlap") throw new GranolaError(result.label);
     if (relationshipMemoryVersion(result.person)!==expectedRecordVersion) throw new GranolaError("The relationship changed during interpretation. Review again.");
+    await verifyProvider();
+    guard();
     const person=retainGranolaObservations(result.person,source,extraction);
     store.relationships[store.relationships.indexOf(result.person)]=person;
     validateRecordCollections(store);

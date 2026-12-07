@@ -1,14 +1,34 @@
 // One-use operator authorization. Neither file contains source metadata, a provider response or a credential.
 import {createHash,randomUUID} from "node:crypto";
 import {lstat,open,readFile,rename,unlink} from "node:fs/promises";
+import {lstatSync,readFileSync} from "node:fs";
+import {parseEnv} from "node:util";
 import {join} from "node:path";
 import {requirePersonalDatasetProfile} from "./dataset-profile.mjs";
 
 const unavailable = () => new Error("A fresh private one-meeting approval is required.");
 export function personalPilotSettings(env=process.env) {
+  if (env.RA_PERSONAL_GRANOLA_IMPORT || env.RA_PERSONAL_GRANOLA_PILOT!=="read-only") throw unavailable();
+  return personalSettings(env,"read-only-pilot");
+}
+
+export function personalImportSettings(env=process.env) {
+  if (env.RA_PERSONAL_GRANOLA_IMPORT!=="selected-review" || env.RA_PERSONAL_GRANOLA_PILOT) throw unavailable();
+  const config=personalSettings(env,"selected-import");
+  // In the grant-free mode the activation and binding must come from the protected file.
+  const dir=lstatSync(".data"), file=lstatSync(".data/personal.env");
+  if (!dir.isDirectory() || !file.isFile() || file.nlink!==1 || file.size>65536 ||
+      [dir,file].some(s=>s.uid!==process.getuid() || (s.mode & 0o077)!==0)) throw unavailable();
+  const settings=parseEnv(readFileSync(".data/personal.env","utf8"));
+  for (const k of ["RA_PERSONAL_GRANOLA_IMPORT","RA_PERSONAL_GRANOLA_OWNER","RA_PERSONAL_GRANOLA_KEY","RA_PERSONAL_GRANOLA_CONNECTION_ID","RA_PERSONAL_GRANOLA_OWNER_ALIASES"]) {
+    if (settings[k]!==env[k]) throw unavailable();
+  }
+  return config;
+}
+function personalSettings(env,mode) {
   if (env.NEXT_TELEMETRY_DISABLED!=="1" || env.NODE_DEBUG || env.NODE_DEBUG_NATIVE || env.OTEL_EXPORTER_OTLP_ENDPOINT ||
       env.OTEL_EXPORTER_OTLP_TRACES_ENDPOINT || env.NEXT_OTEL_VERBOSE==="1" || env.NODE_ENV!=="production" || env.CODESPACES!=="true" || env.VITEST || env.RA_RELEASE_PREVIEW ||
-      env.RA_GRANOLA_PILOT_FIXTURE || env.RA_PERSONAL_GRANOLA_PILOT!=="read-only") throw unavailable();
+      env.RA_GRANOLA_PILOT_FIXTURE || env.RA_GRANOLA_IMPORT_FIXTURE) throw unavailable();
   const profile=requirePersonalDatasetProfile(env);
   const owner=env.RA_PERSONAL_GRANOLA_OWNER?.trim().toLowerCase(), binding=env.RA_PERSONAL_GRANOLA_CONNECTION_ID;
   const key=env.RA_PERSONAL_GRANOLA_KEY, zone=env.RELATIONSHIP_USER_TIME_ZONE ?? "America/Denver";
@@ -17,7 +37,9 @@ export function personalPilotSettings(env=process.env) {
   new Intl.DateTimeFormat("en",{timeZone:zone});
   const hash=values=>createHash("sha256").update(JSON.stringify(values)).digest("hex");
   const scope=hash(["personal",profile.base,profile.ownerId,owner,binding]);
-  return {scope,epoch:hash(["read-only-pilot",scope,key,zone]),owner,key,zone};
+  const aliases=(env.RA_PERSONAL_GRANOLA_OWNER_ALIASES || "").split(",").map(s=>s.trim().toLowerCase()).filter(Boolean);
+  if (aliases.length>8 || aliases.some(s=>s.length>254 || !/^[^\s@<>]+@[^\s@<>]+\.[^\s@<>]+$/.test(s))) throw unavailable();
+  return {scope,epoch:hash([mode,scope,key,zone,aliases]),owner,key,zone,aliases};
 }
 async function protectedDirectory(root) {
   const dir=join(root,".data");
