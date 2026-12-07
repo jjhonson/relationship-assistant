@@ -32,7 +32,7 @@ export default function GranolaImport({available,fictional}:{available:boolean;f
   return <section className="mx-auto max-w-2xl space-y-4 p-4" aria-labelledby="granola-title">
     <Link href="/" className="underline">Home</Link>
     <h1 id="granola-title" className="text-2xl font-semibold">Import a Granola conversation</h1>
-    <p>{fictional ? "Fictional Granola connection · Read-only preview" : available ? "Private Granola connection · Read only" : "Personal connection disabled pending source-removal and retention review."}</p>
+    <p>{fictional ? "Fictional Granola connection · Read-only preview" : available ? "Private Granola connection · Read only" : "Personal connection disabled pending workspace policy and pilot approval."}</p>
     {available && (!view || view.kind==="list" || view.kind==="error") && <form className="flex flex-wrap items-end gap-3" onSubmit={e=>{e.preventDefault();run(()=>listGranola(before));}}>
       <label>Created before (optional)<input className="block rounded border p-2" type="date" value={before} onChange={e=>setBefore(e.target.value)}/></label>
       <button className={button} disabled={pending}>List meetings</button>

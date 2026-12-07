@@ -1,4 +1,5 @@
 import "server-only";
+import { relationshipMemoryVersion } from "./relationship-memory-version";
 import { planGranolaRemoval } from "./granola/removal";
 import { retainGranolaObservations } from "./granola/observations";
 import { inspectImport, type ImportIdentity } from "./granola/receipts";
@@ -658,7 +659,7 @@ export async function commitGranolaImport(input:ImportIdentity, source:Relations
     const result=inspectImport(store,input,today);
     if (result.kind==="saved") return {person:result.person,source:result.source};
     if (result.kind==="overlap") throw new GranolaError(result.label);
-    if (result.person.updatedAt!==expectedRecordVersion) throw new GranolaError("The relationship changed during interpretation. Review again.");
+    if (relationshipMemoryVersion(result.person)!==expectedRecordVersion) throw new GranolaError("The relationship changed during interpretation. Review again.");
     const person=retainGranolaObservations(result.person,source,extraction);
     store.relationships[store.relationships.indexOf(result.person)]=person;
     validateRecordCollections(store);

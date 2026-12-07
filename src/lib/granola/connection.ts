@@ -19,7 +19,7 @@ export function granolaConnection(env=process.env) {
     return {scope,epoch:scope,zone,fictional:true,reader:new GranolaReader(fixtureOwner,"fixture",fixtureTransport)};
   }
   if (!personalReleaseApproved || env.NODE_ENV!=="production" || env.VITEST || env.RA_DATASET_MODE!=="personal" ||
-      env.RA_PERSONAL_GRANOLA_ENABLED!=="yes") throw new GranolaError("Personal Granola access is disabled pending retention and source-removal review.");
+      env.RA_PERSONAL_GRANOLA_ENABLED!=="yes") throw new GranolaError("Personal Granola access is disabled pending workspace policy and pilot approval.");
   const profile=requirePersonalDatasetProfile(env);
   const owner=env.RA_PERSONAL_GRANOLA_OWNER?.trim().toLowerCase() ?? "";
   const binding=env.RA_PERSONAL_GRANOLA_CONNECTION_ID ?? "", key=env.RA_PERSONAL_GRANOLA_KEY ?? "";

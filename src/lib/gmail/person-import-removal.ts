@@ -1,4 +1,5 @@
-import { createHash, randomUUID } from "node:crypto";
+import {relationshipMemoryVersion} from "../relationship-memory-version";
+import { randomUUID } from "node:crypto";
 import { captureLocalDay } from "../capture-calendar";
 import type { CaptureEvent } from "../capture";
 import { validPastDate, type ConnectionJourney } from "../connection-journey";
@@ -8,19 +9,6 @@ const MAX_REMOVE_SOURCES = 1000;
 function isImportedSource(source: RelationshipSource) {
   return source.source === "gmail" && !!source.gmailImport && /^gmail-import:[0-9a-f]{64}$/.test(source.id);
 }
-function canonical(value: unknown): string {
-  if (Array.isArray(value)) return "[" + value.map((item) => canonical(item)).join(",") + "]";
-  if (value !== null && typeof value === "object") {
-    const object = value as Record<string, unknown>;
-    return "{" + Object.keys(object).sort().filter((key) => object[key] !== undefined)
-      .map((key) => JSON.stringify(key) + ":" + canonical(object[key])).join(",") + "}";
-  }
-  return JSON.stringify(value) ?? "null";
-}
-export function relationshipMemoryVersion(record: RelationshipRecord) {
-  return createHash("sha256").update(canonical(record)).digest("hex");
-}
-
 export type GmailMemoryReview = {
   version: string;
   sources: {

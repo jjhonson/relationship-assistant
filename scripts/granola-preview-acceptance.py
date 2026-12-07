@@ -71,6 +71,8 @@ with sync_playwright() as playwright:
         button("Workshop catch-up").click()
         expect(page.get_by_text("Saved conversation with Rowan Vale")).to_be_visible()
         page.get_by_role("link",name="View saved source").click()
+        expect(page.get_by_role("heading",name="Saved evidence")).to_be_visible()
+        page.wait_for_url(lambda url: "/relationships/" in url and "evidence=" in url)
         old_source_url=page.url
         button("Review local removal").click()
         review=page.get_by_role("region",name="Review local removal")

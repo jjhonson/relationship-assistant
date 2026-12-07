@@ -249,6 +249,11 @@ it("recognizes an attributable fulfillment and withdraws only that outcome after
   try {await expect(removeGranolaSource(personId,source.id,selected.version,()=>{})).rejects.toThrow(/locked/);}
   finally {await rmdir(lock);}
   expect(await readFile(file,"utf8")).toBe(before);
+  let guards=0;
+  await expect(removeGranolaSource(personId,source.id,selected.version,()=>{
+    if (++guards===3) throw Error("Expired at commit");
+  })).rejects.toThrow(/Expired at commit/);
+  expect(await readFile(file,"utf8")).toBe(before);
   await removeGranolaSource(personId,source.id,selected.version,()=>{});
   const remaining=(await getRelationship(personId))!;
   expect(remaining.actionableMemoryFeedback).toContainEqual(expect.objectContaining({originalText:"send the agenda",disposition:"Outcome unknown after source removal"}));
@@ -271,4 +276,28 @@ it("rechecks attribution and attendee binding at the end of a passage and reject
   mock.cookies.set("ra-granola-review","invented");
   expect((await readGranolaPassage(personId,s.id,claim)).text).toBe("");
   expect(mock.transport.mock.calls.length).toBe(calls);
+});
+
+it("reads only the explicitly confirmed diarized actor and rechecks a rotated connection before disclosure",async()=>{
+  mock.transport.mockImplementation(async(u,i)=>{
+    const res=await fixtureTransport(u,i);
+    if (!String(u).includes("/transcript")) return res;
+    const body=await res.json();
+    for (const turn of body.transcript) delete turn.speaker.name;
+    return Response.json(body);
+  });
+  const r=await reviewed();expect(r.needsSpeaker).toBe(true);
+  expect((await saveGranola(r.handle,r.day,false,true)).kind).toBe("error");
+  expect((await saveGranola(r.handle,r.day,true,true)).kind).toBe("saved");
+  const source=(await getRelationship(personId))!.sources.find(s=>s.granola)!;
+  const claim=source.granola!.spans[0].claim;
+  expect((await readGranolaPassage(personId,source.id,claim)).text).toBe("I enjoy making lanterns.");
+  const original=mock.transport.getMockImplementation()!;
+  let reads=0;
+  mock.transport.mockImplementation(async(u,i)=>{
+    const res=await original(u,i);
+    if (new URL(String(u)).pathname.endsWith(fixtureNote) && ++reads===2) mock.epoch="rotated";
+    return res;
+  });
+  expect((await readGranolaPassage(personId,source.id,claim)).text).toBe("");
 });

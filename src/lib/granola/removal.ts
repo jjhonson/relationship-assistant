@@ -1,4 +1,4 @@
-import {relationshipMemoryVersion} from "../gmail/person-import-removal";
+import {relationshipMemoryVersion} from "../relationship-memory-version";
 import {randomUUID} from "node:crypto";
 import {isCaptureForRelationship, type CaptureEvent} from "../capture";
 import type {ConnectionJourney} from "../connection-journey";
