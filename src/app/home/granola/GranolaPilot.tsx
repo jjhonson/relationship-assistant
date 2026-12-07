@@ -14,17 +14,18 @@ export default function GranolaPilot({fixture}:{fixture:boolean}) {
   const [before,setBefore]=useState(""),[listing,setListing]=useState<Listing>(),[choice,setChoice]=useState("");
   const [permit,setPermit]=useState(false),[reveal,setReveal]=useState(false),[preview,setPreview]=useState<Preview>();
   const [notice,setNotice]=useState(""),[busy,setBusy]=useState(false),[ready,setReady]=useState(false);
-  const generation=useRef(0), token=useRef(""), expires=useRef<ReturnType<typeof setTimeout>|undefined>(undefined);
+  const generation=useRef(0), token=useRef(""), deadlineAt=useRef(0), expires=useRef<ReturnType<typeof setTimeout>|undefined>(undefined);
   function clear(message:string) {
     generation.current++;
     const current=token.current;
     token.current="";
-    clearTimeout(expires.current);
+    clearTimeout(expires.current);deadlineAt.current=0;
     setBusy(false);setListing(undefined);setPreview(undefined);setChoice("");setPermit(false);setReveal(false);setBefore("");setNotice(message);
     if (current) interrupt(current);
   }
   function deadline(until:number,limit=300_000) {
     clearTimeout(expires.current);
+    deadlineAt.current=until;
     expires.current=setTimeout(()=>clear("Private preview expired."),Math.min(limit,Math.max(0,until-Date.now())));
   }
   useEffect(()=>{
@@ -34,6 +35,8 @@ export default function GranolaPilot({fixture}:{fixture:boolean}) {
     closePilot().then(()=>{if (mounted) setReady(true);}).catch(()=>{if (mounted) setNotice("Private session unavailable. Reopen this page.");});
     const hide=()=>clear("Private preview closed.");
 
+    const resume=()=>{if (deadlineAt.current && Date.now()>=deadlineAt.current) clear("Private preview expired.");};
+    document.addEventListener("visibilitychange",resume);
     window.addEventListener("pagehide",hide);
 
     return ()=>{
@@ -41,7 +44,7 @@ export default function GranolaPilot({fixture}:{fixture:boolean}) {
       const current=token.current;
       if (current) interrupt(current);
       clearTimeout(expires.current);
-      window.removeEventListener("pagehide",hide);
+      window.removeEventListener("pagehide",hide);document.removeEventListener("visibilitychange",resume);
     };
   },[]);
   function request(action:(n:number)=>Promise<void>) {

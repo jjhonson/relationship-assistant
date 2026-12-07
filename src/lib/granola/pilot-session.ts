@@ -3,8 +3,8 @@ import {randomUUID} from "node:crypto";
 import {checkOrigin} from "./origin";
 import {cookies} from "next/headers";
 import {pilotConnection,pacePilotGet} from "./pilot-connection";
-import {digest} from "./meeting";
-import {GranolaError,type NoteMeta} from "./reader";
+export {headerBinding} from "./meeting";
+import {GranolaError} from "./reader";
 
 const cookie="ra-granola-pilot";
 type Phase="ready"|"listing"|"listed"|"reading";
@@ -34,9 +34,6 @@ export async function openPilotSession() {
   sessions.set(id,{challenge,epoch:config.epoch,until,phase:"ready",stop:new AbortController(),timer,choices:new Map(),next:"",cursor:"",before:""});
   jar.set(cookie,id,{httpOnly:true,sameSite:"strict",secure:true,maxAge:300,path:"/home/granola"});
   return {challenge,until};
-}
-export function headerBinding(meta:NoteMeta) {
-  return digest([meta.id,meta.owner,meta.title,meta.created,meta.version]);
 }
 export async function pilotSession(challenge:string) {
   const id=(await cookies()).get(cookie)?.value ?? "";

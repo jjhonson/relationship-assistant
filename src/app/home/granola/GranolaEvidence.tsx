@@ -15,6 +15,7 @@ export default function GranolaEvidence({person,source,claim}:{person:Relationsh
     return span ? [{...span,label:f.label+" · "+f.value}] : [];
   });
   return <div className="space-y-2"><p>{receipt.range?"Partial meeting":"Complete meeting"} · imported {receipt.importedAt.slice(0,10)}</p>
+    {receipt.encounterDateReview && <p>You confirmed the encounter date.</p>}
     {receipt.correspondentReview==="owner-confirmed" && <p>You confirmed the correspondent and speaker roles for this meeting.</p>}
     {connected && receipt.url && <a href={receipt.url} target="_blank" rel="noreferrer noopener" className="underline">Open original Granola meeting</a>}
     {!connected ? <p>Original passage unavailable for this connection.</p> : spans.length ? <>

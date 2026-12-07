@@ -26,6 +26,9 @@ export function inspectAttribution(note:Note, turns:Turn[], zone:string, window:
     const who = t.role === "me" && t.source === "microphone" ? "me" : t.role === "them" && t.source === "speaker" ? "them" : null;
     if (!who) throw new GranolaError("These speaker channels cannot establish a one-to-one conversation.");
     const expected = who === "me" ? note.owner.name : note.other.name;
+    const opposite = who === "me" ? note.other.name : note.owner.name;
+    if (t.name && opposite && names(t.name)===names(opposite) && names(expected)!==names(opposite))
+      throw new GranolaError("The speaker is attributed to the wrong channel. Import withheld.");
     if (t.name) speakers[who].add(names(t.name));
     if (t.name && expected && names(t.name)!==names(expected)) throw new GranolaError("Speaker names conflict with the participants. Import withheld.");
     if (!t.name && !t.label) throw new GranolaError("An unnamed audio channel cannot identify a speaker.");
@@ -34,7 +37,7 @@ export function inspectAttribution(note:Note, turns:Turn[], zone:string, window:
     labels[who].add(t.label || t.name);
   }
   if (speakers.me.size > 1 || speakers.them.size > 1 ||
-      (speakers.them.size && speakers.me.has([...speakers.them][0]) && names(note.owner.name)!==names(note.other.name)))
+      (speakers.them.size && speakers.me.has([...speakers.them][0]) && (!note.owner.name || !note.other.name || names(note.owner.name)!==names(note.other.name))))
     throw new GranolaError("Conflicting speaker identities. Import withheld.");
   if (labels.me.size !== 1 || labels.them.size !== 1 || [...labels.me][0] === [...labels.them][0])
     throw new GranolaError("Two distinct, consistent speakers are required. Import withheld.");

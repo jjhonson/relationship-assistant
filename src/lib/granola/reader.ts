@@ -116,7 +116,7 @@ export class GranolaReader {
     if (meta.version !== version) throw new GranolaError("The meeting changed. Open a new review.");
     // Attendance is optional. Ownership above always requires the primary account.
     const rows = item.attendees ?? [];
-    if (!Array.isArray(rows) || rows.length > 2) throw new GranolaError("Multiple participants or unsupported attendee metadata. Import withheld.");
+    if (!Array.isArray(rows) || rows.length > 10) throw new GranolaError("Multiple participants or unsupported attendee metadata. Import withheld.");
     const attendees = rows.map(address);
     const others = attendees.filter(a => a.email !== this.owner && !this.ownerAliases.includes(a.email) &&
       !(!a.email && a.name && a.name.toLowerCase() === meta.owner.name.toLowerCase()));

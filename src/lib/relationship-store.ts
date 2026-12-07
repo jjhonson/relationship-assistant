@@ -664,7 +664,7 @@ export async function commitGranolaImport(input:ImportIdentity, source:Relations
     guard();
     const receipt=source.granola;
     if (!receipt || receipt.scope!==input.scope || receipt.noteId!==input.noteId || receipt.version!==input.version ||
-        receipt.relationshipId!==input.personId || receipt.digest!==input.digest || source.observedAt!==input.day ||
+        receipt.relationshipId!==input.personId || receipt.digest!==input.digest || receipt.observations?.metadata!==input.metadata || source.observedAt!==input.day ||
         (receipt.correspondentReview==="owner-confirmed")!==(input.confirmedName!==undefined))
       throw new GranolaError("The source does not match the reviewed selection.");
     const result=inspectImport(store,input,today);

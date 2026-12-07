@@ -10,7 +10,7 @@ import type {Correspondent} from "./receipts";
 
 type Pick = {kind:"note"; id:string; version:string; header:string; window:Window|null};
 export type Review = {
-  pick:Pick; digest:string; metadata:string; supportedDay:string; days:string[]; needsSpeaker:boolean; until:number;
+  pick:Pick; digest:string; metadata:string; legacyMetadata:string; supportedDay:string; days:string[]; needsSpeaker:boolean; until:number;
   identity:Correspondent; title:string; scheduledDay:string; timedDay:string; ownerLabel:string; otherLabel:string; count:number;
 };
 type Selection = Pick | {kind:"page";before:string;cursors:string[]} | {kind:"passage";pick:Pick} |

@@ -336,7 +336,7 @@ it("uses the grant-free private rehearsal for a missing attendee list and dates 
     expect((await saveGranola(r.handle,"2025-04-02",true,true)).kind).toBe("saved");
     const saved=(await getRelationship(personId))!;
     const source=saved.sources.find(s=>s.granola)!;
-    expect(source.granola).toMatchObject({correspondentReview:"owner-confirmed",speakerReview:"confirmed-pair",spans:[]});
+    expect(source.granola).toMatchObject({correspondentReview:"owner-confirmed",encounterDateReview:"owner-confirmed",speakerReview:"confirmed-pair",spans:[]});
     expect(saved.identities).toEqual(original.identities);
     const raw=await readFile(path.join(directory,".data/relationships.json"),"utf8");
     expect(raw).not.toMatch(/I enjoy making lanterns|never-use-this-fixture|Spring studio visit/);
@@ -385,7 +385,7 @@ it.each(["word spacing","speaker","attendee","owner","title","creation","version
 it("rejects a changed target revision or a newly matched contact at commit",async()=>{
   const review=await reviewed();
   const before=(await getRelationship(personId))!;
-  await saveRelationshipCadence(personId,45);
+  await saveRelationshipCadence(personId,180);
   expect((await saveGranola(review.handle,review.day,false,true)).kind).toBe("error");
   expect((await getRelationship(personId))!.sources).toEqual(before.sources);
   expect(()=>inspectImport({relationships:[before],captures:[],connectionJourneys:[]},{
@@ -413,4 +413,18 @@ it("offers ambiguous first names for explicit selection and withholds inconsiste
   conflict=true;
   expect((await selectGranola(item.handle)).kind).toBe("error");
   expect((await getRelationship(personId))!.sources.some(s=>s.granola)).toBe(false);
+});
+
+it("revocation during the atomic commit leaves independent relationship data untouched",async()=>{
+  const r=await reviewed(),original=await getRelationship(personId);
+  let reads=0;
+  mock.transport.mockImplementation(async(u,i)=>{
+    if (new URL(String(u)).pathname.endsWith(fixtureNote) && ++reads===3) return new Response("private sentinel",{status:401});
+    return fixtureTransport(u,i);
+  });
+  expect(await saveGranola(r.handle,r.day,false,true)).toMatchObject({kind:"error",message:expect.stringMatching(/revoked/)});
+  expect(await getRelationship(personId)).toEqual(original);
+  const calls=mock.transport.mock.calls.length;
+  expect((await saveGranola(r.handle,r.day,false,true)).kind).toBe("error");
+  expect(mock.transport.mock.calls).toHaveLength(calls);
 });

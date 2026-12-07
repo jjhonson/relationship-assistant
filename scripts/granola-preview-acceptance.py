@@ -46,10 +46,13 @@ with sync_playwright() as playwright:
         def button(label):
             return page.get_by_role("button", name=label, exact=True)
         if args.personal_import:
+            if width==1280:
+                page.clock.install()
             cutoff=page.get_by_label("Created before")
             cutoff.fill("2025-05-01")
             button("List meetings").click()
             expect(button("Spring studio visit")).to_be_visible()
+            expect(page.get_by_text("Previously imported",exact=False)).to_have_count(0)
             visit_another_tab(context,page)
             expect(cutoff).to_have_value("2025-05-01")
             button("Spring studio visit").click()
@@ -67,6 +70,17 @@ with sync_playwright() as playwright:
             assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
             assert page.evaluate("[localStorage,sessionStorage].every(s=>!JSON.stringify(s).includes('lanterns'))")
             if width==1280:
+                page.clock.fast_forward(601_000)
+                expect(page.get_by_text("Review expired.",exact=False)).to_be_visible()
+                expect(cutoff).to_have_value("2025-05-01")
+                expect(button("Spring studio visit")).to_have_attribute("aria-pressed","true")
+                from datetime import datetime, timezone
+                page.clock.set_system_time(datetime.now(timezone.utc))
+                button("Spring studio visit").click()
+                button("Search relationships").click()
+                button("Confirm Rowan Vale").click()
+                page.get_by_label("Confirm encounter date").fill("2025-04-02")
+                page.get_by_label("I recognize").check()
                 # Issue a save, close while its delivery is paused, then deliver the stale action.
                 pending=[]
                 selection_url=origin+"/home/granola"

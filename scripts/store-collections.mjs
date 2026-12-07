@@ -97,9 +97,11 @@ function boundedRange(value,ms) {
 }
 function validateGranola(person,source,seen) {
   const r=source.granola;
+  const reviewKeys=["encounterDateReview","correspondentReview"].filter(k=>r && Object.hasOwn(r,k));
+  if (reviewKeys.some(k=>r[k]!=="owner-confirmed" || !r.observations)) throw new Error("Invalid Granola review decision.");
   if (!granolaSourceId.test(source.id) || source.source!=="transcript" || source.label!=="Granola conversation" ||
-      source.referenceUrl!==undefined || (r?.correspondentReview !== undefined && (r.correspondentReview !== "owner-confirmed" || r.speakerReview !== "confirmed-pair" || r.spans?.length !== 0)) ||
-      !keysOnly(r,[...(r && Object.hasOwn(r,"correspondentReview") ? ["correspondentReview"] : []),...(r && Object.hasOwn(r,"observations") ? ["observations"] : []),"scope","noteId","relationshipId","version","importedAt","digest","speakerReview","range","url","spans"]) ||
+      source.referenceUrl!==undefined || (r?.correspondentReview && (r.speakerReview !== "confirmed-pair" || r.spans?.length !== 0)) ||
+      !keysOnly(r,[...reviewKeys,...(r && Object.hasOwn(r,"observations") ? ["observations"] : []),"scope","noteId","relationshipId","version","importedAt","digest","speakerReview","range","url","spans"]) ||
       !granolaHash(r.scope) || !granolaHash(r.digest) || (typeof r.noteId!=="string" || !granolaId.test(r.noteId)) || r.relationshipId!==person.id ||
       !canonicalInstant(r.version) || !canonicalInstant(r.importedAt) || !["named-pair","confirmed-pair"].includes(r.speakerReview) ||
       !canonicalInstant(source.observedAt+"T00:00:00.000Z") || (r.url!==null && !validGranolaLink(r.url)) ||

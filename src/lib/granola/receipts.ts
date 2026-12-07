@@ -12,15 +12,21 @@ export function eligibleCorrespondents(records:RelationshipRecord[], identity:Co
   const confirmedName=identity.confirmedName;
   if (confirmedName===undefined) return exact;
   if (exact.length) throw new GranolaError("The attendee email now matches a saved relationship. Review the selection again.");
-  return records.filter(p=>{
-    const name=normalize(p.personLabel), hint=normalize(confirmedName);
-    if (hint && hint!==name && hint!==name.split(/\s+/)[0]) return false;
+  const hint=normalize(confirmedName);
+  const named=records.filter(p=>{
+    const name=normalize(p.personLabel);
+    return hint===name || hint===name.split(/\s+/)[0];
+  });
+  // An unfamiliar single name or generic diarization label alone cannot rule out a nickname.
+  // A different full name, or evidence that matches another known person, limits the choice.
+  const candidates=named.length || (/\s/.test(hint) && !/^speaker \d+$/i.test(hint)) ? named : records;
+  return candidates.filter(p=>{
     // A known, different address is contradictory. Never update a contact to make it fit.
     return !identity.email || (!p.identities?.some(i=>i.confirmed && i.kind==="email") &&
       !latestContactAssertions(p,today).get("Email"));
   });
 }
-export type ImportIdentity = {scope:string; noteId:string; version:string; personId:string; day:string; digest:string} & Correspondent;
+export type ImportIdentity = {scope:string; noteId:string; version:string; personId:string; day:string; digest:string; metadata?:string; legacyMetadata?:string} & Correspondent;
 export function inspectImport(store:{relationships:RelationshipRecord[];captures:CaptureEvent[];connectionJourneys:ConnectionJourney[]}, input:ImportIdentity,today:string) {
   const people=eligibleCorrespondents(store.relationships,input,today);
   const person=people.find(p=>p.id===input.personId);
@@ -28,7 +34,11 @@ export function inspectImport(store:{relationships:RelationshipRecord[];captures
   for (const record of store.relationships) {
     const source=record.sources.find(s=>s.granola?.scope===input.scope && s.granola.noteId===input.noteId);
     if (!source) continue;
-    if (record.id===person.id && source.granola!.version===input.version && source.granola!.digest===input.digest && source.observedAt===input.day)
+    const receipt=source.granola!;
+    const binding=receipt.observations?.metadata;
+    const sameMetadata=!binding || binding===input.metadata || binding===input.legacyMetadata;
+    if (record.id===person.id && sameMetadata && receipt.version===input.version && receipt.digest===input.digest &&
+        (receipt.correspondentReview==="owner-confirmed")===(input.confirmedName!==undefined) && source.observedAt===input.day)
       return {kind:"saved" as const,person,source};
     return {kind:"overlap" as const,person,label:"A different version, selection, speaker decision or person is already linked to this meeting."};
   }

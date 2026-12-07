@@ -1,7 +1,7 @@
 "use client";
 import Link from "next/link";
 import {useCallback,useEffect,useRef,useState} from "react";
-import {checkGranolaEncounter,confirmGranolaPerson,leaveGranolaReview,listGranola,previewGranolaSpeakers,saveGranola,
+import {cancelGranola,checkGranolaEncounter,confirmGranolaPerson,leaveGranolaReview,listGranola,previewGranolaSpeakers,saveGranola,
   searchGranolaPeople,selectGranola,startGranola,type GranolaView} from "./actions";
 
 type Listing=Extract<GranolaView,{kind:"list"}>;
@@ -52,6 +52,7 @@ function SpeakerSample({handle}:{handle:string}) {
 export default function GranolaImport({available,fictional}:{available:boolean;fictional:boolean}) {
   const [view,setView]=useState<GranolaView>(),[listing,setListing]=useState<Listing>(),[selected,setSelected]=useState("");
   const [before,setBefore]=useState(""),[day,setDay]=useState(""),[from,setFrom]=useState(""),[speaker,setSpeaker]=useState(false);
+  const [ready,setReady]=useState(false);
   const [notice,setNotice]=useState(""),[busy,setBusy]=useState(false),[until,setUntil]=useState(0);
   const sequence=useRef(0),token=useRef("");
   const close=useCallback((message:string,leave=false)=>{
@@ -61,12 +62,15 @@ export default function GranolaImport({available,fictional}:{available:boolean;f
     setView(undefined);setListing(undefined);setSelected("");setUntil(0);setBefore("");setSpeaker(false);setDay("");setFrom("");setBusy(false);setNotice(message);
   },[]);
   useEffect(()=>{
+    let mounted=true;
+    if (available) void cancelGranola().then(()=>{if (mounted) setReady(true);})
+      .catch(()=>{if (mounted) setNotice("The private connection is unavailable. Reopen this page.");});
     const hide=()=>close("",true);
     window.addEventListener("pagehide",hide);
     return ()=>{
-      window.removeEventListener("pagehide",hide);hide();
+      mounted=false;window.removeEventListener("pagehide",hide);hide();
     };
-  },[close]);
+  },[available,close]);
   const reviewUntil=view?.kind==="review" || view?.kind==="choice" ? view.until : 0;
   useEffect(()=>{
     if (!until) return;
@@ -113,7 +117,7 @@ export default function GranolaImport({available,fictional}:{available:boolean;f
     <p>{fictional ? "Fictional Granola connection · Local interpretation" : available ? "Private Granola connection · Review selected meetings" : "Personal Granola import is disabled."}</p>
     {available && !view && <form className="flex flex-wrap items-end gap-3" onSubmit={e=>{e.preventDefault();list();}}>
       <label>Created before (optional)<input className="block rounded border p-2" type="date" value={before} onChange={e=>setBefore(e.target.value)}/></label>
-      <button className={button} disabled={busy}>List meetings</button>
+      <button className={button} disabled={!ready || busy}>List meetings</button>
     </form>}
     {listing && !view && <><p>Choose a meeting you have permission to read. Selecting it reads its metadata and bounded transcript.</p>
       {!listing.items.length && <p>No eligible owned meetings on this page. Change the date or check the next page.</p>}
