@@ -8,6 +8,7 @@ import {fixtureOwner,fixtureTransport,fixtureNote} from "./fixture";
 import * as config from "./pilot-connection";
 import {granolaConnection} from "./connection";
 import {privateGranolaGet} from "./transport";
+import {POST as interruptPilot} from "../../app/home/granola/cancel/route";
 import {startPilot,listPilot,previewPilot,closePilot} from "../../app/home/granola/pilot-actions";
 import {listGranola,saveGranola,selectGranola,readGranolaPassage} from "../../app/home/granola/actions";
 import {reviewRemoval,confirmRemoval} from "../../app/home/granola/removal-actions";
@@ -138,9 +139,86 @@ it("expires unused sessions, cancels in-flight metadata reads and invalidates re
   let entered!:()=>void,release!:()=>void;
   const reading=new Promise<void>(r=>{entered=r;}),paused=new Promise<void>(r=>{release=r;});
   send.mockImplementationOnce(async(u,i)=>{entered();await paused;return fixtureTransport(u,i);});
-  const pending=previewPilot(challenge,handle,true,true);await reading;await closePilot(challenge);release();
+  const pending=previewPilot(challenge,handle,true,true);await reading;
+  const interrupt=(value:string)=>interruptPilot(new Request("http://localhost:3001/home/granola/cancel",
+    {method:"POST",headers:{"x-granola-pilot-close":value}}));
+  expect((await interrupt("bad")).status).toBe(404);
+  mock.headers.set("origin","https://other.example.test");
+  expect((await interrupt(challenge)).status).toBe(404);
+  mock.headers.set("origin","http://localhost:3001");
+  expect((await interrupt(challenge)).status).toBe(204);release();
   expect((await pending).ok).toBe(false);
   const actual=await vi.importActual<typeof import("../relationship-store")>("../relationship-store");
   await expect(actual.removeGranolaSource("unknown","unknown","",()=>{})).rejects.toThrow(/read-only/);
   expect(await readFile(".data/personal.env","utf8")).toBe("# isolated fictional placeholder");
+});
+
+it("withholds same-version header or attendee changes, and reports unnamed two-channel attribution as uncertain",async()=>{
+  const a=await listing();
+  send.mockImplementationOnce(async(u,i)=>{
+    const result=await fixtureTransport(u,i),body=await result.json();body.title="Changed fictional title";return Response.json(body);
+  });
+  expect((await previewPilot(a.challenge,a.handle,true,true)).ok).toBe(false);
+  expect(send.mock.calls.length).toBe(2);
+  const b=await listing();
+  let noteReads=0;
+  send.mockImplementation(async(u,i)=>{
+    const res=await fixtureTransport(u,i),data=await res.json();
+    if(data.object==="note" && ++noteReads===2)data.attendees[1].name="Other fictional person";
+    return Response.json(data);
+  });
+  expect((await previewPilot(b.challenge,b.handle,true,true)).ok).toBe(false);
+  const c=await listing();
+  send.mockImplementation(async(u,i)=>{
+    const res=await fixtureTransport(u,i),data=await res.json();
+    for(const t of data.transcript??[]){delete t.speaker.name;delete t.start_time;delete t.end_time;}
+    return Response.json(data);
+  });
+  expect(await previewPilot(c.challenge,c.handle,true,false)).toMatchObject({ok:true,uncertain:true,day:"",timed:0,excerpt:null});
+});
+it("binds a disk approval to the actual dataset and key, enforces expiry, and refuses native transport in the test runtime",async()=>{
+  await arm();
+  vi.stubEnv("RA_PERSONAL_GRANOLA_KEY","another-fixture-key");
+  expect((await listPilot(await open(),"")).ok).toBe(false);
+  await arm();const now=Date.now();
+  vi.spyOn(Date,"now").mockReturnValue(now+601_000);
+  expect((await listPilot(await open(),"")).ok).toBe(false);
+  const actual=await vi.importActual<typeof import("./transport")>("./transport");
+  expect(()=>actual.privateGranolaGet("https://public-api.granola.ai/v1/notes",{})).toThrow();
+  expect(send).not.toHaveBeenCalled();
+});
+
+it("allows an independently typed ordinary capture while the pilot stays read-only",async()=>{
+  const actual=await vi.importActual<typeof import("../relationship-store")>("../relationship-store");
+  const person=releasePreviewRecords()[0];
+  const document={version:1,raDatasetPurpose:"personal",relationships:[person],captures:[],connectionJourneys:[],moments:[]};
+  const rpc=vi.spyOn(globalThis,"fetch").mockImplementation(async(input,init)=>{
+    const url=new URL(String(input)),body=JSON.parse(String(init?.body));
+    if(url.origin!=="https://fictional.supabase.co" || init?.method!=="POST")throw Error("Unexpected fixture operation");
+    if(url.pathname==="/rest/v1/rpc/ra_store_read"){
+      expect(body).toEqual({p_owner_id:process.env.RA_PERSONAL_DB_OWNER_ID});
+      return Response.json({revision:1,document});
+    }
+    if(url.pathname==="/rest/v1/rpc/ra_store_write")return Response.json(2);
+    throw Error("Unknown fixture endpoint");
+  });
+  vi.mocked(listRelationships).mockImplementation(actual.listRelationships);
+  vi.mocked(inspectGranolaImport).mockImplementation(actual.inspectGranolaImport);
+  const {challenge,handle}=await listing(),preview=await previewPilot(challenge,handle,true,true);
+  expect(preview).toMatchObject({ok:true,excerpt:{text:"I enjoy making lanterns."}});
+  expect(rpc.mock.calls.every(([u])=>String(u).endsWith("/ra_store_read"))).toBe(true);
+  const input={scope:"fixture",noteId:fixtureNote,version:"synthetic",personId:person.id,email:"rowan@example.test",day:"2026-11-20",digest:"synthetic"};
+  const extraction={summary:"",relationshipContexts:[],relationshipRoles:[],tags:[],unknowns:[],activeThreads:[],durableFacts:[],openLoops:[],stewardshipOpportunities:[]};
+  await expect(actual.commitGranolaImport(input,{id:"fixture",source:"transcript",label:"Fixture",observedAt:input.day},
+    extraction,input.day,"fixture",()=>{})).rejects.toThrow(/writes are disabled/);
+  const ordinary="Typed separately at the neighborhood picnic.";
+  const capture=await actual.saveNewCapture(ordinary);
+  expect(capture.note).toBe(ordinary);
+  const writes=rpc.mock.calls.filter(([u])=>String(u).endsWith("/ra_store_write"));
+  expect(writes).toHaveLength(1);
+  const stored=JSON.parse(String(writes[0][1]?.body)).p_document;
+  expect(stored.relationships).toEqual(expect.arrayContaining([expect.objectContaining({id:person.id,sources:person.sources})]));
+  expect(stored.captures).toHaveLength(1);
+  expect(stored.captures[0]).toMatchObject({note:ordinary,status:"pending"});
+  expect(JSON.stringify(stored)).not.toMatch(/making lanterns|I will send the catalog|not_fictional00001/);
 });

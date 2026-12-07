@@ -10,9 +10,14 @@ export const privateGranolaGet:typeof fetch = (input,init) => {
   if (new Headers(init?.headers).get("authorization")!=="Bearer "+key)
     throw Error("Personal transport unavailable in this profile.");
   const url=new URL(String(input));
-  if (url.origin!=="https://public-api.granola.ai" || url.username || url.password ||
+  const listing=url.pathname==="/v1/notes", transcript=url.pathname.endsWith("/transcript");
+  const allowed=listing ? ["page_size","created_before","cursor"] : transcript ? ["page_size","cursor"] : [];
+  const params=[...url.searchParams.keys()];
+  const validQuery=params.every(k=>allowed.includes(k)) && new Set(params).size===params.length &&
+    (!(listing || transcript) || url.searchParams.get("page_size")===(listing?"5":"50"));
+  if (url.origin!=="https://public-api.granola.ai" || url.username || url.password || url.hash || !validQuery ||
       !/^\/v1\/notes(?:\/not_[a-z0-9]{14}(?:\/transcript)?)?$/.test(url.pathname) ||
-      init?.method!=="GET" || !init.signal || !init.headers) throw Error("Invalid Granola read.");
+      init?.method!=="GET" || init.body!=null || init.redirect!=="error" || init.cache!=="no-store" || !init.signal || !init.headers) throw Error("Invalid Granola read.");
   return new Promise((resolve,reject)=>{
     const request=get(url,{headers:{authorization:new Headers(init.headers).get("Authorization") ?? ""},
       signal:init.signal ?? undefined},response=>{

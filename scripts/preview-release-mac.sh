@@ -3,7 +3,7 @@
 set -euo pipefail
 fail() { printf '%s\n' "$*" >&2; exit 1; }
 revision=${1:-}
-[[ "$revision" =~ ^[0-9a-f]{40}$ ]] || fail "Supply the full release commit from PR #107."
+[[ "$revision" =~ ^[0-9a-f]{40}$ ]] || fail "Supply the full release commit from the release PR."
 preview_mode=${2:-full}
 [[ "$preview_mode" == full || "$preview_mode" == granola-read-only ]] || fail "Unknown fictional preview mode."
 repo=jjhonson/relationship-assistant
@@ -73,7 +73,11 @@ trap 'exit 143' TERM
         close_tunnel
         fail "Port privacy could not be verified after startup. Closing the preview."
       fi
-      echo "Open http://127.0.0.1:3002/relationships in a private browser window."
+      if [[ "$preview_mode" == granola-read-only ]]; then
+        echo "Open http://127.0.0.1:3002/ in a private window and choose Preview a Granola conversation."
+      else
+        echo "Open http://127.0.0.1:3002/relationships in a private browser window."
+      fi
       echo "Press Control+C here to close the preview."
     fi
   done

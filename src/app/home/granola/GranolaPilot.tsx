@@ -5,6 +5,11 @@ import {closePilot,listPilot,previewPilot,startPilot} from "./pilot-actions";
 
 type Listing=Extract<Awaited<ReturnType<typeof listPilot>>,{ok:true}>;
 type Preview=Extract<Awaited<ReturnType<typeof previewPilot>>,{ok:true}>;
+// Bypass the router's serialized server-action queue so a read can be interrupted.
+function interrupt(challenge:string) {
+  void fetch("/home/granola/cancel", {method:"POST",headers:{"x-granola-pilot-close":challenge},
+    credentials:"same-origin",cache:"no-store",redirect:"error",keepalive:true}).catch(()=>{});
+}
 export default function GranolaPilot({fixture}:{fixture:boolean}) {
   const [before,setBefore]=useState(""),[listing,setListing]=useState<Listing>(),[choice,setChoice]=useState("");
   const [permit,setPermit]=useState(false),[reveal,setReveal]=useState(false),[preview,setPreview]=useState<Preview>();
@@ -16,7 +21,7 @@ export default function GranolaPilot({fixture}:{fixture:boolean}) {
     token.current="";
     clearTimeout(expires.current);
     setBusy(false);setListing(undefined);setPreview(undefined);setChoice("");setPermit(false);setReveal(false);setBefore("");setNotice(message);
-    if (current) void closePilot(current).catch(()=>{});
+    if (current) interrupt(current);
   }
   function deadline(until:number,limit=300_000) {
     clearTimeout(expires.current);
@@ -34,7 +39,7 @@ export default function GranolaPilot({fixture}:{fixture:boolean}) {
     return ()=>{
       mounted=false;invalidate();
       const current=token.current;
-      if (current) void closePilot(current).catch(()=>{});
+      if (current) interrupt(current);
       clearTimeout(expires.current);
       window.removeEventListener("pagehide",hide);document.removeEventListener("visibilitychange",visibility);
     };
@@ -50,7 +55,7 @@ export default function GranolaPilot({fixture}:{fixture:boolean}) {
     request(async n=>{
       if (!more) {
         const opened=await startPilot();
-        if (generation.current!==n) {if (opened.ok) await closePilot(opened.challenge);return;}
+        if (generation.current!==n) {if (opened.ok) interrupt(opened.challenge);return;}
         if (!opened.ok) {clear(opened.message);return;}
         token.current=opened.challenge;deadline(opened.until);
       }
@@ -65,7 +70,7 @@ export default function GranolaPilot({fixture}:{fixture:boolean}) {
       const result=await previewPilot(token.current,choice,permit,reveal);
       if (generation.current!==n) return;
       if (!result.ok) {clear(result.message);return;}
-      setListing(undefined);setPreview(result);setChoice("");setPermit(false);setReveal(false);deadline(result.until,60_000);
+      token.current="";setListing(undefined);setPreview(result);setChoice("");setPermit(false);setReveal(false);deadline(result.until,60_000);
     });
   }
   const button="rounded border border-stone-400 px-3 py-2";

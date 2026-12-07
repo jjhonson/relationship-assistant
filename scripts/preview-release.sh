@@ -2,7 +2,7 @@
 # Run in the temporary Codespace checkout or a local development clone.
 set -euo pipefail
 umask 077
-revision=${1:?Supply the full release commit from PR 107}
+revision=${1:?Supply the full release commit from the release PR}
 [[ "$revision" =~ ^[0-9a-f]{40}$ ]] && [[ "$(git rev-parse --verify "$revision^{commit}")" = "$revision" ]] || {
   echo "The specified release commit is unavailable." >&2; exit 1;
 }
@@ -46,6 +46,8 @@ private_npm ci
 isolated node scripts/seed-release-preview.mjs
 echo "Fictional release $revision"
 if [[ -z "${RA_PREVIEW_OVER_SSH:-}" ]]; then
-  echo "When ready, open http://127.0.0.1:3002/relationships in a private browser window. Control+C closes the preview."
+  preview_path=/relationships
+  if [[ "$preview_mode" == granola-read-only ]]; then preview_path=/; fi
+  echo "When ready, open http://127.0.0.1:3002$preview_path in a private browser window. Control+C closes the preview."
 fi
 isolated node node_modules/next/dist/bin/next dev --hostname 127.0.0.1 --port 3002
