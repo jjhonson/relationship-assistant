@@ -257,5 +257,7 @@ it("binds grant-free personal review to protected activation, loopback, cookie, 
   // Removing the activation also revokes an already issued handle.
   await writeFile(file,"# disabled");
   expect((await selectGranola(page.items[0].handle)).kind).toBe("error");
+  await writeFile(file,entries);
+  expect((await selectGranola(page.items[0].handle)).kind).toBe("error");
   expect(send).toHaveBeenCalledTimes(reads);
 });

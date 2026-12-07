@@ -56,9 +56,12 @@ export default function GranolaImport({available,fictional}:{available:boolean;f
   const [notice,setNotice]=useState(""),[busy,setBusy]=useState(false),[until,setUntil]=useState(0);
   const sequence=useRef(0),token=useRef("");
   const close=useCallback((message:string,leave=false)=>{
-    sequence.current++;
+    const order=++sequence.current;
     const current=token.current;token.current="";
-    if (current) void interrupt(current,leave).catch(()=>{});
+    if (current) {
+      const unconfirmed=()=>{if (!leave && sequence.current===order) setNotice("Closed in this browser. Server cancellation could not be confirmed. Reopen the list to check any pending save.");};
+      void interrupt(current,leave).then(res=>{if (!res.ok) unconfirmed();}).catch(unconfirmed);
+    }
     setView(undefined);setListing(undefined);setSelected("");setUntil(0);setBefore("");setSpeaker(false);setDay("");setFrom("");setBusy(false);setNotice(message);
   },[]);
   useEffect(()=>{

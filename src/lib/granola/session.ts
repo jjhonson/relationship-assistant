@@ -63,14 +63,22 @@ export async function endSession(challenge?:string,leave=false) {
   return true;
 }
 export async function granolaSession(access:"picker"|"evidence"="picker") {
-  const connection=granolaConnection();
-  await checkOrigin(connection.fictional);
   const id=(await cookies()).get(name)?.value ?? "";
-  if (access==="evidence" && (!connection.fictional || id==="closed")) throw new GranolaError("Historical passage access is disabled or disconnected.");
   const session=sessions.get(id);
+  function authorizedConnection() {
+    try {
+      const connection=granolaConnection();
+      if (session && connection.epoch!==session.epoch) throw new GranolaError("The private connection changed. List meetings again.");
+      return connection;
+    } catch(error) {expire(id);throw error;}
+  }
+  const connection=authorizedConnection();
+  await checkOrigin(connection.fictional);
+  if (access==="evidence" && (!connection.fictional || id==="closed")) throw new GranolaError("Historical passage access is disabled or disconnected.");
   function check() {
-    if (!session || sessions.get(id)!==session || session.until<=Date.now() || granolaConnection().epoch!==session.epoch)
+    if (!session || sessions.get(id)!==session || session.until<=Date.now())
       throw new GranolaError("This review expired or was cancelled. List meetings again.");
+    authorizedConnection();
   }
   check();
   const state=session!;
