@@ -30,6 +30,8 @@ export function inspectSavedEvidence(record: RelationshipRecord, id: string, cla
   const source = record.sources.find(item => item.id === id);
   if (!source) return null;
   const details: {label:string;value:string;claimId?:string}[] = [
+    ...(source.granola?.observations?.threads ?? []).map(t=>({label:"Topic discussed · "+t.topic,value:t.state})),
+    ...(source.granola?.observations?.promises ?? []).map(p=>({label:"Promise reported at this meeting · "+promiseOwnerLabel(p.owner,record.personLabel),value:p.commitment})),
     ...(source.ownerObservations ?? []).map(item=>({label:"Your "+item.kind.toLowerCase()+(item.correctedAt ? " · Corrected "+item.correctedAt.slice(0,10) : ""),value:item.value})),
     ...record.openLoops.filter(loop => loop.sourceIds.includes(id)).map(loop => ({
       label: "Current recorded commitment · " + promiseOwnerLabel(loop.owner,record.personLabel) + " · " + loop.status, value: loop.commitment,
@@ -50,7 +52,7 @@ export function inspectSavedEvidence(record: RelationshipRecord, id: string, cla
   return { id: source.id, label: source.label, day: source.observedAt,
     assumedYear: !!source.assumedMeetingYear, details: unique, claim: claimId ? details.find(item=>item.claimId===claimId) : undefined,
     uncertainSpeaker: !!source.speakerAttribution, uncertainDate: !!source.uncertainInteractionDate,
-    canLink: source.source==="transcript" || (source.source==="manual" && source.id.startsWith("pasted:")),
+    canLink: (!source.granola && source.source==="transcript") || (source.source==="manual" && source.id.startsWith("pasted:")),
     referenceUrl:source.referenceUrl,
     captureId: source.id.startsWith("capture:") ? source.id.slice("capture:".length) : null };
 }

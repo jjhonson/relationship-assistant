@@ -17,6 +17,7 @@ export type ContactFieldAssertion = {
 };
 
 export type RelationshipSource = {
+  granola?: import("./granola/types").GranolaReceipt;
   id: string;
   source: "gmail" | "transcript" | "manual" | "capture";
   observedAt: string;
@@ -164,6 +165,7 @@ export type RelationshipRecord = {
   updatedAt: string;
   lastInteractionAt: string | null;
   /** Independent contact date before the first retained Gmail import.
+   * Shared with reversible Granola imports. Never capture a removable provider day as independent.
    * Used only for source-aware removal, never as a new contact event. */
   gmailBaselineContactDay?: string | null;
   /** Changes on explicit Gmail-memory removal, invalidating older approvals. */
@@ -742,13 +744,13 @@ export function mergeInteractionIntoRelationship(
       record.labelAuthority === "user-confirmed", source,
     ),
     tags: unique([...record.tags, ...extraction.tags]),
-    currentState: "Active",
+    currentState: source.granola ? record.currentState : "Active",
     openLoops: source.speakerAttribution === "uncertain" ? record.openLoops :
       mergeActiveOpenLoops(reconciled, extraction.openLoops, source),
     unknowns: unique([...record.unknowns, ...extraction.unknowns]),
     durableFacts: mergeFacts(record.durableFacts, extraction.durableFacts, source, record.sources),
     activeThreads: mergeThreads(record.activeThreads, extraction.activeThreads, source),
-    stewardshipOpportunities: source.speakerAttribution==="uncertain"||
+    stewardshipOpportunities: source.granola || source.speakerAttribution==="uncertain"||
       (record.lastInteractionAt!==null&&source.observedAt<record.lastInteractionAt)
       ?record.stewardshipOpportunities:[
       ...record.stewardshipOpportunities.filter((item) => item.userConfirmed === true),
@@ -826,7 +828,7 @@ function mergeFacts(
     // Model-issued IDs are not authority to overwrite a different contact
     // value. Retain distinct dated title, employer and location observations.
     const compatible = (item: DurableRelationshipFact) => {
-      if (item.sourceIds.some(id => id.startsWith("household:"))) return false;
+      if (item.sourceIds.some(id => id.startsWith("granola:") || id.startsWith("household:"))) return false;
       if (item.category === "Family" || fact.category === "Family") {
         return item.category === fact.category && normalize(item.label) === normalize(fact.label) && normalize(item.value) === normalize(fact.value);
       }

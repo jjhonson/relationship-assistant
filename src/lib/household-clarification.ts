@@ -20,7 +20,7 @@ export function householdMembers(record:RelationshipRecord,today:string) {
   return family.flatMap(fact => {
     const name = fact.value.trim();
     if (!member.test(fact.label) || !namePattern.test(name) ||
-        !fact.sourceIds.some(id => known.get(id)?.source==="manual" && id.startsWith("pasted:"))) return [];
+        !fact.sourceIds.some(id => known.get(id)?.granola || (known.get(id)?.source==="manual" && id.startsWith("pasted:")))) return [];
     const same = family.filter(f => key(f.value)===key(name));
     if (same.filter(f => member.test(f.label)).length !== 1) return [];
     let confirmed:DurableRelationshipFact|undefined;

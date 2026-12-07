@@ -43,6 +43,8 @@ function imported(record: RelationshipRecord, direction: "sent" | "received", da
 
 export function releasePreviewRecords() {
   const rich = person("Rowan Vale");
+  rich.identities.push({id:"preview-rowan-email",kind:"email",value:"rowan@example.test",source:"capture",confirmed:true,
+    label:"Confirmed fictional address",sourceIds:[]});
   let rowan = meeting(rich, "2026-11-02", {
     durableFacts: [fact("Home city", "Boulder, Colorado (Denver metropolitan area)"),
       fact("Office city", "Boston, MA", "Work"), fact("Job title","CFO","Work"), fact("Title","Chief Financial Officer","Work"), fact("Interest", "Oral history", "Interest"),

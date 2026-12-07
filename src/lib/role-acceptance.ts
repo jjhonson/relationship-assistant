@@ -31,7 +31,7 @@ export function roleOpportunity(event: RoleAcceptance, match: RoleMatch, person:
   const age = Date.parse(today) - Date.parse(event.day);
   if (event.retracted || match.personId !== person.id || !(age >= 0 && age <= 14 * 86_400_000)) return null;
   const basis = person.sources.find(source => source.id === match.sourceId && priorIntention(source,event.day));
-  if (!basis || person.sources.some(source => source.id.startsWith("pasted:") && source.observedAt >= event.day &&
+  if (!basis || person.sources.some(source => (source.granola || source.id.startsWith("pasted:")) && source.observedAt >= event.day &&
       source.observedAt <= today && !source.uncertainInteractionDate && source.speakerAttribution !== "uncertain" &&
       source.ownerObservations?.some(item => !item.correctedAt && item.kind === "Experience" && item.value === roleEvent))) return null;
   return {

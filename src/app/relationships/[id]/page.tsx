@@ -1,3 +1,4 @@
+import GranolaEvidence from "@/app/home/granola/GranolaEvidence";
 import { relationshipVoice } from "@/lib/relationship-wording";
 import PersonAvatar from "@/app/PersonAvatar";
 import { relationshipEditBasis } from "@/lib/relationship-record";
@@ -69,6 +70,7 @@ export default async function RelationshipDetailPage({
   const relationship = localCaptureEvidence(storedRelationship, capturedNotes);
   const wording = relationshipVoice(relationship);
   const selectedEvidence = typeof evidence === "string" ? inspectSavedEvidence(relationship,evidence,typeof claim==="string" ? claim : undefined) : null;
+  const granolaSource=relationship.sources.find(s=>s.id===evidence && s.granola);
   const evidenceCapture = selectedEvidence?.captureId ? capturedNotes.find(capture=>capture.id===selectedEvidence.captureId) : undefined;
   // Never render a success receipt or link from an arbitrary query parameter.
   const savedMemory = capturedNotes.find((capture) => capture.id === memorySaved && captureAppliedToPerson(capture, id));
@@ -229,7 +231,7 @@ export default async function RelationshipDetailPage({
             {selectedEvidence.details.length ? <ul className="space-y-2 text-sm">
               {selectedEvidence.details.map((item,index) => <li key={index}><span className="font-medium">{item.label}:</span> {item.value}</li>)}
             </ul> : <p className="text-sm text-stone-600">No further attributable structured context is recorded for this source.</p>}</details>
-            {evidenceCapture ? <Link href={"/captures/" + encodeURIComponent(evidenceCapture.id)} className="ra-inline-link underline">View saved memory</Link>
+            {granolaSource ? <GranolaEvidence person={relationship} source={granolaSource} claim={typeof claim==="string" ? claim : undefined}/> : evidenceCapture ? <Link href={"/captures/" + encodeURIComponent(evidenceCapture.id)} className="ra-inline-link underline">View saved memory</Link>
               : <p className="text-xs text-stone-600">No linked original material is available here. Pasted transcripts, raw imported mail and images are not retained.</p>}
             {selectedEvidence.canLink && <SourceReference key={selectedEvidence.id} personId={id} sourceId={selectedEvidence.id} url={selectedEvidence.referenceUrl} />}
           </> : <p className="text-sm text-stone-600">This saved source is no longer available for this relationship.</p>}

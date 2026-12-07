@@ -179,9 +179,9 @@ test("historical v1 archives and a growing integrated dataset survive SQL restor
     return globalThis.fetch;
   }
 
-  async function renderPage(path, id) {
+  async function renderPage(path, id, query={}) {
     const {default: page} = await app.ssrLoadModule("/src/app/" + path + "page.tsx");
-    const tree = await page({params:Promise.resolve({id}), searchParams:Promise.resolve({})});
+    const tree = await page({params:Promise.resolve({id}), searchParams:Promise.resolve(query)});
     return renderToStaticMarkup(createElement(AppRouterContext.Provider, {value:{}}, tree));
   }
   try {
@@ -194,12 +194,31 @@ test("historical v1 archives and a growing integrated dataset survive SQL restor
     assert.ok(home.includes('href="/relationships/' + personId + '"'));
     const personPage = await renderPage("relationships/[id]/", personId);
     assert.ok(personPage.includes(fixture.relationships[0].durableFacts[0].value));
+    const granolaSource=fixture.relationships[0].sources.find(s=>s.granola);
+    const evidence=await renderPage("relationships/[id]/",personId,{evidence:granolaSource.id});
+    assert.ok(evidence.includes("Original passage unavailable for this connection."));
     const interpreted = fixture.captures[0];
     const capturePage = await renderPage("captures/[id]/", interpreted.id);
     assert.ok(capturePage.includes(interpreted.note));
     assert.ok(capturePage.includes(interpreted.sharedDetails[0]));
     assert.ok(capturePage.includes('href="/relationships/' + personId + '"'));
     assert.deepEqual(read(targetPort, recoveryOwner), {revision:0, document:fixture});
+
+    // Exercise the restored local source without a provider key, then edit through the ordinary app.
+    const review=await store.reviewGranolaRemoval(personId,granolaSource.id);
+    assert.ok(review.review.removed.includes("Studio craft · glazing ceramics"));
+    await store.removeGranolaSource(personId,granolaSource.id,review.version,()=>{});
+    const afterRemoval=await store.getRelationship(personId);
+    assert.ok(afterRemoval.durableFacts.some(f=>f.value===fixture.relationships[0].durableFacts[0].value));
+    assert.equal(afterRemoval.lastInteractionAt,fixture.relationships[0].lastInteractionAt);
+    const removedSnapshot=read(targetPort,recoveryOwner);
+    assert.equal(removedSnapshot.revision,1);
+    assert.doesNotMatch(JSON.stringify(removedSnapshot.document),/glazing ceramics|not_fictional00001/i);
+    assert.ok(!(await renderPage("relationships/[id]/",personId,{evidence:granolaSource.id})).includes("Review local removal"));
+    assert.ok(await store.editRelationshipField(personId,"intention",domain.relationshipEditBasis(afterRemoval,"intention"),
+      current=>domain.replaceRelationshipIntention(current,"Stay Close","Visit the fictional club")));
+    assert.equal((await store.getRelationship(personId)).intention.desiredOutcome,"Visit the fictional club");
+    assert.deepEqual(read(sourcePort,sourceOwner).document,fixture);
 
     for (const generation of ["pre-108", "integrated-108", "larger-integrated"]) {
       const large = generation === "larger-integrated";
@@ -210,6 +229,9 @@ test("historical v1 archives and a growing integrated dataset survive SQL restor
       if (large) {
         const template = archive.document.captures[0];
         const document = structuredClone(archive.document);
+        const legacyReceipt={...granolaSource.granola,relationshipId:document.relationships[0].id,spans:[]};
+        delete legacyReceipt.observations;
+        document.relationships[0].sources.push({...granolaSource,granola:legacyReceipt});
         for (let i = 0; i < 2048; i++) document.captures.push({...template, id:randomUUID(),
           requestId:randomUUID(), note:"Fictional recollection ".repeat(180) + i});
         write(sourcePort, sourceId, -1, document);

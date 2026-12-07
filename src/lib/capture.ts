@@ -227,6 +227,7 @@ function addParticipantMemory(
   const durableFacts = [...record.durableFacts];
   for (const fact of participantFacts(person)) {
     const index = durableFacts.findIndex((item) =>
+      !item.sourceIds.some(id => id.startsWith("granola:")) &&
       normalized(item.label) === normalized(fact.label) && normalized(item.value) === normalized(fact.value),
     );
     if (index < 0) {

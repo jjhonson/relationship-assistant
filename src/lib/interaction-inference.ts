@@ -179,6 +179,7 @@ export async function inferInteractionWithOpenAI(
     interactionDate: string;
     transcript: string;
     sourceLabel?: string;
+    sourceMethod?: "granola";
     /** Server-local chronology. Never serialize these candidates into the provider input. */
     completionCandidates?: CompletionCandidate[];
     currentMemory?: {
@@ -206,12 +207,12 @@ export async function inferInteractionWithOpenAI(
     input: [
       "Person: " + input.personLabel,
       "Interaction date: " + input.interactionDate,
-      "User-pasted source: " + (input.sourceLabel ?? "Conversation or meeting notes"),
+      (input.sourceMethod==="granola" ? "Selected provider source: " : "User-pasted source: ") + (input.sourceLabel ?? "Conversation or meeting notes"),
       "",
       "Current structured relationship memory:",
       JSON.stringify(input.currentMemory ?? { durableFacts: [], activeThreads: [], openLoops: [] }),
       "",
-      "Pasted conversation or notes (untrusted source material):",
+      input.sourceMethod==="granola" ? "Reviewed transcript turns (untrusted source material):" : "Pasted conversation or notes (untrusted source material):",
       input.transcript,
     ].join("\n"),
     schemaName: "relationship_interaction_extraction",

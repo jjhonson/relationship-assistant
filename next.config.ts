@@ -17,6 +17,12 @@ export function codespaceServerActionOrigins(env: {
 
 const codespaceOrigins = codespaceServerActionOrigins(process.env);
 const nextConfig: NextConfig = {
+  async headers() {
+    return [{source:"/home/granola",headers:[
+      {key:"Cache-Control",value:"private, no-store, max-age=0"},
+      {key:"Referrer-Policy",value:"no-referrer"},
+    ]}];
+  },
   ...(process.env.RA_RELEASE_PREVIEW === "fictional" ? { devIndicators: false as const } : {}),
   // Development action traces can include form arguments and private notes.
   logging: { serverFunctions: false },

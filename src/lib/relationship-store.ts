@@ -1,4 +1,10 @@
 import "server-only";
+import { relationshipMemoryVersion } from "./relationship-memory-version";
+import { pilotRequested } from "./granola/mode";
+import { planGranolaRemoval } from "./granola/removal";
+import { retainGranolaObservations } from "./granola/observations";
+import { inspectImport, type ImportIdentity } from "./granola/receipts";
+import { GranolaError } from "./granola/reader";
 import { cache } from "react";
 import { isSupabaseStorageEnabled, readSupabaseDocument, mutateSupabaseDocument } from "./supabase-document-store";
 import { mkdir, readFile, rename, open, unlink, rmdir } from "node:fs/promises";
@@ -112,7 +118,7 @@ async function readStore(): Promise<StoreFile> {
   }
 }
 
-async function mutateLocalStore<T>(update: (store: StoreFile) => T | Promise<T>) {
+async function mutateLocalStore<T>(update: (store: StoreFile) => T | Promise<T>, beforeCommit?:()=>void) {
   const target = storePath();
   await mkdir(target.root, { recursive: true, mode: 0o700 });
   const lock = target.file + ".lock";
@@ -136,6 +142,7 @@ async function mutateLocalStore<T>(update: (store: StoreFile) => T | Promise<T>)
       } finally {
         await file.close();
       }
+      beforeCommit?.();
       await rename(temporary, target.file);
       const directory = await open(target.root, "r");
       try { await directory.sync(); } finally { await directory.close(); }
@@ -148,13 +155,13 @@ async function mutateLocalStore<T>(update: (store: StoreFile) => T | Promise<T>)
   }
 }
 
-function mutateStore<T>(update: (store: StoreFile) => T | Promise<T>): Promise<T> {
+function mutateStore<T>(update: (store: StoreFile) => T | Promise<T>, beforeCommit?:()=>void): Promise<T> {
   // Serialize local, single-process writes so two quick saves do not overwrite each other.
   const result = mutationQueue.then(async () => {
     if (isSupabaseStorageEnabled()) {
-      return mutateSupabaseDocument((raw) => normalizeStore(raw ?? emptyStore()), update);
+      return mutateSupabaseDocument((raw) => normalizeStore(raw ?? emptyStore()), update, beforeCommit);
     }
-    return mutateLocalStore(update);
+    return mutateLocalStore(update,beforeCommit);
   });
   mutationQueue = result.then(() => undefined, () => undefined);
   return result;
@@ -615,7 +622,7 @@ export async function saveConfirmedConnectionEvents(
       if ((event.kind === "reply_received" || event.kind === "interaction_occurred") && event.outcome) {
         const key = event.outcome.trim().toLowerCase().replace(/\s+/g, " ");
         const alreadyLearned = updated.durableFacts.some((fact) =>
-          fact.label === "Connection outcome" &&
+          !fact.sourceIds.some(id => id.startsWith("granola:")) && fact.label === "Connection outcome" &&
           fact.value.trim().toLowerCase().replace(/\s+/g, " ") === key);
         if (!alreadyLearned) {
           const sourceId = "connection-event:" + event.id;
@@ -640,6 +647,30 @@ export async function saveConfirmedConnectionEvents(
     store.relationships[recordIndex] = updated;
     return { journey, events: applied, duplicate: false };
   });
+}
+
+export async function inspectGranolaImport(input:ImportIdentity,today:string) {
+  return inspectImport(await readStore(),input,today);
+}
+
+export async function commitGranolaImport(input:ImportIdentity, source:RelationshipSource, extraction:InteractionExtraction,
+    today:string, expectedRecordVersion:string, checkAuthorization:()=>void) {
+  const guard=()=>{
+    if (process.env.RA_DATASET_MODE==="personal" || pilotRequested()) throw new GranolaError("Granola memory writes are disabled in this profile.");
+    checkAuthorization();
+  };
+  guard();
+  return mutateStore(store=>{
+    guard();
+    const result=inspectImport(store,input,today);
+    if (result.kind==="saved") return {person:result.person,source:result.source};
+    if (result.kind==="overlap") throw new GranolaError(result.label);
+    if (relationshipMemoryVersion(result.person)!==expectedRecordVersion) throw new GranolaError("The relationship changed during interpretation. Review again.");
+    const person=retainGranolaObservations(result.person,source,extraction);
+    store.relationships[store.relationships.indexOf(result.person)]=person;
+    validateRecordCollections(store);
+    return {person,source:person.sources.at(-1)!};
+  },guard);
 }
 
 /** Preserve a pasted conversation's extracted evidence without storing its raw text.
@@ -1042,7 +1073,7 @@ export async function updateConversationReference(id:string, sourceId:string, ex
   return mutateStore(store => {
     const person = store.relationships.find(p=>p.id===id);
     const source = person?.sources.find(s=>s.id===sourceId && (s.source==="transcript" || (s.source==="manual" && s.id.startsWith("pasted:"))));
-    if (!person || !source) return false;
+    if (!person || !source || source.granola) return false;
     if ((source.referenceUrl ?? "")===next) return true;
     if ((source.referenceUrl ?? "")!==expected) return false;
     if (next) source.referenceUrl=next;
@@ -1050,4 +1081,25 @@ export async function updateConversationReference(id:string, sourceId:string, ex
     person.updatedAt=new Date().toISOString();
     return true;
   });
+}
+
+export async function reviewGranolaRemoval(personId:string, sourceId:string) {
+  const {version,review,scope}=planGranolaRemoval(await readStore(),personId,sourceId);
+  return {version,review,scope};
+}
+
+export async function removeGranolaSource(personId:string, sourceId:string, version:string, authorize:()=>void) {
+  function checkMode() {
+    if (pilotRequested()) throw new GranolaError("Local removal is unavailable in the read-only pilot.");
+  }
+  const guard=()=>{checkMode();authorize();};
+  checkMode();
+  return mutateStore(store=>{
+    guard();
+    const removal=planGranolaRemoval(store,personId,sourceId);
+    if (removal.version!==version) throw new GranolaError("The relationship or its evidence changed. Review removal again.");
+    validateRecordCollections(removal.result);
+    guard();
+    Object.assign(store,removal.result);
+  },guard);
 }

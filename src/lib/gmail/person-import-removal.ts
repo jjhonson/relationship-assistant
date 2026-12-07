@@ -1,4 +1,5 @@
-import { createHash, randomUUID } from "node:crypto";
+import {relationshipMemoryVersion} from "../relationship-memory-version";
+import { randomUUID } from "node:crypto";
 import { captureLocalDay } from "../capture-calendar";
 import type { CaptureEvent } from "../capture";
 import { validPastDate, type ConnectionJourney } from "../connection-journey";
@@ -8,19 +9,6 @@ const MAX_REMOVE_SOURCES = 1000;
 function isImportedSource(source: RelationshipSource) {
   return source.source === "gmail" && !!source.gmailImport && /^gmail-import:[0-9a-f]{64}$/.test(source.id);
 }
-function canonical(value: unknown): string {
-  if (Array.isArray(value)) return "[" + value.map((item) => canonical(item)).join(",") + "]";
-  if (value !== null && typeof value === "object") {
-    const object = value as Record<string, unknown>;
-    return "{" + Object.keys(object).sort().filter((key) => object[key] !== undefined)
-      .map((key) => JSON.stringify(key) + ":" + canonical(object[key])).join(",") + "}";
-  }
-  return JSON.stringify(value) ?? "null";
-}
-function version(record: RelationshipRecord) {
-  return createHash("sha256").update(canonical(record)).digest("hex");
-}
-
 export type GmailMemoryReview = {
   version: string;
   sources: {
@@ -34,7 +22,7 @@ export type GmailMemoryReview = {
 /** Review current linked values, not a reconstruction of the original email. */
 export function reviewPersonGmailMemory(record: RelationshipRecord): GmailMemoryReview {
   return {
-    version: version(record),
+    version: relationshipMemoryVersion(record),
     sources: record.sources.filter(isImportedSource).map((source) => ({
       id: source.id, day: source.observedAt, direction: source.gmailImport!.direction,
       mailbox: source.gmailImport!.mailboxAddress,
@@ -82,7 +70,7 @@ export function planGmailMemoryRemoval(
   sourceIds: string[], reviewVersion: string, now = new Date(),
   timeZone = process.env.RELATIONSHIP_USER_TIME_ZONE ?? "America/Denver",
 ) {
-  if (typeof reviewVersion !== "string" || reviewVersion !== version(record)) {
+  if (typeof reviewVersion !== "string" || reviewVersion !== relationshipMemoryVersion(record)) {
     throw new Error("The relationship changed. Review the selected sources again.");
   }
   if (!Array.isArray(sourceIds) || sourceIds.length < 1 || sourceIds.length > MAX_REMOVE_SOURCES ||
@@ -160,7 +148,7 @@ export function planGmailMemoryRemoval(
     ...record, sources, durableFacts, lastInteractionAt, dismissedConnectionSubjects, actionableMemoryFeedback: feedback,
     updatedAt: now.toISOString(), gmailMemoryRevision: randomUUID(),
   };
-  if (!sources.some(isImportedSource)) delete next.gmailBaselineContactDay;
+  if (!sources.some(s => isImportedSource(s) || s.granola?.observations)) delete next.gmailBaselineContactDay;
   if (lastInteractionAt !== record.lastInteractionAt) delete next.dismissedCadenceCycle;
   return {
     record: next, journeys: updatedJourneys,

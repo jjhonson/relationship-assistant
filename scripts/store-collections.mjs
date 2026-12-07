@@ -80,9 +80,60 @@ export function validSourceReference(value) {
   } catch { return false; }
 }
 
-function validateRelationship(person) {
+const granolaHash = value => typeof value==="string" && /^[0-9a-f]{64}$/.test(value);
+const granolaId = /^not_[a-z0-9]{14}$/;
+const granolaSourceId = /^granola:[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/;
+export function validGranolaLink(url) {
+  return typeof url === "string" && /^https:\/\/notes\.granola\.ai\/d\/(?:[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}|not_[a-z0-9]{14})$/i.test(url);
+}
+function canonicalInstant(value) {
+  return typeof value==="string" && value.length===24 && Number.isFinite(Date.parse(value)) && new Date(value).toISOString()===value;
+}
+function keysOnly(value,keys) {
+  return value && typeof value==="object" && Object.keys(value).length===keys.length && keys.every(k=>Object.hasOwn(value,k));
+}
+function boundedRange(value,ms) {
+  return value && canonicalInstant(value.from) && canonicalInstant(value.to) && value.from<value.to && Date.parse(value.to)-Date.parse(value.from)<=ms;
+}
+function validateGranola(person,source,seen) {
+  const r=source.granola;
+  if (!granolaSourceId.test(source.id) || source.source!=="transcript" || source.label!=="Granola conversation" ||
+      source.referenceUrl!==undefined || !keysOnly(r,[...(r && Object.hasOwn(r,"observations") ? ["observations"] : []),"scope","noteId","relationshipId","version","importedAt","digest","speakerReview","range","url","spans"]) ||
+      !granolaHash(r.scope) || !granolaHash(r.digest) || (typeof r.noteId!=="string" || !granolaId.test(r.noteId)) || r.relationshipId!==person.id ||
+      !canonicalInstant(r.version) || !canonicalInstant(r.importedAt) || !["named-pair","confirmed-pair"].includes(r.speakerReview) ||
+      !canonicalInstant(source.observedAt+"T00:00:00.000Z") || (r.url!==null && !validGranolaLink(r.url)) ||
+      (r.range!==null && (!keysOnly(r.range,["from","to"]) || !boundedRange(r.range,300000))) ||
+      !Array.isArray(r.spans) || r.spans.length>8 || new Set(r.spans.map(s=>s?.claim)).size!==r.spans.length ||
+      r.spans.some(s=>!keysOnly(s,r.observations ? ["from","to","claim","turn","factId"] : ["from","to","claim","turn"]) || !boundedRange(s,60000) || !granolaHash(s.claim) ||
+        !granolaHash(s.turn) || (r.range && (s.from<r.range.from || s.to>r.range.to)))) throw new Error("Invalid Granola receipt.");
+  if (Object.hasOwn(r,"observations")) {
+    const o=r.observations;
+    const rows=(items,keys)=>Array.isArray(items) && items.length<=20 && items.every(item=>keysOnly(item,keys) &&
+      keys.every(k=>typeof item[k]==="string" && item[k].trim() && item[k].length<=500));
+    if (!keysOnly(o,["metadata","threads","promises"]) || !granolaHash(o.metadata) ||
+        !rows(o.threads,["topic","state"]) || !rows(o.promises,["commitment","owner"]))
+      throw new Error("Invalid Granola observations.");
+    const facts=requiredList(person,"durableFacts").filter(f=>f.sourceIds?.includes(source.id) || f.id?.startsWith(source.id+":"));
+    if (!Object.hasOwn(person,"gmailBaselineContactDay") || (person.gmailBaselineContactDay!==null &&
+        !canonicalInstant(person.gmailBaselineContactDay+"T00:00:00.000Z")) ||
+        r.spans.some(span=>!facts.some(f=>f.id===span.factId)) || new Set(r.spans.map(s=>s.factId)).size!==r.spans.length ||
+        facts.length>40 || new Set(facts.map(f=>f.id)).size!==facts.length || facts.some(f=>
+      !f.id.startsWith(source.id+":fact:") || !/^(?:[0-9]|[1-3][0-9])$/.test(f.id.slice((source.id+":fact:").length)) ||
+      !["Family","Location","Interest","Work","Personal","Other"].includes(f.category) ||
+      ![f.label,f.value].every(v=>typeof v==="string" && v.trim() && v.length<=500) ||
+      f.sourceIds.length!==1 || f.sourceIds[0]!==source.id || f.firstObservedAt!==source.observedAt || f.lastObservedAt!==source.observedAt))
+      throw new Error("Invalid Granola fact reference.");
+  }
+  const key=r.scope+":"+r.noteId;
+  if (seen.has(key) || seen.has(source.id)) throw new Error("Duplicate Granola receipt.");
+  seen.add(key);
+  seen.add(source.id);
+}
+
+function validateRelationship(person,granolaReceipts) {
   for (const source of requiredList(person, "sources")) {
     textFields(source, ["id", "source", "observedAt", "label"]);
+    if (source.id.startsWith("granola:") || Object.hasOwn(source,"granola")) validateGranola(person,source,granolaReceipts);
     if (Object.hasOwn(source, "referenceUrl") && (!(source.source === "transcript" ||
         (source.source === "manual" && source.id.startsWith("pasted:"))) || !validSourceReference(source.referenceUrl))) {
       throw new Error("Invalid conversation source reference.");
@@ -150,7 +201,26 @@ function validateCapture(capture) {
 }
 
 export function validateRecordCollections(document) {
-  for (const person of document.relationships) validateRelationship(person);
+  const granolaReceipts = new Set();
+  for (const person of document.relationships) validateRelationship(person,granolaReceipts);
+  const owners=new Map(document.relationships.flatMap(p=>p.sources.filter(s=>s.granola).map(s=>[s.id,p.id])));
+  function checkRefs(ids,personId) {
+    for (const id of ids ?? []) if (typeof id==="string" && id.startsWith("granola:") && owners.get(id)!==personId)
+      throw new Error("Missing or cross-person Granola source.");
+  }
+  for (const p of document.relationships) {
+    for (const key of [...Object.keys(requiredEvidence),...Object.keys(optionalEvidence)]) {
+      for (const item of p[key] ?? []) {
+        checkRefs(item.sourceIds,p.id);
+        checkRefs([item.completionEvidence?.sourceId],p.id);
+        if (key==="durableFacts" && item.id.startsWith("granola:")) checkRefs([item.id.split(":fact:")[0]],p.id);
+      }
+    }
+    checkRefs(p.history.evidenceIds,p.id);
+    for (const source of p.sources) checkRefs([source.roleUpdateBasis],p.id);
+  }
+  for (const j of document.connectionJourneys ?? []) checkRefs(j.basisSourceIds,j.relationshipId);
+  for (const e of document.roleAcceptances ?? []) for (const m of e.matches ?? []) checkRefs([m.sourceId],m.personId);
   for (const capture of document.captures ?? []) validateCapture(capture);
   for (const moment of document.moments ?? []) {
     textFields(moment, ["id", "createdAt", "description", "reflection", "url", "consideration"]);
