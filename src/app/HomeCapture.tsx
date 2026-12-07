@@ -110,9 +110,11 @@ export default function HomeCapture({
   const attachmentRef = useRef<HTMLInputElement>(null);
   const localFrame = framedMeeting(text) ?? exportAssignment(text,contextPersonLabel || undefined,undefined,true);
   const canResolveMeeting = !!localFrame || hasAssignableExport(text);
+  const granolaRequest = !originPersonId && !moments && !photo && !importedTextFile && !clarification &&
+    !contactReview && /^import (?:a |my )?granola (?:conversation|meeting)[.!]?$/i.test(text.trim());
   const localTurn = networkQuestionAvailable && !photo && (!importedTextFile || canResolveMeeting || !!clarification) && (moments || !!dialogue.awaiting || !!dialogue.household || (!!contextRelationshipId && (!!householdStatement(text) || !!localContactProposal(text,contextPersonLabel) || !!contactReview)) || !!dialogue.network ||
     reportsRoleAcceptance(text) || canResolveMeeting || !!clarification || !!starterFor(text) || personalNote.test(text) || addPattern.test(text) || prepPattern.test(text) || integrationTerm.test(text) || /^my moment:/i.test(text));
-  const canSubmit = localTurn || composerSubmissionAvailable({text,captureAvailable,questionAvailable,networkQuestionAvailable,
+  const canSubmit = granolaRequest || localTurn || composerSubmissionAvailable({text,captureAvailable,questionAvailable,networkQuestionAvailable,
     hasContext:!!contextRelationshipId,hasPhoto:!!photo,importedTextFile});
   const networkOnly = !captureAvailable && networkQuestionAvailable;
   const unavailableMessage = networkOnly
@@ -277,6 +279,7 @@ export default function HomeCapture({
     send(text);
   }
   function send(text:string, starter = false) {
+    if (!starter && granolaRequest && !saving && !importing) { changeText(""); router.push("/home/granola"); return; }
     const namedActivity = prepPattern.exec(text)?.[1] ?? addPattern.exec(text)?.[1];
     const searching = dialogue.network || dialogue.awaiting === "Find someone in my network";
     const generalStarter = !originPersonId && !moments && !clarification && !photo && !importedTextFile &&

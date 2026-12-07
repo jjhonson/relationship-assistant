@@ -1,0 +1,67 @@
+"""Exercise the pinned, loopback fictional Granola flow at desktop and phone widths."""
+from urllib.parse import urlsplit
+from playwright.sync_api import expect, sync_playwright
+import shutil
+import argparse
+
+parser = argparse.ArgumentParser(description=__doc__)
+parser.add_argument("--port", type=int, default=3002)
+origin = "http://127.0.0.1:" + str(parser.parse_args().port)
+
+with sync_playwright() as playwright:
+    browser = playwright.chromium.launch(executable_path=shutil.which("chromium"))
+    for width in (1280, 390):
+        context = browser.new_context(viewport={"width": width, "height": 850}, is_mobile=width == 390,
+                                      has_touch=width == 390, service_workers="block")
+        context.route("**/*", lambda route: route.continue_() if urlsplit(route.request.url).hostname == "127.0.0.1" else route.abort())
+        page = context.new_page()
+        page.set_default_timeout(25000)
+        page.goto(origin)
+        expect(page.get_by_text("Fictional development", exact=True)).to_be_visible()
+        box = page.locator(".ra-composer textarea:visible")
+        if width == 1280:
+            link = page.get_by_role("link", name="Import a Granola conversation")
+            link.focus()
+            link.press("Enter")
+        else:
+            box.fill("Import a Granola conversation")
+            box.press("Enter")
+        expect(page.get_by_text("Fictional Granola connection", exact=False)).to_be_visible()
+        def button(label):
+            return page.get_by_role("button", name=label, exact=True)
+        button("List meetings").click()
+        if width == 1280:
+            button("Next page").click()
+            expect(button("Spring studio visit")).to_be_visible()
+            button("List meetings").click()
+            button("Earlier workshop meeting").click()
+            expect(page.get_by_text("Possible earlier encounter",exact=False)).to_be_visible()
+            button("Skip import").click()
+            button("List meetings").click()
+        button("Workshop catch-up").click()
+        if width == 1280:
+            expect(page.get_by_text("Complete meeting · 4 turns · Rowan Vale")).to_be_visible()
+            button("Agree and save conversation").focus()
+            button("Agree and save conversation").press("Enter")
+        expect(page.get_by_text("Saved conversation with Rowan Vale")).to_be_visible()
+        expect(page.get_by_text("Your plan",exact=False).first).to_be_visible()
+        page.get_by_role("link", name="View saved source").click()
+        expect(page.get_by_text("Granola conversation",exact=False).first).to_be_attached()
+        button("View supporting passage").first.click()
+        expect(page.get_by_text("I enjoy making lanterns.",exact=True)).to_be_visible()
+        button("Close passage").click()
+        assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
+        page.goto(origin)
+        page.get_by_role("button",name="Prepare for a conversation",exact=True).click()
+        box.fill("Rowan Vale")
+        box.press("Enter")
+        answer=page.locator(".ra-agent-turn:visible").last
+        expect(answer).to_contain_text("Rowan")
+        answer.locator("summary").first.click()
+        source=answer.get_by_role("link",name="Granola conversation",exact=False).first
+        expect(source).to_be_visible()
+        source.click()
+        expect(page.get_by_role("heading",name="Saved evidence")).to_be_visible()
+        print(f"PASS Granola picker, receipt, portrait, preparation and evidence at {width}px",flush=True)
+        context.close()
+    browser.close()

@@ -194,6 +194,8 @@ export async function submitHomeText(input: {
       !/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(input.submissionId)) {
     throw new Error("Invalid private save request.");
   }
+  if (/^import (?:a |my )?granola (?:conversation|meeting)[.!]?$/i.test(input.text.trim()))
+    return {state:"answer" as const,message:"Open Import a Granola conversation on Home.",offline:true,evidence:[],retainInput:true};
   let stage: CaptureFailureStage = "read";
   try {
   const today = localToday();

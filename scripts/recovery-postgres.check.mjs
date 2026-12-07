@@ -179,9 +179,9 @@ test("historical v1 archives and a growing integrated dataset survive SQL restor
     return globalThis.fetch;
   }
 
-  async function renderPage(path, id) {
+  async function renderPage(path, id, query={}) {
     const {default: page} = await app.ssrLoadModule("/src/app/" + path + "page.tsx");
-    const tree = await page({params:Promise.resolve({id}), searchParams:Promise.resolve({})});
+    const tree = await page({params:Promise.resolve({id}), searchParams:Promise.resolve(query)});
     return renderToStaticMarkup(createElement(AppRouterContext.Provider, {value:{}}, tree));
   }
   try {
@@ -194,6 +194,9 @@ test("historical v1 archives and a growing integrated dataset survive SQL restor
     assert.ok(home.includes('href="/relationships/' + personId + '"'));
     const personPage = await renderPage("relationships/[id]/", personId);
     assert.ok(personPage.includes(fixture.relationships[0].durableFacts[0].value));
+    const granolaSource=fixture.relationships[0].sources.find(s=>s.granola);
+    const evidence=await renderPage("relationships/[id]/",personId,{evidence:granolaSource.id});
+    assert.ok(evidence.includes("Original passage unavailable for this connection."));
     const interpreted = fixture.captures[0];
     const capturePage = await renderPage("captures/[id]/", interpreted.id);
     assert.ok(capturePage.includes(interpreted.note));
@@ -210,6 +213,7 @@ test("historical v1 archives and a growing integrated dataset survive SQL restor
       if (large) {
         const template = archive.document.captures[0];
         const document = structuredClone(archive.document);
+        document.relationships[0].sources.push({...granolaSource,granola:{...granolaSource.granola,relationshipId:document.relationships[0].id}});
         for (let i = 0; i < 2048; i++) document.captures.push({...template, id:randomUUID(),
           requestId:randomUUID(), note:"Fictional recollection ".repeat(180) + i});
         write(sourcePort, sourceId, -1, document);

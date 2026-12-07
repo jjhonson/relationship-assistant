@@ -1,3 +1,4 @@
+import Link from "next/link";
 import HomeAttentionSection from "./home/HomeAttentionActions";
 import { homeOpportunityToken } from "@/lib/home-opportunity-feedback";
 import { homeAttentionReason, homeAttentionSources } from "@/lib/attention-evidence";
@@ -21,6 +22,7 @@ export default async function HomePage() {
             sources:homeAttentionSources(item)}];
         })} />
       </section>
+      <Link href="/home/granola" prefetch={false} className="ra-inline-link underline">Import a Granola conversation</Link>
 
 
     </div>

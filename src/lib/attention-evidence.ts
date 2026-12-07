@@ -50,7 +50,7 @@ export function inspectSavedEvidence(record: RelationshipRecord, id: string, cla
   return { id: source.id, label: source.label, day: source.observedAt,
     assumedYear: !!source.assumedMeetingYear, details: unique, claim: claimId ? details.find(item=>item.claimId===claimId) : undefined,
     uncertainSpeaker: !!source.speakerAttribution, uncertainDate: !!source.uncertainInteractionDate,
-    canLink: source.source==="transcript" || (source.source==="manual" && source.id.startsWith("pasted:")),
+    canLink: (!source.granola && source.source==="transcript") || (source.source==="manual" && source.id.startsWith("pasted:")),
     referenceUrl:source.referenceUrl,
     captureId: source.id.startsWith("capture:") ? source.id.slice("capture:".length) : null };
 }
