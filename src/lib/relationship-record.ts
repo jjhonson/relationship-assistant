@@ -17,6 +17,7 @@ export type ContactFieldAssertion = {
 };
 
 export type RelationshipSource = {
+  granola?: import("./granola/types").GranolaReceipt;
   id: string;
   source: "gmail" | "transcript" | "manual" | "capture";
   observedAt: string;
@@ -742,13 +743,13 @@ export function mergeInteractionIntoRelationship(
       record.labelAuthority === "user-confirmed", source,
     ),
     tags: unique([...record.tags, ...extraction.tags]),
-    currentState: "Active",
+    currentState: source.granola ? record.currentState : "Active",
     openLoops: source.speakerAttribution === "uncertain" ? record.openLoops :
       mergeActiveOpenLoops(reconciled, extraction.openLoops, source),
     unknowns: unique([...record.unknowns, ...extraction.unknowns]),
     durableFacts: mergeFacts(record.durableFacts, extraction.durableFacts, source, record.sources),
     activeThreads: mergeThreads(record.activeThreads, extraction.activeThreads, source),
-    stewardshipOpportunities: source.speakerAttribution==="uncertain"||
+    stewardshipOpportunities: source.granola || source.speakerAttribution==="uncertain"||
       (record.lastInteractionAt!==null&&source.observedAt<record.lastInteractionAt)
       ?record.stewardshipOpportunities:[
       ...record.stewardshipOpportunities.filter((item) => item.userConfirmed === true),

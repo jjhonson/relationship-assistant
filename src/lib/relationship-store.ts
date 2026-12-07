@@ -1,4 +1,6 @@
 import "server-only";
+import { inspectImport, type ImportIdentity } from "./granola/receipts";
+import { GranolaError } from "./granola/reader";
 import { cache } from "react";
 import { isSupabaseStorageEnabled, readSupabaseDocument, mutateSupabaseDocument } from "./supabase-document-store";
 import { mkdir, readFile, rename, open, unlink, rmdir } from "node:fs/promises";
@@ -642,6 +644,25 @@ export async function saveConfirmedConnectionEvents(
   });
 }
 
+export async function inspectGranolaImport(input:ImportIdentity,today:string) {
+  return inspectImport(await readStore(),input,today);
+}
+
+export async function commitGranolaImport(input:ImportIdentity, source:RelationshipSource, extraction:InteractionExtraction,
+    today:string, expectedRecordVersion:string, checkAuthorization:()=>void) {
+  return mutateStore(store=>{
+    checkAuthorization();
+    const result=inspectImport(store,input,today);
+    if (result.kind==="saved") return {person:result.person,source:result.source};
+    if (result.kind==="overlap") throw new GranolaError(result.label);
+    if (result.person.updatedAt!==expectedRecordVersion) throw new GranolaError("The relationship changed during interpretation. Review again.");
+    const person=mergeInteractionIntoRelationship(result.person,extraction,source);
+    store.relationships[store.relationships.indexOf(result.person)]=person;
+    validateRecordCollections(store);
+    return {person,source};
+  });
+}
+
 /** Preserve a pasted conversation's extracted evidence without storing its raw text.
  * The source ID and hash bind one browser save attempt to one immutable report.
  */
@@ -1042,7 +1063,7 @@ export async function updateConversationReference(id:string, sourceId:string, ex
   return mutateStore(store => {
     const person = store.relationships.find(p=>p.id===id);
     const source = person?.sources.find(s=>s.id===sourceId && (s.source==="transcript" || (s.source==="manual" && s.id.startsWith("pasted:"))));
-    if (!person || !source) return false;
+    if (!person || !source || source.granola) return false;
     if ((source.referenceUrl ?? "")===next) return true;
     if ((source.referenceUrl ?? "")!==expected) return false;
     if (next) source.referenceUrl=next;
