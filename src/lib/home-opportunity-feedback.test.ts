@@ -89,7 +89,7 @@ describe("inspectable saved attention evidence",()=>{
     expect(savedEvidenceHref("a/b","pasted:one")).toBe("/relationships/a%2Fb?evidence=pasted%3Aone#saved-evidence");
     p.durableFacts.push({id:"changed",label:"Title",category:"Work",value:"New title",firstObservedAt:source.observedAt,
       lastObservedAt:"2026-11-30",sourceIds:[source.id,"later"]});
-    expect(inspectSavedEvidence(p,source.id)?.details).toEqual([{label:"Current recorded commitment · User · Open",value:"Share the research note"}]);
+    expect(inspectSavedEvidence(p,source.id)?.details).toEqual([{label:"Current recorded commitment · You · Open",value:"Share the research note"}]);
     expect(inspectSavedEvidence(p,"not-present")).toBeNull();
     expect(inspectSavedEvidence(respond(p,"done"),source.id)?.details).toContainEqual({label:"Reviewed memory · Done",value:"Share the research note"});
   });

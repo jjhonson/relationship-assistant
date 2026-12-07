@@ -1,7 +1,7 @@
 "use server";
 
 import {requirePrivateAlphaRuntime} from "@/lib/private-alpha-runtime";
-import {listRelationships,listRecentCaptures} from "@/lib/relationship-store";
+import {directorySnapshot} from "@/lib/relationship-store";
 import {localCaptureEvidence} from "@/lib/capture-calendar";
 import {localCityLookup} from "@/lib/geonames-local";
 import {resolveDirectoryQuestion} from "@/lib/directory-network-query";
@@ -14,6 +14,6 @@ export async function searchDirectoryQuestion(text:string,selectedCityId?:number
     return {state:"unsupported",message:"Ask one short question about a saved employer, job title or geographic radius."};
   const today=new Intl.DateTimeFormat("sv-SE",{timeZone:process.env.RELATIONSHIP_USER_TIME_ZONE??"America/Denver",
     year:"numeric",month:"2-digit",day:"2-digit"}).format(new Date());
-  const [records,captures]=await Promise.all([listRelationships(),listRecentCaptures()]);
+  const {relationships:records,captures}=await directorySnapshot();
   return resolveDirectoryQuestion(text,records.map(record=>localCaptureEvidence(record,captures)),today,localCityLookup,selectedCityId);
 }

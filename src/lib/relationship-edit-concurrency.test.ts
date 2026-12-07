@@ -3,7 +3,9 @@ import { redirect } from "next/navigation";
 import { correctRelationshipName } from "../app/relationships/capture-actions";
 import { updateRelationshipLabels, updateRelationshipIntention } from "../app/relationships/actions";
 import { relationshipEditBasis, createManualRelationshipRecord, type RelationshipRecord } from "./relationship-record";
-import { correctSavedActionableMemory, saveNewCapture, saveRelationship, saveRoleUpdate } from "./relationship-store";
+import { householdMembers, householdProposal } from "./household-clarification";
+import { relationshipPortrait } from "./relationship-overview";
+import { updateConversationReference, confirmHouseholdRole, correctSavedActionableMemory, saveNewCapture, saveRelationship, saveRoleUpdate } from "./relationship-store";
 
 vi.mock("next/cache", () => ({ revalidatePath: vi.fn() }));
 vi.mock("next/navigation", () => ({ redirect: vi.fn((destination: string) => { if (destination.includes("editConflict")) throw Error("review required"); }) }));
@@ -130,4 +132,41 @@ it("concurrent owner labels and intention are retained in either commit order", 
     document = initial;
   }
   expect(conflicts).toBe(2);
+});
+
+it("confirms a named household member once, preserves history and rejects stale corrections", async () => {
+  const rec = document.relationships[0];
+  const source = {id:"pasted:fictional-house",source:"manual" as const,label:"Conversation",observedAt:"2026-11-08"};
+  rec.sources.push(source);
+  rec.durableFacts.push({id:"member",category:"Family",label:"Household member",value:"River",firstObservedAt:source.observedAt,
+    lastObservedAt:source.observedAt,sourceIds:[source.id]});
+  const today = "2027-01-01";
+  const propose = (line:string) => householdProposal(document.relationships[0],line,today)!;
+  const original = propose("River is their sibling.");
+  expect(householdMembers(rec,today)[0].confirmed).toBeUndefined();
+  expect(propose("Maybe River is their spouse")).toBeNull();
+  const request = "77777777-7777-4777-8777-777777777777";
+  const confirm = (review: typeof original, id:string) => confirmHouseholdRole(rec.id,rec.personLabel,review,id);
+  await confirm(original,request);
+  await confirm(original,request);
+  await expect(confirm({...original,role:"parent"},"88888888-8888-4888-8888-888888888888")).rejects.toThrow("changed");
+  await confirm(propose("River is their roommate"),"99999999-9999-4999-8999-999999999999");
+  const saved = document.relationships[0];
+  expect(saved.durableFacts.filter(f=>f.value==="River")).toHaveLength(3);
+  expect(relationshipPortrait(saved,today).flatMap(group=>group.items).filter(f=>f.value==="River").map(f=>f.label)).toEqual(["Roommate"]);
+  expect(saved.lastInteractionAt).toBe(rec.lastInteractionAt);
+});
+
+it("edits only the supplied source link and refuses stale, unsafe and cross-person changes", async () => {
+  const id = "pasted:fictional-reference";
+  document.relationships[0].sources.push({id,source:"manual",label:"Conversation",observedAt:"2026-11-11"});
+  const url = "https://notes.example.test/meetings/fixture";
+  expect(await updateConversationReference(person.id,id,"",url)).toBe(true);
+  expect(await updateConversationReference(person.id,id,"",url)).toBe(true);
+  expect(await updateConversationReference(person.id,id,"","https://notes.example.test/another")).toBe(false);
+  expect(await updateConversationReference(person.id,id,url,"javascript:alert(1)")).toBe(false);
+  expect(await updateConversationReference("another-person",id,url,"")).toBe(false);
+  expect(document.relationships[0].sources.at(-1)?.referenceUrl).toBe(url);
+  expect(await updateConversationReference(person.id,id,url,"")).toBe(true);
+  expect(document.relationships[0].sources.at(-1)).not.toHaveProperty("referenceUrl");
 });

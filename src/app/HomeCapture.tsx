@@ -1,5 +1,6 @@
 "use client";
 
+import PersonAvatar from "@/app/PersonAvatar";
 import { useEffect, useId, useImperativeHandle, type Ref, useRef, useState, useTransition, type ChangeEvent, type ClipboardEvent, type DragEvent, type FormEvent } from "react";
 import { useRouter } from "next/navigation";
 import Link from "next/link";
@@ -8,7 +9,10 @@ import type { HomeCaptureChoices, HomeCapturePlan } from "@/lib/home-direct-capt
 import type { HomePersonChoice } from "@/lib/home-identity";
 import { captureAttachmentAccept, classifyCaptureAttachment, clipboardPhoto, hasFileDrag, droppedCaptureFile } from "@/lib/capture-attachment";
 import type { PersonEntryAnswer } from "@/lib/relationship-entry";
-import type { ContactEditReview } from "@/lib/contact-edit-review";
+import { localContactProposal, type ContactEditReview } from "@/lib/contact-edit-review";
+import { validSourceReference } from "../../scripts/store-collections.mjs";
+import { editedAttachment, type AttachedRange } from "@/lib/attachment-draft";
+import { householdStatement } from "@/lib/household-clarification";
 import { shouldSubmitComposerKey } from "@/lib/composer-keyboard";
 import { composerSubmissionAvailable } from "@/lib/composer-availability";
 import { meetingHeaderDay, recentAssumedMeetingDay, parseMeetingExport } from "@/lib/meeting-export";
@@ -84,6 +88,8 @@ export default function HomeCapture({
   const inputRef = useRef<HTMLTextAreaElement>(null);
   const [photo, setPhoto] = useState<File | null>(null);
   const [importNotice, setImportNotice] = useState("");
+  const [textRange,setTextRange] = useState<AttachedRange|null>(null);
+  const sending = useRef(false);
   const [importedTextFile, setImportedTextFile] = useState(false);
   const [importing, setImporting] = useState(false);
   const [draggingFile, setDraggingFile] = useState(false);
@@ -104,7 +110,7 @@ export default function HomeCapture({
   const attachmentRef = useRef<HTMLInputElement>(null);
   const localFrame = framedMeeting(text) ?? exportAssignment(text,contextPersonLabel || undefined,undefined,true);
   const canResolveMeeting = !!localFrame || hasAssignableExport(text);
-  const localTurn = networkQuestionAvailable && !photo && (!importedTextFile || canResolveMeeting || !!clarification) && (moments || !!dialogue.awaiting || !!dialogue.network ||
+  const localTurn = networkQuestionAvailable && !photo && (!importedTextFile || canResolveMeeting || !!clarification) && (moments || !!dialogue.awaiting || !!dialogue.household || (!!contextRelationshipId && (!!householdStatement(text) || !!localContactProposal(text,contextPersonLabel) || !!contactReview)) || !!dialogue.network ||
     reportsRoleAcceptance(text) || canResolveMeeting || !!clarification || !!starterFor(text) || personalNote.test(text) || addPattern.test(text) || prepPattern.test(text) || integrationTerm.test(text) || /^my moment:/i.test(text));
   const canSubmit = localTurn || composerSubmissionAvailable({text,captureAvailable,questionAvailable,networkQuestionAvailable,
     hasContext:!!contextRelationshipId,hasPhoto:!!photo,importedTextFile});
@@ -122,6 +128,8 @@ export default function HomeCapture({
   const proposedDay=knownMeeting?meetingHeaderDay(text,localDay):null;
   const showDate=!!proposedDay&&(!proposedDay.assumedYear||recentAssumedMeetingDay(proposedDay.day,localDay));
 
+  const lastWord = text.trim().split(/\s+/).at(-1);
+  const inlineReference = moments && !photo && !importedTextFile && validSourceReference(lastWord) ? lastWord : "";
   const task = dialogue.awaiting ?? (dialogue.network ? "Network search" : currentPersonLabel || originLabel);
   const prompt = clarification?.question ?? (contactReview ? "Review the contact changes" :
     dialogue.awaiting ? prompts[dialogue.awaiting] :
@@ -142,11 +150,13 @@ export default function HomeCapture({
   function changeText(next: string) {
     setContactReview(null);
     setReply(null);
+    if (textRange) setTextRange(next.trim() ? editedAttachment(textRange,text,next) : null);
     setText(next);
     setDraftPerson(previous => next || photo ? previous ?? people.find(person=>person.id===contextRelationshipId) : undefined);
 
     if (!next.trim()) {setImportedTextFile(false); pasted.current = false;}
     setUseRoleForHome(false);
+    setConsiderMoment(false);
     setClarification(null);
     setChoices({});
     setPersonSearch("");
@@ -224,8 +234,8 @@ export default function HomeCapture({
 
   async function acceptAttachment(file: File) {
     if (saving || importing) return;
-    if (photo) {
-      setError("Remove the existing image before adding another attachment.");
+    if (photo || importedTextFile) {
+      setError("Remove the existing attachment before adding another.");
       return;
     }
     onEngage();
@@ -248,9 +258,11 @@ export default function HomeCapture({
       if (!imported.trim() || imported.includes("\u0000") || imported.length + text.length + 2 > 80_000) {
         throw new Error("Invalid text input.");
       }
-      changeText(text ? text + "\n\n" + imported : imported);
+      const next = text ? text + "\n\n" + imported : imported;
+      changeText(next);
+      setTextRange({name:file.name,start:text.length,end:next.length});
       setPhoto(null);
-      setImportNotice("Added text from " + file.name);
+      setImportNotice("");
       setImportedTextFile(true);
     } catch {
       setError("Couldn't read that text file. Nothing was saved.");
@@ -266,11 +278,16 @@ export default function HomeCapture({
   }
   function send(text:string, starter = false) {
     const namedActivity = prepPattern.exec(text)?.[1] ?? addPattern.exec(text)?.[1];
+    const searching = dialogue.network || dialogue.awaiting === "Find someone in my network";
     const generalStarter = !originPersonId && !moments && !clarification && !photo && !importedTextFile &&
-      !/[\r\n]/.test(text) && (!!starterFor(text) || (namedActivity && isPersonName(namedActivity)) ||
+      !/[\r\n]/.test(text) && (!!starterFor(text) || (!searching && namedActivity && isPersonName(namedActivity)) ||
         (integrationTerm.test(text) && /^(?:who|find|do I know)\b/i.test(text)));
     onEngage();
-    if (saving || importing || (!canSubmit && !starter)) return;
+    if (sending.current || saving || importing || (!canSubmit && !starter)) return;
+    if (photo && searching && !starter) {
+      setError("Remove the photo to continue your network search.");
+      return;
+    }
     if (photo && text.trim().length > 1500) {
       setError("Keep the note with a photo under 1,500 characters.");
       return;
@@ -295,7 +312,7 @@ export default function HomeCapture({
 
     setError(null);
     setReply(null);
-    function userLabel(question = false, privateNote = false) {
+    function userLabel(question = false, privateNote = false, contextualReply = false) {
       if (clarification) return {
         speaker:"Assigned the speaker labels", date:"Confirmed the meeting date",
         person:"Confirmed the participant", kind:"Confirmed the material type",
@@ -303,15 +320,16 @@ export default function HomeCapture({
       return dialogueInputLabel(text, {
         photo:!!photo, file:importedTextFile, pasted:pasted.current,
         privateNote:privateNote || (moments && !useRoleForHome) || dialogue.awaiting === "Remember something",
-        awaitingName:dialogue.awaiting === "Prepare for a conversation" || dialogue.awaiting === "Add someone",
-        personQuestion:question && !!contextRelationshipId,
+        awaitingName:dialogue.awaiting === "Prepare for a conversation" || dialogue.awaiting === "Add someone" ||
+          (!!searching && people.some(p => [p.label,p.label.split(/\s+/)[0]].some(n=>n.toLowerCase()===text.trim().toLowerCase()))),
+        personQuestion:question && !!contextRelationshipId, contextualReply,
       });
     }
     function finish(destination: string, message = "Saved.", next?: DialogueContext) {
-      const label = userLabel(false, destination.startsWith("/moments?saved="));
+      const label = userLabel(false, destination.startsWith("/moments?saved="), !!dialogue.introductionSource && destination.includes("?evidence="));
       setContactReview(null);
       setDraftPerson(undefined);
-      setText(""); setPhoto(null); setClarification(null); setChoices({});
+      setText(""); setTextRange(null); setPhoto(null); setClarification(null); setChoices({});
       setImportedTextFile(false); setImportNotice(""); submissionRef.current = null;
 
       const personId = /^\/relationships\/([^/?#]+)/.exec(destination)?.[1];
@@ -321,6 +339,7 @@ export default function HomeCapture({
       remember(label,message,destination);
       router.refresh();
     }
+    sending.current=true;
     startSave(async () => {
       try {
         if (!submissionRef.current) submissionRef.current = crypto.randomUUID();
@@ -342,7 +361,7 @@ export default function HomeCapture({
           submissionId: submissionRef.current, choices, importedTextFile,
           contextRelationshipId: generalStarter ? undefined : contextRelationshipId,
           dialogue:generalStarter ? {} : draftPerson ? {...dialogue,personId:draftPerson.id,personLabel:draftPerson.label} : dialogue,
-          moments, momentUrl, considerMoment, useRoleForHome,
+          moments, momentUrl:momentUrl || inlineReference, considerMoment, useRoleForHome,
         });
         if (result.state === "failed") {
           setError(result.message);
@@ -365,10 +384,10 @@ export default function HomeCapture({
               ? {personId:contextRelationshipId, personLabel:contextPersonLabel} : {}));
             const link = "gmailHref" in result ? result.gmailHref : "personHref" in result ? result.personHref : undefined;
             const plainRecall = /^(?:what|when|who|where) (?:is|was|are|were) their (?:spouse[’']s name|birthday|email|home|job title|interests)\?$/i.test(text.trim());
-            remember(userLabel(result.evidence.length > 0 || plainRecall), result.message, typeof link === "string" ? link : undefined, result);
+            remember(userLabel(result.evidence.length > 0 || plainRecall || (!!contextRelationshipId && text.trim().endsWith("?")), false, !!next && typeof next === "object" && "household" in next && !!next.household), result.message, typeof link === "string" ? link : undefined, result);
             setDraftPerson(undefined);
             pasted.current = false;
-            setText(""); setImportNotice(""); setImportedTextFile(false); submissionRef.current=null;
+            setText(""); setTextRange(null); setImportNotice(""); setImportedTextFile(false); submissionRef.current=null;
           }
           return;
         }
@@ -383,14 +402,14 @@ export default function HomeCapture({
         // The write may have committed before an error was returned. Keep the
         // same input + submission ID so retry is safe for textual captures.
         setError(contextRelationshipId ? "The request could not be confirmed. Your input is still here; check the record before retrying." : "Save could not be confirmed. Check the saved record before retrying.");
-      }
+      } finally { sending.current=false; }
     });
   }
 
   useImperativeHandle(ref, () => ({
     start: starter => send(starter, true), task,
     unfinished: () => !!(saving || importing || text || photo || clarification || contactReview || momentUrl ||
-      considerMoment || dialogue.awaiting || dialogue.introductionSource || dialogue.offeredGmail),
+      considerMoment || dialogue.household || dialogue.awaiting || dialogue.introductionSource || dialogue.offeredGmail),
   }));
 
   return (
@@ -409,7 +428,7 @@ export default function HomeCapture({
         </div>
       )}
       {focused && <header className="ra-task-heading">
-        <h1>{task === "Home" ? "Conversation" : task === "Moments" ? "Your moment" : task}</h1>
+        <div className="flex items-center gap-2">{contextRelationshipId && currentPersonLabel && <PersonAvatar id={contextRelationshipId} name={currentPersonLabel} />}<h1>{task === "Home" ? "Conversation" : task === "Moments" ? "Your moment" : task}</h1></div>
         <button type="button" className="ra-inline-link" onClick={onFinish}>Return to {originLabel}</button>
       </header>}
       {history.length > 0 && <ol className="ra-turns" aria-live="polite" aria-label="Session replies">
@@ -527,6 +546,13 @@ export default function HomeCapture({
               className="font-medium text-stone-500 underline-offset-4 hover:underline">Remove</button>
           </div>
         )}
+        {importedTextFile && textRange && <div className="flex items-center justify-between gap-2 px-2 text-sm">
+          <span className="min-w-0 break-all">Text file · {textRange.name}</span>
+          <button type="button" disabled={saving || importing} className="underline" onClick={() => {
+            changeText(text.slice(0,textRange.start)+text.slice(textRange.end));
+            setImportedTextFile(false); setTextRange(null); inputRef.current?.focus();
+          }}>Remove text file</button>
+        </div>}
         {importNotice && <p className="mx-3 mb-3 text-xs text-stone-500" role="status">{importNotice}</p>}
 
         {showDate&&proposedDay&&<div className="flex flex-wrap items-center justify-between gap-2 px-3 py-1 text-xs text-stone-500">
@@ -545,14 +571,15 @@ export default function HomeCapture({
           <button type="button" disabled={saving||importing} className="text-xs font-medium text-stone-600 underline underline-offset-4"
             onClick={()=>{setContactReview(null);setError(null);submissionRef.current=null;}}>Cancel review</button>
         </div>}
+        {inlineReference && !momentUrl && <p className="px-2 text-xs">The link at the end will be saved as this moment’s reference.</p>}
         {moments && !photo && reportsRoleAcceptance(text) && <label className="block px-3 py-2 text-sm">
           <input type="checkbox" checked={useRoleForHome} onChange={e=>setUseRoleForHome(e.target.checked)}/>
           {" "}Record this role update for Home suggestions
         </label>}
         {moments && !useRoleForHome && <details className="text-sm p-2">
-          <summary>Moment options</summary>
+          <summary>{considerMoment ? "Private connection review allowed for this moment" : "Options for this moment"}</summary>
           <label className="block mt-2">Reference link <input type="url" maxLength={2048} value={momentUrl} onChange={e=>setMomentUrl(e.target.value)} className="border rounded p-1" /></label>
-          <label className="block mt-2"><input type="checkbox" checked={considerMoment} onChange={e=>setConsiderMoment(e.target.checked)} /> Allow private connection review</label>
+          <label className="block mt-2"><input type="checkbox" checked={considerMoment} onChange={e=>setConsiderMoment(e.target.checked)} /> Allow private connection review for this moment</label>
         </details>}
             <input ref={attachmentRef} type="file" accept={captureAttachmentAccept}
               onChange={chooseAttachment} disabled={saving || importing} className="hidden" />

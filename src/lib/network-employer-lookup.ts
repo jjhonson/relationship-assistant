@@ -28,6 +28,7 @@ export function parseNetworkEmployerQuery(text:string):Query|null{
 }
 function matchPerson(person:RelationshipRecord,query:EmployerQuery,today:string):Hit|null{
   const field=relationshipContactFields(person,today).find(f=>f.label==="Company");
+  const known=new Map(person.sources.map(s=>[s.id,s]));
   const key=companyKey(query.company);
   const matches=(value:string)=>companyKey(value.replace(formerPrefix,""))===key;
   const hits:Hit[]=[];
@@ -41,7 +42,7 @@ function matchPerson(person:RelationshipRecord,query:EmployerQuery,today:string)
       if(formerPrefix.test(item.value)||!matches(item.value))continue;
       const primary=field.primary===item;
       const confirmed=primary&&!!field.userConfirmedOn;
-      const sources=item.observations.filter(s=>s.attribution==="value"&&validPastDate(s.observedAt,today))
+      const sources=item.observations.filter(s=>s.attribution==="value"&&!known.get(s.id)?.speakerAttribution&&!known.get(s.id)?.uncertainInteractionDate&&validPastDate(s.observedAt,today))
         .map(({id,label,source,observedAt})=>({id,label,source,observedAt}));
       const rank=primary&&!field.newerContradiction?0:2;
       add(item.value,item.observedAt,
@@ -50,13 +51,12 @@ function matchPerson(person:RelationshipRecord,query:EmployerQuery,today:string)
           field.primary?"Other or earlier recorded employer; not verified current":"Conflicting employer evidence; needs confirmation",rank,sources);
     }
   }
-  const known=new Map(person.sources.map(s=>[s.id,s]));
   for(const fact of person.durableFacts){
     if(fact.category!=="Work"||!matches(fact.value))continue;
     if(!formerLabel.test(fact.label.trim())&&!(formerPrefix.test(fact.value)&&/^(?:current )?(?:employer|company|workplace)$/i.test(fact.label.trim())))continue;
     const sources=fact.sourceIds.flatMap(id=>{
       const s=known.get(id);
-      return s&&s.observedAt===fact.lastObservedAt&&validPastDate(s.observedAt,today)
+      return s&&!s.speakerAttribution&&!s.uncertainInteractionDate&&s.observedAt===fact.lastObservedAt&&validPastDate(s.observedAt,today)
         ?[{id:s.id,label:s.label,source:s.source,observedAt:s.observedAt}]:[];
     });
     add(fact.value.replace(formerPrefix,""),fact.lastObservedAt,"Explicitly recorded former employer",1,sources);

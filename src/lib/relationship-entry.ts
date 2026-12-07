@@ -1,6 +1,8 @@
+import { relationshipVoice } from "./relationship-wording";
+import { currentFamilyFacts } from "./household-clarification";
 import type { RelationshipRecord, RelationshipSource } from "./relationship-record";
 import { CaptureModelError, readCaptureModelResponse } from "./capture-failure";
-import { relationshipContactFields } from "./relationship-overview";
+import { memoryAttribution, relationshipContactFields, undatedSourceWording } from "./relationship-overview";
 import { locationMeaning, locationDisplayLabel } from "./location-meaning";
 import { validPastDate } from "./connection-journey";
 import { homeInteractionDate } from "./home-view";
@@ -8,7 +10,7 @@ import { validateContactEditReview, type ContactEditReview } from "./contact-edi
 import { captureInterpretationJsonSchema, CONVERSATIONAL_CAPTURE_PROMPT, introducedEmailInterpretation, meetingExportInterpretation, looksLikePastedConversation, protectTranscriptInterpretation, validateCaptureInterpretation, type CaptureInterpretation } from "./conversational-capture";
 
 export type AnswerEvidence = {
-  id: string; label: string; value: string; observedAt: string; status?: string; relationshipId?: string;
+  id: string; label: string; value: string; observedAt: string; status?: string; relationshipId?: string; claimId?:string;
   sources: Array<Pick<RelationshipSource, "label" | "observedAt" | "source"> & {id?:string; href?:string}>;
 };
 export type PersonEntryAnswer = {
@@ -53,9 +55,9 @@ export function personAnswerEvidence(record:RelationshipRecord,today:string,quer
   const known=new Map(record.sources.map(s=>[s.id,s]));
   const evidence:AnswerEvidence[]=[];
   const contacts=new Set<string>();
-  function add(label:string,value:string,date:string,sources:AnswerEvidence["sources"],status?:string){
-    if(!label.trim()||!value.trim()||value.length>1500||!validPastDate(date,today)||!sources.length)return;
-    evidence.push({id:"e"+(evidence.length+1),label:label.slice(0,160),value,observedAt:date,sources:sources.slice(0,5),...(status?{status}:{})});
+  function add(label:string,value:string,date:string,sources:AnswerEvidence["sources"],status?:string,claimId?:string){
+    if(!label.trim()||!value.trim()||value.length>1500||!validPastDate(date,today)||(!sources.length && status!==undatedSourceWording))return;
+    evidence.push({id:"e"+(evidence.length+1),label:label.slice(0,160),value,observedAt:date,sources:sources.slice(0,5),...(claimId?{claimId}:{}),...(status?{status}:{})});
   }
   function sourceRows(ids:string[],date:string){
     return [...new Set(ids)].flatMap(id=>{
@@ -71,14 +73,18 @@ export function personAnswerEvidence(record:RelationshipRecord,today:string,quer
           "Other observation; does not replace the user-confirmed value"
         : !field.primary?"Unresolved alternatives":item.value===field.primary.value?"Most recently recorded; not verified current":"Other recorded value; may still be valid");
   }
-  for(const fact of record.durableFacts)if(!contacts.has(fact.id)){
+  for(const fact of currentFamilyFacts(record,today))if(!contacts.has(fact.id)){
     const meaning=locationMeaning(fact,known);
     const rows = sourceRows(fact.sourceIds,fact.lastObservedAt);
+    if (!rows.length && memoryAttribution(fact.sourceIds,fact.lastObservedAt,known,today)?.contextSourceIds) {
+      add(meaning?locationDisplayLabel(meaning):fact.label,fact.value,fact.lastObservedAt,[],undatedSourceWording);
+      continue;
+    }
     const uncertainSpeaker = rows.length && rows.every(row => known.get(row.id)?.speakerAttribution === "uncertain");
     add(meaning?locationDisplayLabel(meaning):fact.label,fact.value,fact.lastObservedAt,rows,
-      meaning==="work"?"Workplace, not home":meaning==="profile"?"Profile geography, not proof of residence":meaning==="unspecified"?"Location meaning unclear; not evidence of residence":uncertainSpeaker ? "Speaker attribution uncertain" : undefined);
+      meaning==="work"?"Workplace, not home":meaning==="profile"?"Profile geography, not proof of residence":meaning==="unspecified"?"Location meaning unclear; not evidence of residence":uncertainSpeaker ? "Speaker attribution uncertain" : undefined,"fact:"+fact.id);
   }
-  for(const thread of record.activeThreads)add(thread.topic,thread.state,thread.lastObservedAt,sourceRows(thread.sourceIds,thread.lastObservedAt),"Recorded development; outcome not verified");
+  for(const thread of record.activeThreads)add(thread.topic,thread.state,thread.lastObservedAt,sourceRows(thread.sourceIds,thread.lastObservedAt),"Recorded development; outcome not verified","thread:"+thread.id);
   const requested=words(query);
   const score=(item:AnswerEvidence)=>[...requested].reduce((n,w)=>n+(words(item.label).has(w)?5:words(item.value).has(w)?1:0),0);
   let chars=0;
@@ -134,6 +140,14 @@ export function summarizeEvidenceAnswer(text:string,evidence:AnswerEvidence[],to
   if(!evidence.length)return {message:unknown};
   const latest=[...evidence].sort((a,b)=>b.observedAt.localeCompare(a.observedAt));
   const first=latest[0];
+  const legacy = latest.filter(item => item.status === undatedSourceWording);
+  if (legacy.length) {
+    const exact = latest.filter(item => item.status !== undatedSourceWording);
+    const history = legacy.map(item => homeInteractionDate(item.observedAt)+" · "+item.label+" · "+item.value).join("\n");
+    if (!exact.length) return {message:"Your saved record lists "+history,note:undatedSourceWording};
+    const summary = summarizeEvidenceAnswer(text,exact,today);
+    return {...summary,note:[summary.note,"Also in the saved record: "+history+". "+undatedSourceWording].filter(Boolean).join(" ")};
+  }
   const sameField=alternativeField(first.label)&&latest.every(item=>lower(item.label)===lower(first.label));
   const values=[...new Set(latest.map(item=>item.value.trim()))];
   if (latest.every(item => /^spouse(?:[’']s name)?$/i.test(item.label))) {
@@ -241,8 +255,18 @@ export async function interpretRelationshipEntry(input:{text:string;record:Relat
   if(input.contactReviewOnly&&!allowContactReview)return answer("I couldn't resolve the contact update. Nothing was changed; your input is still here.",[],input.offlinePreview,true);
   // A correction proposal only needs the submission and selected identity,
   // not the person's existing private memories.
-  const evidence=input.contactReviewOnly?[]:personAnswerEvidence(input.record,input.today,text);
-  if(input.offlinePreview)return offlineLookup(text,evidence,input.record.personLabel,input.today);
+  const available=input.contactReviewOnly?[]:personAnswerEvidence(input.record,input.today,text);
+  const wording = relationshipVoice(input.record);
+  function present(result: PersonEntryAnswer) {
+    return {...result,message:wording(result.message),...(result.note ? {note:wording(result.note)} : {})};
+  }
+  // Resolve differently dated facts locally. They do not expand the evidence
+  // sent to a model, since their linked source cannot verify the wording.
+  if (input.offlinePreview || (guard==="question" && available.some(item=>item.status===undatedSourceWording))) {
+    const local = offlineLookup(text,available,input.record.personLabel,input.today);
+    if (input.offlinePreview || local.evidence.some(item=>item.status===undatedSourceWording)) return present(local);
+  }
+  const evidence = available.filter(item=>item.status!==undatedSourceWording);
   if(!options.apiKey)return answer("The relationship assistant is not configured. Nothing was changed.",[],false,true);
   const payload=await readCaptureModelResponse<{output?:Array<{content?:Array<{type?:string;text?:string}>}>}>(()=>(options.fetchImpl??fetch)("https://api.openai.com/v1/responses",{
     method:"POST",headers:{"Content-Type":"application/json",Authorization:"Bearer "+options.apiKey},
@@ -287,8 +311,8 @@ export async function interpretRelationshipEntry(input:{text:string;record:Relat
     // References establish source existence, not semantic entailment. Known
     // conflicts get a deterministic, qualified answer plus separate context.
     const fallback=summarizeEvidenceAnswer(text,selected,input.today);
-    if(hasAlternatives(selected)||selected.every(item => /^spouse$/i.test(item.label))||selected.some(item=>item.status==="User-confirmed value; not externally verified")||!usable(proposed))return answer(fallback.message,selected,false,false,fallback.note);
-    return answer(proposed,selected,false,false,usable(proposedNote)?proposedNote:fallback.note);
+    if(selected.some(item => item.status === undatedSourceWording)||hasAlternatives(selected)||selected.every(item => /^spouse$/i.test(item.label))||selected.some(item=>item.status==="User-confirmed value; not externally verified")||!usable(proposed))return present(answer(fallback.message,selected,false,false,fallback.note));
+    return present(answer(proposed,selected,false,false,usable(proposedNote)?proposedNote:fallback.note));
   }
   if(result.intent==="change")return answer(unsupported,[],false,true);
   if(result.intent==="clarify"||guard==="question"||result.evidenceIds.length||(typeof result.answerText==="string"&&result.answerText.trim())||(typeof result.answerNote==="string"&&result.answerNote.trim()))return answer(ambiguous,[],false,true);

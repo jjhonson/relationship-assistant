@@ -1,15 +1,11 @@
+import { relationshipVoice } from "@/lib/relationship-wording";
+import PersonAvatar from "@/app/PersonAvatar";
 import { relationshipEditBasis } from "@/lib/relationship-record";
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { updateRelationshipIntention, updateRelationshipLabels } from "../actions";
 import { correctRelationshipName, dismissInferredConnection } from "../capture-actions";
-import {
-  getRelationship,
-  listConnectionJourneys,
-  listCapturesForRelationship,
-  listConnectedPeopleForRelationship,
-  listSharedHouseholdContextForRelationship,
-} from "@/lib/relationship-store";
+import { renderPersonDetail } from "@/lib/relationship-store";
 import type { RelationshipContextValue, RelationshipRoleValue } from "@/lib/inference-benchmark";
 import { relationshipIntentionModes } from "@/lib/relationship-record";
 import ConnectionSubjectsReview from "./ConnectionSubjectsReview";
@@ -17,11 +13,15 @@ import { userOwnsCommitment } from "@/lib/connection-subjects";
 import MemoryCorrectionForm from "./MemoryCorrectionForm";
 import ConnectionJournal from "./ConnectionJournal";
 import { relationshipContactFields, relationshipContextLabel, lastContactDescription, relationshipPortrait, relationshipInteractionHistory } from "@/lib/relationship-overview";
+import { householdMembers } from "@/lib/household-clarification";
+import { conversationTakeaways } from "@/lib/conversation-takeaways";
 import ContactCard from "./ContactCard";
 import { localCityLookup } from "@/lib/geonames-local";
 import { contactAssertionsOfSource } from "@/lib/contact-assertions";
 import { AskHere } from "@/app/ConversationEntry";
+import SourceReference from "./SourceReference";
 import PersonalPortrait from "./PersonalPortrait";
+import { promiseOwnerLabel } from "@/lib/commitment-evidence";
 import { homeInteractionDate } from "@/lib/home-view";
 import { isConditionalIntention, isRoutineCourtesy } from "@/lib/contact-normalization";
 import { inspectSavedEvidence, savedEvidenceHref } from "@/lib/attention-evidence";
@@ -59,22 +59,19 @@ export default async function RelationshipDetailPage({
   searchParams,
 }: {
   params: Promise<{ id: string }>;
-  searchParams: Promise<{ editConflict?: string; meetingSaved?: string; labels?: string; intention?: string; name?: string; memorySaved?: string; contactUpdated?: string; evidence?: string }>;
+  searchParams: Promise<{ editConflict?: string; meetingSaved?: string; labels?: string; intention?: string; name?: string; memorySaved?: string; contactUpdated?: string; evidence?: string; claim?: string }>;
 }) {
   const { id } = await params;
-  const { editConflict, meetingSaved, labels, intention, name, memorySaved, contactUpdated, evidence } = await searchParams;
-  const storedRelationship = await getRelationship(id);
-  if (!storedRelationship) notFound();
-  const capturedNotes = await listCapturesForRelationship(id);
+  const { editConflict, meetingSaved, labels, intention, name, memorySaved, contactUpdated, evidence, claim } = await searchParams;
+  const data = await renderPersonDetail(id);
+  if (!data) notFound();
+  const {person:storedRelationship,capturedNotes,journeys,connectedPeople,sharedHouseholdContext} = data;
   const relationship = localCaptureEvidence(storedRelationship, capturedNotes);
-  const selectedEvidence = typeof evidence === "string" ? inspectSavedEvidence(relationship,evidence) : null;
+  const wording = relationshipVoice(relationship);
+  const selectedEvidence = typeof evidence === "string" ? inspectSavedEvidence(relationship,evidence,typeof claim==="string" ? claim : undefined) : null;
   const evidenceCapture = selectedEvidence?.captureId ? capturedNotes.find(capture=>capture.id===selectedEvidence.captureId) : undefined;
   // Never render a success receipt or link from an arbitrary query parameter.
   const savedMemory = capturedNotes.find((capture) => capture.id === memorySaved && captureAppliedToPerson(capture, id));
-  const journeys = await listConnectionJourneys(id);
-  const connectedPeople = await listConnectedPeopleForRelationship(id);
-  const sharedHouseholdContext = await listSharedHouseholdContextForRelationship(id);
-
   const labelsAction = updateRelationshipLabels.bind(null, relationship.id, relationshipEditBasis(storedRelationship, "labels"));
   const intentionAction = updateRelationshipIntention.bind(null, relationship.id, relationshipEditBasis(storedRelationship, "intention"));
   const primaryFacts = relationship.durableFacts.slice(0, 4);
@@ -97,10 +94,11 @@ export default async function RelationshipDetailPage({
   const contextLabel = relationshipContextLabel(relationship, today);
   const lastContact = lastContactDescription(relationship, today);
   const cadence = relationshipCadence(relationship, today);
+  const unconfirmedMember = householdMembers(relationship,today).find(member => !member.confirmed);
   const portrait = relationshipPortrait(relationship, today);
   const history = relationshipInteractionHistory(relationship, capturedNotes, journeys, today);
   const lastConversation = history.find(entry=>entry.countsAsContact);
-  const shared = portrait.find(group=>group.label==="Shared history")?.items[0];
+  const shared = portrait.find(group=>group.label==="Shared history")?.items.find(item=>item.sourceId);
   const lastPromise = lastConversation?.sourceId && relationship.openLoops.find(loop =>
     loop.sourceIds.includes(lastConversation.sourceId!) && loop.status === "Open" && userOwnsCommitment(loop.owner, process.env.RELATIONSHIP_USER_LABEL ?? "Jason") &&
     (loop.userConfirmed || (!isConditionalIntention(loop.commitment) && !isRoutineCourtesy(loop.commitment))));
@@ -108,21 +106,13 @@ export default async function RelationshipDetailPage({
     lastConversation?.captureId ? capturedNotes.find(c => c.id === lastConversation.captureId)?.summary :
     lastConversation?.id.startsWith("event:") ? lastConversation.detail : undefined;
   const openPromises = relationship.openLoops.filter(loop=>loop.userConfirmed || (!isConditionalIntention(loop.commitment) && !isRoutineCourtesy(loop.commitment)));
+  const recordedTitles = contactFields.find(field=>field.label==="Title");
   const professional = contactFields.filter(field=>field.label==="Title" || field.label==="Company")
     .filter(field=>field.primary).sort((a,b)=>Number(b.label==="Title")-Number(a.label==="Title"));
   const savedConversation=relationship.sources.find(source=>source.id===meetingSaved&&source.id.startsWith("pasted:")&&source.source==="manual");
-  const remembered=savedConversation?[
-    ...contactFields.flatMap(field=>field.primary?.sourceIds.includes(savedConversation.id)&&field.primary.observedAt===savedConversation.observedAt?
-      [{label:field.label==="Location"?"Home location":field.label,value:field.primary.value}]:[]),
-    ...relationship.durableFacts.filter(fact=>fact.sourceIds.includes(savedConversation.id)&&fact.lastObservedAt===savedConversation.observedAt&&
-      !contactFields.some(field=>field.values.some(value=>value.factIds.includes(fact.id))))
-      .map(fact=>({label:fact.label,value:fact.value})),
-    ...relationship.activeThreads.filter(thread=>thread.sourceIds.includes(savedConversation.id)&&thread.lastObservedAt===savedConversation.observedAt)
-      .map(thread=>({label:thread.topic,value:thread.state})),
-  ].slice(0,6):[];
+  const remembered = savedConversation ? conversationTakeaways(relationship,savedConversation) : [];
   const stats = relationshipConnectionStats(relationship, history, today);
-  const savedTopics = portrait.filter((group) => group.label !== "Earlier chapters").flatMap((group) => group.items.slice(0, 1)).slice(0, 3).map(({ label, value }) => ({ label, value }));
-  const initials = relationship.personLabel.replace(/\s*\(fictional\)$/i, "").split(/\s+/).filter(Boolean).slice(0, 2).map((part) => part[0].toUpperCase()).join("");
+  const savedTopics = [shared, ...portrait.filter((group) => group.label !== "Earlier chapters").flatMap((group) => group.items.slice(0, 1))].filter((item,index,all) => item && all.indexOf(item) === index).slice(0,3).map(item => ({label:wording(item!.label),value:wording(item!.value,item===shared)+(item!.contextSourceIds ? " (source unverified)" : "")}));
 
   return (
     <div className="mx-auto max-w-4xl space-y-7 pb-12">
@@ -133,24 +123,6 @@ export default async function RelationshipDetailPage({
       {editConflict && ["name", "labels", "intention"].includes(editConflict) && (
         <p role="alert">The saved {editConflict} changed while you were editing. Review the current value and submit your edit again.</p>
       )}
-      {typeof evidence === "string" && (
-        <section id="saved-evidence" className="rounded-xl border border-stone-200 bg-white p-5 space-y-3 scroll-mt-4" aria-labelledby="saved-evidence-heading">
-          <div className="flex flex-wrap items-center justify-between gap-3">
-            <h2 id="saved-evidence-heading" className="text-lg font-semibold">Saved evidence</h2>
-            <Link href={"/relationships/" + encodeURIComponent(relationship.id)} className="text-sm underline">Close evidence</Link>
-          </div>
-          {selectedEvidence ? <>
-            <p className="text-sm font-medium">{selectedEvidence.label} · {homeInteractionDate(selectedEvidence.day)}{selectedEvidence.assumedYear ? " · Year inferred" : ""}</p>
-            <p className="text-sm text-stone-600">Structured memories associated with this saved source, not a verbatim reconstruction of the original material.</p>
-            {selectedEvidence.details.length ? <ul className="space-y-2 text-sm">
-              {selectedEvidence.details.map((item,index) => <li key={index}><span className="font-medium">{item.label}:</span> {item.value}</li>)}
-            </ul> : <p className="text-sm text-stone-600">No further attributable structured context is recorded for this source.</p>}
-            {evidenceCapture ? <Link href={"/captures/" + encodeURIComponent(evidenceCapture.id)} className="ra-inline-link underline">View saved memory</Link>
-              : <p className="text-xs text-stone-600">No linked original material is available here. Pasted transcripts, raw imported mail and images are not retained.</p>}
-          </> : <p className="text-sm text-stone-600">This saved source is no longer available for this relationship.</p>}
-        </section>
-      )}
-
       {savedMemory && (
         <p role="status" className="flex flex-wrap items-center gap-x-3 gap-y-1 text-sm text-stone-700">
           <span>Memory saved.</span>
@@ -167,8 +139,8 @@ export default async function RelationshipDetailPage({
           <p className="font-medium">Conversation saved · {homeInteractionDate(savedConversation.observedAt)}</p>
           {savedConversation.assumedMeetingYear&&<p className="mt-1 text-xs text-stone-500">The source omitted the year; the current year was used.</p>}
           {remembered.length>0&&<details className="mt-2 text-sm">
-            <summary className="cursor-pointer font-medium">What I remembered from this conversation</summary>
-            <p className="mt-2 text-xs text-stone-500">Examples of current memory linked to this source, not a list of only newly changed facts.</p>
+            <summary className="cursor-pointer font-medium">Takeaways from this conversation</summary>
+            <p className="mt-2 text-xs text-stone-500">Dated interpretations linked to this conversation.</p>
             <ul className="mt-2 space-y-1">{remembered.map((item,index)=><li key={index}>{item.label}: {item.value}</li>)}</ul>
           </details>}
         </div>
@@ -191,12 +163,15 @@ export default async function RelationshipDetailPage({
 
       <header className="ra-identity">
         <div className="flex items-center gap-4">
-          <div aria-hidden="true" className="flex size-14 shrink-0 items-center justify-center rounded-full bg-stone-100 text-lg font-medium text-stone-600 sm:size-16">{initials || "?"}</div>
+          <PersonAvatar id={id} name={relationship.personLabel} large />
           <div className="min-w-0">
             <h1 className="break-words text-2xl font-semibold tracking-tight text-stone-950 sm:text-3xl">{relationship.personLabel}</h1>
-            {professional.length>0 && <p className="mt-1 text-stone-700">{professional.map(field=>field.primary!.value).join(" · ")}</p>}
+            {professional.length>0 && <p className="mt-1 text-stone-700">{professional.map(field => <span key={field.label} className="mr-3 inline-block">{field.label} · {field.primary!.value} <small>({homeInteractionDate(field.primary!.observedAt)})</small></span>)}</p>}
+            {recordedTitles && recordedTitles.values.length>1 && !recordedTitles.userConfirmedOn &&
+              <p className="text-sm text-stone-600">{recordedTitles.primary ? "Other recorded titles" : "Exact title unconfirmed"} · {
+                recordedTitles.values.filter(v=>v!==recordedTitles.primary).slice(0,2).map(v=>v.value).join(" / ")}</p>}
             {homeLocation && <p className="mt-1 text-sm text-stone-600">Home · {homeLocation.value}</p>}
-            {shared && <p className="mt-2 text-sm">{shared.value} {shared.sourceId && <Link className="ra-inline-link underline" href={savedEvidenceHref(id,shared.sourceId)}>Source</Link>}</p>}
+            {shared && <p className="mt-2 text-sm">{wording(shared.value,true)} {shared.sourceId && <Link className="ra-inline-link underline" href={savedEvidenceHref(id,shared.sourceId)}>Source</Link>}</p>}
             {contextLabel && <p className="mt-1 text-sm text-stone-600" title={contextLabel.inferred ? "Suggested relationship context" : "Confirmed relationship context"}>
               {contextLabel.value}{contextLabel.inferred && <span className="sr-only"> (suggested)</span>}
             </p>}
@@ -220,7 +195,7 @@ export default async function RelationshipDetailPage({
 
       {lastConversation && recollection && <section className="ra-recollection">
         <h2>Where you left off</h2>
-        <p>{recollection}</p>
+        <p>{wording(recollection)}</p>
         <details className="ra-answer-sources"><summary>Source</summary>
           <p>{lastConversation.label} · {homeInteractionDate(lastConversation.date)} {lastConversation.sourceId
             ? <Link className="underline" href={savedEvidenceHref(id,lastConversation.sourceId)}>View source</Link>
@@ -232,8 +207,34 @@ export default async function RelationshipDetailPage({
         key={id + ":" + relationship.updatedAt + ":" + (relationship.actionableMemoryFeedback?.length ?? 0) +
           ":" + (relationship.dismissedConnectionSubjects?.length ?? 0)}
         relationshipId={relationship.id} modelAvailable={Boolean(process.env.OPENAI_API_KEY)} savedTopics={savedTopics}>
-        <PersonalPortrait personId={id} groups={portrait} today={today} />
+        <PersonalPortrait captureIds={new Set(capturedNotes.map(note => note.id))} record={relationship} groups={portrait.map(group => ({...group, items:group.items.filter(item => item.id !== shared?.id)})).filter(group => group.items.length)} today={today} />
+        {unconfirmedMember && <p className="text-sm text-stone-600">How is {unconfirmedMember.name} related to {relationship.personLabel}?
+          {" "}<AskHere>Clarify household relationship</AskHere></p>}
       </ConnectionSubjectsReview>
+
+      {typeof evidence === "string" && (
+        <section id="saved-evidence" className="rounded-xl border border-stone-200 bg-white p-5 space-y-3 scroll-mt-4" aria-labelledby="saved-evidence-heading">
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <h2 id="saved-evidence-heading" className="text-lg font-semibold">Saved evidence</h2>
+            <Link href={"/relationships/" + encodeURIComponent(relationship.id)} scroll={false} className="text-sm underline">Close evidence</Link>
+          </div>
+          {selectedEvidence ? <>
+            <p className="text-sm font-medium">{selectedEvidence.label} · {homeInteractionDate(selectedEvidence.day)}{selectedEvidence.assumedYear ? " · Year inferred" : ""}</p>
+            <p className="text-sm text-stone-600">Structured memories associated with this saved source, not a verbatim reconstruction of the original material.</p>
+            {selectedEvidence.uncertainSpeaker && <p>Speaker attribution is uncertain.</p>}
+            {selectedEvidence.uncertainDate && <p>The interaction date is uncertain.</p>}
+            {claim && <p className="font-medium">{selectedEvidence.claim ?
+              selectedEvidence.claim.label+" · "+selectedEvidence.claim.value : "This statement is no longer attributable to this source."}</p>}
+            <details open={!claim}><summary className="cursor-pointer">Retained context from this source</summary>
+            {selectedEvidence.details.length ? <ul className="space-y-2 text-sm">
+              {selectedEvidence.details.map((item,index) => <li key={index}><span className="font-medium">{item.label}:</span> {item.value}</li>)}
+            </ul> : <p className="text-sm text-stone-600">No further attributable structured context is recorded for this source.</p>}</details>
+            {evidenceCapture ? <Link href={"/captures/" + encodeURIComponent(evidenceCapture.id)} className="ra-inline-link underline">View saved memory</Link>
+              : <p className="text-xs text-stone-600">No linked original material is available here. Pasted transcripts, raw imported mail and images are not retained.</p>}
+            {selectedEvidence.canLink && <SourceReference key={selectedEvidence.id} personId={id} sourceId={selectedEvidence.id} url={selectedEvidence.referenceUrl} />}
+          </> : <p className="text-sm text-stone-600">This saved source is no longer available for this relationship.</p>}
+        </section>
+      )}
 
       <details className="ra-history space-y-3" id="history-heading">
         <summary>History and cadence{lastConversation ? " · " + homeInteractionDate(lastConversation.date) : ""}</summary>
@@ -246,7 +247,7 @@ export default async function RelationshipDetailPage({
                 <li key={entry.id} className="py-3">
                   <p className="text-sm font-medium text-stone-900">{homeInteractionDate(entry.date)}</p>
                   <p className="mt-0.5 text-xs text-stone-500">{entry.label}</p>
-                  <p className="mt-1 text-sm text-stone-700">{entry.detail}</p>
+                  <p className="mt-1 text-sm text-stone-700">{wording(entry.detail)}</p>
                   {entry.captureId ? <Link href={"/captures/" + encodeURIComponent(entry.captureId)} className="text-xs text-stone-600 underline underline-offset-2">View saved memory</Link> : entry.sourceId && <Link href={savedEvidenceHref(relationship.id,entry.sourceId)} className="text-xs text-stone-600 underline underline-offset-2">View supporting memory</Link>}
                 </li>
               ))}
@@ -258,7 +259,7 @@ export default async function RelationshipDetailPage({
                   {history.slice(5).map((entry) => (
                     <li key={entry.id} className="border-b border-stone-100 pb-3">
                       <p className="font-medium">{homeInteractionDate(entry.date)} · {entry.label}</p>
-                      <p className="mt-1">{entry.detail}</p>
+                      <p className="mt-1">{wording(entry.detail)}</p>
                       {entry.captureId ? <Link href={"/captures/" + encodeURIComponent(entry.captureId)} className="underline underline-offset-2">View saved memory</Link> : entry.sourceId && <Link href={savedEvidenceHref(relationship.id,entry.sourceId)} className="underline underline-offset-2">View supporting memory</Link>}
                     </li>
                   ))}
@@ -615,8 +616,8 @@ export default async function RelationshipDetailPage({
           <ul className="mt-4 space-y-3">
             {openPromises.map((loop) => (
               <li key={loop.commitment + loop.owner} className="rounded-xl bg-amber-50 p-4">
-                <p className="font-medium text-amber-950">{loop.commitment}</p>
-                <p className="mt-1 text-sm text-amber-800">{loop.owner} · {loop.status}
+                <p className="font-medium text-amber-950">{wording(loop.commitment)}</p>
+                <p className="mt-1 text-sm text-amber-800">{promiseOwnerLabel(loop.owner,relationship.personLabel)} · {loop.status}
                   {loop.userConfirmed ? " · User-confirmed correction" : ""}
                 </p>
                 <details className="mt-2 text-xs text-stone-600">

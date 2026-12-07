@@ -44,3 +44,17 @@ export function validateContactEditReview(text:string,personLabel:string,raw:unk
   if(checked.kind!=="assertions"||JSON.stringify(checked.assertions)!==JSON.stringify(updates))return null;
   return {state:"contact-review",personLabel,updates,confirmationText};
 }
+
+/** One plain, person-scoped statement can be reviewed offline. Never parse
+ * mixed clauses into a partial edit. Named subjects must match the full record. */
+export function localContactProposal(text:string,personLabel:string) {
+  if (text.length>180 || /[\r\n?!:"“”]/.test(text)) return null;
+  const match = /^([\p{L}\p{M}'’-]+(?: [\p{L}\p{M}'’-]+){0,3}?) (?:now )?(works? (?:at|for)|lives? in) ([\p{Lu}][\p{L}\p{M}\p{N} ,&.'’-]{0,85})\.?$/u.exec(text.trim());
+  if (!match || (!/^(?:they|he|she)$/i.test(match[1]) && match[1].toLowerCase()!==personLabel.toLowerCase()) ||
+      /\b(?:and|but|while|since|near|with|where|until|temporarily|for|during|on|according|sometimes|as|if|instead|next|before|after)\b/i.test(match[3]) ||
+      /[.]\s/.test(match[3])) return null;
+  const value = match[3].replace(/\.$/,"");
+  // A bounded proper name or qualified city. Leave free prose for clarification.
+  if (value.split(/[ ,]+/).some(w=>w!=="&" && !/^[\p{Lu}\p{N}]/u.test(w))) return null;
+  return validateContactEditReview(text,personLabel,[{field:match[2].startsWith("live")?"Location":"Company",value,quote:text.trim()}]);
+}

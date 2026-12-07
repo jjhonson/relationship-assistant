@@ -1,3 +1,4 @@
+import { extractAttributedTurns } from "../src/lib/meeting-observations";
 import { createManualRelationshipRecord, correctActionableMemory, commitmentCompletionCandidates,
   mergeInteractionIntoRelationship, type InteractionExtraction, type RelationshipRecord } from "../src/lib/relationship-record";
 import { gmailCompletionTokens, pastedCompletionTokens } from "../src/lib/commitment-evidence";
@@ -44,7 +45,7 @@ export function releasePreviewRecords() {
   const rich = person("Rowan Vale");
   let rowan = meeting(rich, "2026-11-02", {
     durableFacts: [fact("Home city", "Boulder, Colorado (Denver metropolitan area)"),
-      fact("Office city", "Boston, MA", "Work"), fact("Interest", "Oral history", "Interest"),
+      fact("Office city", "Boston, MA", "Work"), fact("Job title","CFO","Work"), fact("Title","Chief Financial Officer","Work"), fact("Interest", "Oral history", "Interest"),
       fact("Project experience","Previously led acquisition integration for a regional studio","Work"),
       fact("How we met","Met at a recording workshop","Interest"),
       {existingFactId:"",category:"Family",label:"Spouse",value:"Ellis"},
@@ -67,7 +68,7 @@ export function releasePreviewRecords() {
   rowan = meeting(rowan, "2026-11-15", {openLoops: [promise("Send the field guide")]});
 
   let quinn = meeting(person("Quinn Reed"), "2026-11-01", { openLoops: [promise("Send the trail map"), promise("Return the compass")],
-    durableFacts: [fact("Home city", "Springfield")] });
+    durableFacts: [fact("Home city", "Springfield"), {existingFactId:"",category:"Family",label:"Household member",value:"River"}] });
   quinn = imported(quinn, "sent", "2026-11-07", "I sent the trail map.", "quinn@example.test");
   quinn = imported(quinn, "sent", "2026-11-09", "I returned the compass.", "quinn@example.test");
   const review = reviewPersonGmailMemory(quinn);
@@ -80,6 +81,23 @@ export function releasePreviewRecords() {
   const lane = applyContactAssertion(person("Lane Moss"), "Home location: Denver, CO",
     "11111111-1111-4111-8111-111111111111", new Date("2026-11-01T18:00:00Z")).record;
   const conflict = meeting(lane, "2026-11-05", { durableFacts: [fact("Home city", "Boston, MA")] });
-  const office = meeting(person("Avery Lake"), "2026-11-05", { durableFacts: [fact("Office city", "Denver, CO", "Work"),fact("Project experience","Supported post-merger integration","Work")] });
-  return [rowan, quinn, conflict, office, person("Kit Finch")];
+  const office = meeting(person("Avery Lake"), "2026-11-05", { durableFacts: [fact("Office city", "Denver, CO", "Work"),fact("Former role","CFO","Work"),fact("Project experience","Supported post-merger integration","Work")] });
+  const earlier = meeting(office,"2025-10-10",{
+    durableFacts:[fact("Professional expertise","Specializes in textile conservation","Work"),
+      fact("Golf","Plays golf every Sunday","Interest")],
+  });
+  // A v1 fact can carry a later fact date than its linked source. That source
+  // provides background and does not support the fact’s current wording.
+  earlier.durableFacts.find(item=>item.label==="Professional expertise")!.lastObservedAt="2025-10-17";
+  const trip = extractAttributedTurns("Them: I’m going to the coast next week.");
+  const avery = meeting(earlier,"2026-11-18",{
+    activeThreads:[...trip.extraction.activeThreads,{existingThreadId:"",topic:"Print exchange",state:"Completed the print exchange",
+      whyItMatters:"",nextChangeSignal:""}],
+    openLoops:[promise("Share the hiking route",office.personLabel)],
+    durableFacts:[{existingFactId:"",category:"Family",label:"Family care",value:"Helping a parent settle in after a move"},
+      {existingFactId:"",category:"Personal",label:"Shared history",value:"The owner had received the field journal."},
+      fact("Golf course","Practiced at Willow Links","Interest"),fact("Golf equipment","Uses a borrowed putter","Interest"),
+      fact("Golf lesson","Practiced the short game","Interest"),fact("Employment history","February 2017 – May 2019 · Cedar Bay, OR","Work")],
+  });
+  return [rowan, quinn, conflict, avery, person("Kit Finch")];
 }

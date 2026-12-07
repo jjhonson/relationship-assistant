@@ -1,6 +1,33 @@
 # Functional reliability release preview
 
-## Conversational candidate
+## Relationship intelligence candidate
+
+Use the pinned Mac Terminal command in [draft PR #110](https://github.com/jjhonson/relationship-assistant/pull/110) for this review. It starts the existing private loopback launcher with a fresh fictional dataset. In a development checkout containing the pinned commit, the same fixture is available with `bash scripts/preview-release.sh FULL_SHA`. Open `http://127.0.0.1:3002/` after readiness. Control+C closes the preview.
+
+1. Select **Find someone in my network**. Paste **Any CFOs?**. Check Rowan's latest recorded title and Avery's former role. Ask **Which of those live near Denver?**. Look for the stated 50-mile radius, Rowan's result and Avery's missing home city. Try **Who enjoys oral history?**. Check People in List and Map with the same saved-interest filter.
+2. Select **Prepare for a conversation** and enter **Rowan**. Check the dated discussion, open promises and source expansion. Try **I meant Avery Lake.** for the dated November 18 plan to go to the coast the following week, its unknown outcome, and a promise Avery made. In Avery’s portrait, expand **Golf** and **Professional expertise**. The latter has a retained fact date and a separate link to background. Compare **Kit Finch**. Open Rowan's portrait, expand a statement, and inspect the other memories from its source. Use the source link form only with an invented address. Clear it and save again to remove the reference.
+3. Open **Quinn Reed**. Choose **Clarify household relationship**, type **River is their sibling**, and confirm when prompted. Reopen Quinn and check the dated evidence for the new label. Try a person-scoped employer update, **They now work at Copper Studio**. Review its proposed value before applying it.
+4. Save the Ari Reed fictional conversation below. Check the speaker and date, attributed takeaways and sparse/repeated-save behavior. Ask the spouse question and follow its source. Try the same material as a text attachment, remove it, and verify your own draft survives.
+5. At 390px, repeat a source expansion and a search with the keyboard. Check Return, Resume, Shift+Enter, and the private Moments and Home role-update cases below.
+
+### Evidence and coverage
+
+Portraits select up to eight dated items across subjects. Related hobby details share one expandable subject. A fact with only a differently dated source is labeled as unverified and can be recalled locally. Its linked background can be inspected separately. Full saved context and history remain under the person's record. Network refinements run against all matching records before the five-result display limit. Current-role filters use confirmed or latest uncontradicted titles and retain the as-of qualification. Named household clarification requires a uniquely recorded household name from a dated, attributed pasted conversation. Complex employment chronology, arbitrary natural-language joins, ambiguous household mentions and plans with unclear timing can still require clarification.
+
+A supplied source reference is an optional HTTPS document address of at most 1,024 characters on one saved conversation. Credentials, query parameters and fragments are excluded. The user opens it explicitly and controls its permissions at the destination. Updating or clearing it changes the current record. Earlier encrypted backups keep their snapshot. The app never fetches a reference or derives a timestamp, quotation or speaker from it. Claim locators resolve a retained fact or thread ID inside its linked person, source and observation date. Verbatim excerpt retention, provider integrations and persisted photos await separate approval. Identity visuals use local initials.
+
+### Fictional measurements
+
+Run `node scripts/measure-relationship-views.mjs` on Node 24 with locked dependencies. It reads temporary JSON, validates the v1 record collections, projects each directory and projects each portrait. The local city reference uses five fictional-preview city entries. Medians below cover 11 warm iterations after a warm-up, for 100 people in each dataset.
+
+| Fixture | Read, parse and validate | Project directory | Project portraits |
+| --- | ---: | ---: | ---: |
+| Sparse, 108,403 bytes | 0.98 ms | 0.55 ms | 0.17 ms |
+| Rich, 755,703 bytes | 4.70 ms | 19.58 ms | 4.26 ms |
+
+In a fresh loopback Next development preview, a complete GET of `/relationships` with the five seeded people took 3,029 ms on first access. Six subsequent GETs had a median of 73 ms. These timings include development compilation and local HTTP rendering. The directory and layout now share one validated read per render. Mutations continue to read and validate the active store independently.
+
+## Earlier conversational candidate
 
 Use Mac Terminal and the GitHub CLI from the existing private SSH workflow. Copy the pinned command from the [draft PR](https://github.com/jjhonson/relationship-assistant/pull/108), or set `rev` below to its full candidate SHA. The Mac uses its existing SSH identity and needs no Node installation.
 

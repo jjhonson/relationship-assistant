@@ -1,14 +1,17 @@
-import { addPattern, personalNote, expertiseRequest, integrationTerm, prepPattern, starterFor, starterQuestions, type DialogueContext } from "./dialogue-intents";
-import { localAnswer, integrationMatches, prepareConversation } from "./dialogue-recall";
+import { clarifiedName, addPattern, personalNote, prepPattern, starterFor, starterQuestions, type DialogueContext } from "./dialogue-intents";
+import { localAnswer, prepareConversation } from "./dialogue-recall";
 import { reportsRoleAcceptance } from "./meeting-observations";
 import { isPersonName } from "./framed-meeting";
-import { addNamedPerson, saveHowWeMet, saveRoleUpdate, listCapturesForRelationship, savePersonalMoment } from "./relationship-store";
+import { confirmHouseholdRole, addNamedPerson, saveHowWeMet, saveRoleUpdate, listCapturesForRelationship, savePersonalMoment } from "./relationship-store";
 import type { RelationshipRecord } from "./relationship-record";
 import { looksLikePastedConversation } from "./conversational-capture";
 import { scopedInputGuard } from "./relationship-entry";
 import { localCaptureEvidence } from "./capture-calendar";
 import { personalGmailConfig, validPersonGmailId } from "./gmail/personal-session";
-import { answerNetworkQuestion } from "./network-lookup";
+import { householdProposal, householdStatement } from "./household-clarification";
+import { namedPeople } from "./home-identity";
+import { networkDiscovery } from "./network-discovery";
+import { localCityLookup } from "./geonames-local";
 
 type Input = {text:string;submissionId:string;contextRelationshipId?:string;dialogue?:DialogueContext;moments?:boolean;momentUrl?:string;considerMoment?:boolean;useRoleForHome?:boolean;importedTextFile?:boolean};
 const continueWith = (message:string, dialogue:DialogueContext) => ({...localAnswer(message),dialogue});
@@ -23,10 +26,29 @@ export async function handleDialogueTurn(input:Input, people:RelationshipRecord[
   if (state?.personId && (state.personId !== person?.id || state.personLabel !== person.personLabel)) {
     return {...localAnswer("The selected record changed. Reopen the person before continuing."),retainInput:true};
   }
-  if (looksLikePastedConversation(line) || input.importedTextFile) return null;
+  const searching = state?.awaiting === "Find someone in my network" || !!state?.network;
+  if (looksLikePastedConversation(line) || input.importedTextFile) {
+    return searching ? continueWith("Ask a short network question. This material was not saved.",state!) : null;
+  }
   const starter = starterFor(line);
   if (starter && (!input.moments || starter==="Remember something")) return continueWith(starterQuestions[starter],{awaiting:starter});
   if (/^(?:stop|skip|never mind|no thanks)[.!]?$/i.test(line)) return continueWith("Okay.",{});
+  if (!person && !input.moments && (searching || !state?.awaiting)) {
+    const result = networkDiscovery(line,people,today,state,localCityLookup);
+    if (result) return result;
+  }
+  if (person && !input.moments && !searching) {
+    const scope = {personId:person.id,personLabel:person.personLabel};
+    if (state?.household && state.personId===person.id && /^yes[.!]?$/i.test(line)) {
+      startingWrite();
+      const source = await confirmHouseholdRole(person.id,person.personLabel,state.household,input.submissionId);
+      return {state:"saved" as const, message:"Confirmed the household relationship.",dialogue:scope,
+        destination:"/relationships/"+encodeURIComponent(person.id)+"?evidence="+encodeURIComponent(source)+"#saved-evidence"};
+    }
+    const proposal = householdProposal(person,line,today);
+    if (proposal) return continueWith("Save "+proposal.name+" as "+person.personLabel+"’s "+proposal.role+"? Reply yes to confirm.",{...scope,household:proposal});
+    if (householdStatement(line)) return localAnswer("I couldn’t match that name to a single unconfirmed household member on this record.");
+  }
   if (person && ((state?.offeredGmail && /^yes[.!]?$/i.test(line)) || /^(?:yes,? )?(?:use |check |import from |look in )?gmail[.!?]?$/i.test(line))) {
     const available = canReviewGmail(person.id);
     return {...localAnswer(available ?
@@ -58,23 +80,16 @@ export async function handleDialogueTurn(input:Input, people:RelationshipRecord[
   }
   const prep = prepPattern.exec(line);
   if (prep || state?.awaiting === "Prepare for a conversation") {
-    const label = prep ? prep[1] : line;
-    const matches = label ? people.filter(p=>p.personLabel.toLowerCase()===label.toLowerCase()) : person ? [person] : [];
+    const label = prep ? prep[1] : clarifiedName(line);
+    const name = label?.trim().toLowerCase();
+    const pool = person ? [person] : people;
+    const matches = name ? namedPeople(pool,name) : person ? [person] : [];
     if (matches.length !== 1 || (person && person.id !== matches[0].id)) return continueWith(
-      matches.length > 1 ? "More than one person has that name. Open their record and ask me to prepare." :
+      matches.length > 1 ? "Which person did you mean? " + [...new Set(matches.slice(0,5).map(p => p.personLabel))].join(" or ") + ". If the full names match, open the intended record in People." :
         label ? "I couldn’t find that person here. What is their saved full name?" : "Who are you meeting?",{awaiting:"Prepare for a conversation"});
     const selected = matches[0];
     const captures = await listCapturesForRelationship(selected.id);
     return {...prepareConversation(localCaptureEvidence(selected,captures),captures,today),dialogue:{personId:selected.id,personLabel:selected.personLabel}};
-  }
-  if (!person && !input.moments && (state?.awaiting === "Find someone in my network" ||
-      state?.network && /^(?:only |just |narrow |leaders|who led)/i.test(line) ||
-      expertiseRequest.test(line) && integrationTerm.test(line))) {
-    if (state?.network && /^(?:only (?:people who led|leaders)|just leaders|who led(?: it)?)[.?]?$/i.test(line))
-      return {...integrationMatches(people,today,true),dialogue:{network:"integration" as const}};
-    if (integrationTerm.test(line) && !/\b(?:except|without|not|never|near|within|only|licensed|fluent|available|willing)\b/i.test(line))
-      return {...integrationMatches(people,today,false),dialogue:{network:"integration" as const}};
-    return answerNetworkQuestion(line,people,today) ?? continueWith("I can check saved employers, titles and acquisition-integration experience. I couldn’t match that request.",{awaiting:"Find someone in my network"});
   }
   const add = addPattern.exec(line);
   if (!person && !input.moments && (add || state?.awaiting === "Add someone")) {

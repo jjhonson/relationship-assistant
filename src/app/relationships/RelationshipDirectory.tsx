@@ -1,5 +1,6 @@
 "use client";
 
+import PersonAvatar from "@/app/PersonAvatar";
 import Link from "next/link";
 import NetworkMap from "./NetworkMap";
 import type { DirectoryMapCity } from "@/lib/network-map";
@@ -179,7 +180,6 @@ export default function RelationshipDirectory({ people,cityPoints }: { people: D
       {view==="map"?<NetworkMap people={rows} cityPoints={cityPoints} radii={radii}/>:rows.length?(
         <ul className="divide-y divide-stone-100 overflow-hidden rounded-xl border border-stone-200 bg-white">
           {rows.map(person=>{
-            const initials=person.label.replace(/\s*\(fictional\)$/i,"").split(/\s+/).filter(Boolean).slice(0,2).map(part=>part[0].toUpperCase()).join("");
             const detail=[person.title,person.company].filter(Boolean).join(" · ");
             const context=person.contexts.slice(0,2).map(c=>c.value+(c.suggested?" (suggested)":"")).join(" · ");
             const secondary=[person.home?person.home.label:person.homeStatus==="review"?"Home city needs review":"",context].filter(Boolean).join(" · ");
@@ -190,7 +190,7 @@ export default function RelationshipDirectory({ people,cityPoints }: { people: D
               <li key={person.id}>
                 <Link href={"/relationships/"+encodeURIComponent(person.id)}
                   className="ra-focus-inset group flex items-center gap-3 px-4 py-3 hover:bg-stone-50">
-                  <div aria-hidden="true" className="flex size-10 shrink-0 items-center justify-center rounded-full bg-stone-100 text-sm font-medium text-stone-600">{initials||"?"}</div>
+                  <PersonAvatar id={person.id} name={person.label} />
                   <div className="min-w-0 flex-1">
                     <p className="break-words text-sm font-medium text-stone-900">{person.label}</p>
                     {detail&&<p className="break-words text-xs text-stone-600">{detail}</p>}

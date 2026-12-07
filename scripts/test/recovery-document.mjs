@@ -21,7 +21,7 @@ export const fixture = {
     sources: [
       { id: sourceId, source: "capture", label: "Fictional running conversation", observedAt: day,
         ownerObservations: [{ kind: "Interest", value: "oral history" }] },
-      { id: "pasted:fictional-1", source: "transcript", observedAt: day, label: "Fictional pasted chat" },
+      { id: "pasted:fictional-1", source: "transcript", observedAt: day, label: "Fictional pasted chat", referenceUrl: "https://notes.example.test/meeting/fixture" },
     ],
     durableFacts: [{ ...fact, id: "fact:running", sourceIds: [sourceId], firstObservedAt: day, lastObservedAt: day,
       completionEvidence: { extension: ["third", "first"] } }],

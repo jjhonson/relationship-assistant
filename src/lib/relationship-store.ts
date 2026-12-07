@@ -1,7 +1,8 @@
 import "server-only";
+import { cache } from "react";
 import { isSupabaseStorageEnabled, readSupabaseDocument, mutateSupabaseDocument } from "./supabase-document-store";
 import { mkdir, readFile, rename, open, unlink, rmdir } from "node:fs/promises";
-import { validateRecordCollections } from "../../scripts/store-collections.mjs";
+import { validateRecordCollections, validSourceReference } from "../../scripts/store-collections.mjs";
 import { assertDatasetPurpose } from "../../scripts/dataset-profile.mjs";
 import path from "node:path";
 import {
@@ -17,6 +18,7 @@ import {
   type CaptureExtraction,
 } from "./capture";
 import { ownerObservation, type OwnerObservation } from "./meeting-observations";
+import { householdProposal, type HouseholdReview } from "./household-clarification";
 import { captureLocalDay } from "./capture-calendar";
 import { relationshipEditBasis, type EditableRelationshipField, createManualRelationshipRecord, commitmentCompletionCandidates, correctActionableMemory, mergeInteractionIntoRelationship, type InteractionExtraction,
   type RelationshipSource, type ActionableMemoryTarget,
@@ -163,13 +165,13 @@ function validateSubmissionId(id?: string) {
     throw new Error("Invalid private save request identifier.");
   }
 }
-type SubmissionKind = "pasted" | "contact-assertion" | "profile" | "role-update" | "introduction" | "capture" | "moment";
+type SubmissionKind = "pasted" | "contact-assertion" | "profile" | "role-update" | "introduction" | "household" | "capture" | "moment";
 
 /** One submission key identifies a single retention path and person. Runs
  * inside the mutation so concurrent requests cannot reuse it across paths. */
 function checkSubmissionScope(store: StoreFile, id:string | undefined, kind:SubmissionKind, personId?:string | null) {
   if (!id) return;
-  const prefixes = ["pasted", "contact-assertion", "profile", "role-update", "introduction"];
+  const prefixes = ["pasted", "contact-assertion", "profile", "role-update", "introduction", "household"];
   // Keep original v1 spellings readable. A differently cased spelling of an
   // already-used UUID must never mint another receipt, even on the same path.
   const conflicts = (saved: string | undefined, sameScope: boolean) =>
@@ -193,13 +195,37 @@ function validDay(value: string) {
 }
 
 export async function listRelationships() {
-  const store = await readStore();
+  return sortedRelationships(await readStore());
+}
+
+function sortedRelationships(store:StoreFile) {
   return [...store.relationships].sort((a, b) => a.personLabel.localeCompare(b.personLabel));
 }
 
 export async function getRelationship(id: string) {
   const store = await readStore();
   return store.relationships.find((relationship) => relationship.id === id) ?? null;
+}
+
+// React shares validated reads only within the current server render. Actions
+// and the mutation queue always read the active backend afresh.
+const readRenderStore = cache(readStore);
+
+export async function renderPersonChoices() {
+  return sortedRelationships(await readRenderStore()).map(p => ({id:p.id,label:p.personLabel}));
+}
+
+export async function directorySnapshot(forRender = false) {
+  const store = forRender ? await readRenderStore() : await readStore();
+  return {relationships:sortedRelationships(store),captures:store.captures,recentCaptures:recentCaptures(store)};
+}
+
+export async function renderPersonDetail(id:string) {
+  const store = await readRenderStore();
+  const person = store.relationships.find(p=>p.id===id);
+  if (!person) return null;
+  return {person,capturedNotes:capturesFor(store,id),journeys:journeysFor(store,id),
+    connectedPeople:connectionsFor(store,id),sharedHouseholdContext:householdFor(store,id)};
 }
 
 function insertRelationship(store: StoreFile, record: RelationshipRecord) {
@@ -342,13 +368,19 @@ export async function getCapture(id: string) {
 }
 
 export async function listCapturesForRelationship(relationshipId: string) {
-  const store = await readStore();
+  return capturesFor(await readStore(),relationshipId);
+}
+
+function capturesFor(store: StoreFile, relationshipId: string) {
   return store.captures.filter((event) => isCaptureForRelationship(event, relationshipId))
     .sort((a, b) => b.capturedAt.localeCompare(a.capturedAt));
 }
 
 export async function listConnectedPeopleForRelationship(relationshipId: string) {
-  const store = await readStore();
+  return connectionsFor(await readStore(),relationshipId);
+}
+
+function connectionsFor(store: StoreFile, relationshipId: string) {
   const known = new Map(store.relationships.map((record) => [record.id, record]));
   return connectedPeopleFromCaptures(store.captures, relationshipId).flatMap((connection) => {
     const related = known.get(connection.relatedRelationshipId);
@@ -357,7 +389,10 @@ export async function listConnectedPeopleForRelationship(relationshipId: string)
 }
 
 export async function listSharedHouseholdContextForRelationship(relationshipId: string) {
-  const store = await readStore();
+  return householdFor(await readStore(),relationshipId);
+}
+
+function householdFor(store: StoreFile, relationshipId: string) {
   const known = new Map(store.relationships.map((record) => [record.id, record]));
   return sharedHouseholdContextFromCaptures(store.captures, relationshipId).flatMap((context) => {
     const via = known.get(context.viaRelationshipId);
@@ -366,7 +401,10 @@ export async function listSharedHouseholdContextForRelationship(relationshipId: 
 }
 
 export async function listRecentCaptures() {
-  const store = await readStore();
+  return recentCaptures(await readStore());
+}
+
+function recentCaptures(store:StoreFile) {
   return [...store.captures].sort((a, b) => b.capturedAt.localeCompare(a.capturedAt)).slice(0, 8);
 }
 
@@ -475,7 +513,10 @@ export async function setPersonalMomentConsideration(
  * evidence of an action, and no contact channels are queried or changed here.
  */
 export async function listConnectionJourneys(relationshipId: string) {
-  const store = await readStore();
+  return journeysFor(await readStore(),relationshipId);
+}
+
+function journeysFor(store: StoreFile, relationshipId: string) {
   return store.connectionJourneys.filter((item) => item.relationshipId === relationshipId)
     .sort((a, b) => b.startedAt.localeCompare(a.startedAt));
 }
@@ -966,5 +1007,47 @@ export async function saveHowWeMet(id:string, label:string, requestId:string, pl
       person.updatedAt = now;
     }
     return sourceId;
+  });
+}
+
+export async function confirmHouseholdRole(personId:string, personLabel:string, review:HouseholdReview, requestId:string) {
+  validateSubmissionId(requestId);
+  return mutateStore(store => {
+    checkSubmissionScope(store,requestId,"household",personId);
+    const record = store.relationships.find(p => p.id===personId && p.personLabel===personLabel);
+    if (!record) throw new Error("The selected person changed.");
+    const now = new Date().toISOString();
+    const today = captureLocalDay(now);
+    const sourceId = "household:"+requestId;
+    const previous = record.durableFacts.find(f => f.sourceIds.includes(sourceId));
+    if (previous) {
+      if (previous.value!==review.name || previous.label.toLowerCase()!==review.role) throw new Error("This confirmation changed.");
+      return sourceId;
+    }
+    const checked = householdProposal(record,review.name+" is their "+review.role,today);
+    if (!checked || checked.factId!==review.factId || checked.name!==review.name || checked.priorSource!==review.priorSource ||
+        checked.role!==review.role) throw new Error("The household detail changed. Review it again.");
+    const existing = record.durableFacts.find(f=>f.sourceIds.includes(checked.priorSource));
+    if (existing?.label.toLowerCase()===checked.role) return checked.priorSource;
+    record.sources.push({id:sourceId,source:"manual",label:"Household relationship confirmed by you",observedAt:today});
+    record.durableFacts.push({id:randomUUID(),category:"Family",label:checked.role[0].toUpperCase()+checked.role.slice(1),
+      value:checked.name,firstObservedAt:today,lastObservedAt:today,sourceIds:[sourceId]});
+    record.updatedAt=now;
+    return sourceId;
+  });
+}
+
+export async function updateConversationReference(id:string, sourceId:string, expected:string, next:string) {
+  if (typeof next !== "string" || (next && !validSourceReference(next))) return false;
+  return mutateStore(store => {
+    const person = store.relationships.find(p=>p.id===id);
+    const source = person?.sources.find(s=>s.id===sourceId && (s.source==="transcript" || (s.source==="manual" && s.id.startsWith("pasted:"))));
+    if (!person || !source) return false;
+    if ((source.referenceUrl ?? "")===next) return true;
+    if ((source.referenceUrl ?? "")!==expected) return false;
+    if (next) source.referenceUrl=next;
+    else delete source.referenceUrl;
+    person.updatedAt=new Date().toISOString();
+    return true;
   });
 }

@@ -1,5 +1,6 @@
 "use client";
 
+import PersonAvatar from "@/app/PersonAvatar";
 import Link from "next/link";
 import { useEffect, useId, useRef, useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
@@ -117,7 +118,7 @@ export default function HomeAttentionSection({items}:{items:AttentionItem[]}) {
     <div className="ra-attention-section" aria-busy={pending}>
       {visible.length>0?<ul className="ra-attention-list">
         {visible.map(item=><li key={item.token} className={"ra-tile ra-attention-card "+(item.kind==="commitment"?"ra-attention-commitment":"ra-attention-cadence")}>
-          <span aria-hidden="true" className="ra-avatar">{item.personLabel.split(/\s+/).slice(0,2).map(word=>word[0]).join("")}</span>
+          <PersonAvatar id={item.personId} name={item.personLabel} />
           <div className="ra-attention-copy">
             <Link className="ra-attention-person" href={"/relationships/"+encodeURIComponent(item.personId)}>{item.personLabel}</Link>
             <h3 className="ra-attention-title">{item.kind === "role-update" ? "You said you’d update " + item.personLabel + " if you accepted a new role." : item.topic}</h3>

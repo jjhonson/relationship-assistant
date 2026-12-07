@@ -23,6 +23,8 @@ export type RelationshipSource = {
   label: string;
   // Hash of unsaved pasted transcript + dated/source metadata, solely for retry identity.
   submissionDigest?: string;
+  /** Deliberately supplied private link. Never fetch or send for interpretation. */
+  referenceUrl?: string;
   roleUpdateBasis?: string;
   roleUpdateDismissed?: true;
   ownerObservations?: import("./meeting-observations").OwnerObservation[];
@@ -824,8 +826,17 @@ function mergeFacts(
     // Model-issued IDs are not authority to overwrite a different contact
     // value. Retain distinct dated title, employer and location observations.
     const compatible = (item: DurableRelationshipFact) => {
+      if (item.sourceIds.some(id => id.startsWith("household:"))) return false;
+      if (item.category === "Family" || fact.category === "Family") {
+        return item.category === fact.category && normalize(item.label) === normalize(fact.label) && normalize(item.value) === normalize(fact.value);
+      }
       const prior = locationMeaning(item,known);
       const priorWork=workContactField(item);
+      const identityField = /^(?:(?:work|personal) )?email(?: address)?$/i;
+      if (identityField.test(fact.label.trim()) || identityField.test(item.label.trim())) {
+        return item.category === fact.category && normalize(item.label) === normalize(fact.label) &&
+          normalize(item.value) === normalize(fact.value);
+      }
       if(workField||priorWork)return workField===priorWork&&meaning===null&&prior===null&&item.value.trim()===fact.value.trim();
       if(meaning!==null||prior!==null)
         return meaning!==null&&prior===meaning&&normalize(item.value)===normalize(fact.value);

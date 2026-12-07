@@ -1,10 +1,10 @@
 export const starters = ["Add someone", "Prepare for a conversation", "Find someone in my network", "Remember something"] as const;
 export type Starter = typeof starters[number];
-export type DialogueContext = { awaiting?: Starter; network?: "integration"; personId?: string; personLabel?: string; introductionSource?: string; offeredGmail?: boolean };
+export type DialogueContext = { household?: import("./household-clarification").HouseholdReview; awaiting?: Starter; network?: "integration" | "lookup"; search?: {query:string; currentOnly?:boolean; radius?:string; recentDays?:number; leadersOnly?:boolean}; personId?: string; personLabel?: string; introductionSource?: string; offeredGmail?: boolean };
 export const starterQuestions: Record<Starter, string> = {
   "Add someone": "What is their full name?",
   "Prepare for a conversation": "Who are you meeting?",
-  "Find someone in my network": "What experience are you looking for? I can look for acquisition integration, saved employers or job titles.",
+  "Find someone in my network": "What experience are you looking for? Ask about a title, employer, project or interest.",
   "Remember something": "What would you like to remember? Tell me a personal observation in your own words, or introduce a conversation with its participant and date.",
 };
 export function starterFor(text: string) {
@@ -20,3 +20,8 @@ export const addPattern = /^(?:(?:please |I(?: want| would like|['’]d like) to
 export const personalNote = /^(?:(?:please |I(?: want| would like|[’']d like) to )?remember (?:that )?)(I(?:[’']|\s).+)$/i;
 export const expertiseRequest = /^(?:(?:can you |please )?(?:help me )?)?(?:who|find|do i know|i(?: am|'m|’m) looking for|a recruiter (?:seeks|needs)|i need)\b/i;
 export const integrationTerm = /\b(?:post[- ](?:merger|acquisition) integration|(?:acquisition|merger)[- ]integration|integrat(?:ed|ing) (?:an? )?acqui(?:sition|red (?:business|team|company)))\b/i;
+
+// Strip a clarification only where the dialogue explicitly asked for a name.
+export function clarifiedName(text:string) {
+  return /^(?:I (?:meant|mean)|I was referring to) (.+?)[.!]?$/i.exec(text.trim())?.[1] ?? text.trim();
+}

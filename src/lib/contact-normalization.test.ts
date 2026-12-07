@@ -9,6 +9,9 @@ describe("conservative role and field normalization",()=>{
     expect(professionalRole("Chief Risk Officer")?.code).toBe("CRO-risk");
     expect(professionalRole("CFO and COO")).toBeNull();
     expect(professionalRole("VP Finance")).toBeNull();
+    const scoped = "Chief Financial Officer at Copper Studio, Retail division, full-time, Feb 2025–Present";
+    expect(normalizedContactValue("Title",scoped).value).toBe(scoped);
+    expect(professionalRole(scoped)).toBeNull();
     expect(professionalRole("Chief Financial Officer at Example Corp, full-time, Jan 2018–Dec 2021")).toBeNull();
   });
   it("keeps evidence wording outside the display projection",()=>{

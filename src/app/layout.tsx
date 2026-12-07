@@ -2,7 +2,7 @@ import type { Metadata, Viewport } from "next";
 import Link from "next/link";
 import "./globals.css";
 import { getDatasetMode } from "../../scripts/dataset-profile.mjs";
-import { listRelationships } from "@/lib/relationship-store";
+import { renderPersonChoices } from "@/lib/relationship-store";
 import ConversationEntry from "./ConversationEntry";
 
 // Mode is runtime configuration, not a label baked into the build.
@@ -16,7 +16,7 @@ export const metadata: Metadata = {
 };
 
 export default async function RootLayout({ children }: { children: React.ReactNode }) {
-  const people = (await listRelationships()).map((person) => ({ id: person.id, label: person.personLabel }));
+  const people = await renderPersonChoices();
   const captureAvailable = Boolean(process.env.OPENAI_API_KEY);
   const datasetMode = getDatasetMode();
   const fictionalDevelopment = process.env.NODE_ENV === "development" && datasetMode === "fictional";

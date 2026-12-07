@@ -1,3 +1,5 @@
+import { resolvedDevelopment, selectPortrait } from "./portrait-selection";
+import { currentFamilyFacts } from "./household-clarification";
 import type { CityLookup } from "./geonames-lookup";
 import type { CaptureEvent } from "./capture";
 import { captureLocalDay } from "./capture-calendar";
@@ -33,6 +35,7 @@ type EvidenceValue = Omit<ContactDetail, "label">;
 export type ContactObservation = Pick<RelationshipSource, "id" | "source" | "label" | "observedAt"> & {
   // Older sources linked to a mutable fact may have described an earlier value.
   attribution: "value" | "earlier-context";
+  uncertain?: boolean;
   /** Unmodified wording of the linked fact, if the display projection normalized it. */
   originalValue?: string;
   originalValues?: string[];
@@ -46,7 +49,8 @@ export type ContactField = {
   userConfirmedOn?: string;
   newerContradiction?: boolean;
 };
-type MemoryLine = { sourceId?: string; id: string; value: string; date: string; label: string };
+export const undatedSourceWording = "The exact source for this wording is unavailable.";
+export type MemoryLine = { sourceId?: string; contextSourceIds?: string[]; related?: MemoryLine[]; id: string; value: string; date: string; label: string };
 export type PortraitGroup = { label: string; items: MemoryLine[] };
 export type RelationshipHistoryEntry = {
   id: string;
@@ -91,7 +95,13 @@ function newestUnambiguous(values: ContactValue[]): ContactValue | undefined {
   // A confirmed identity establishes whose address it is, not that it is
   // still their preferred address. Use observation date, never identity
   // confirmation alone, to rank distinct addresses.
-  const sorted = [...values].sort((a, b) => b.observedAt.localeCompare(a.observedAt));
+  const supported = values.filter((value) => {
+    const dated = value.observations.filter((source) => source.observedAt === value.observedAt);
+    // Legacy facts sometimes carry an observation date distinct from their
+    // manual source date. Preserve the dated fact and its context attribution.
+    return (dated.length ? dated : value.observations).some((source) => !source.uncertain);
+  });
+  const sorted = supported.sort((a, b) => b.observedAt.localeCompare(a.observedAt));
   const latest = sorted[0];
   if (!latest) return;
   const equallyCurrent = sorted.filter((item) => item.observedAt === latest.observedAt);
@@ -140,6 +150,7 @@ export function relationshipContactFields(record: RelationshipRecord, today: str
       if (field.label === "Title" && professionalRole(value.value)?.status === "former") continue;
       const observations = evidenceFor(value.sourceIds, known, today).map((source): ContactObservation => ({
         id: source.id, source: source.source, label: source.label, observedAt: source.observedAt,
+        ...(source.speakerAttribution || source.uncertainInteractionDate ? {uncertain:true} : {}),
         attribution: source.observedAt === fact.lastObservedAt ? "value" : "earlier-context",
         ...(display.value !== value.value ? { originalValue: value.value } : {}),
       }));
@@ -163,13 +174,26 @@ export function relationshipContactFields(record: RelationshipRecord, today: str
           label: field.label, value: identity.value.trim(), observedAt, sourceIds: evidence.map((source) => source.id),
           factIds: [], confirmed: identity.confirmed,
           observations: evidence.map((source) => ({ id: source.id, source: source.source,
-            label: source.label, observedAt: source.observedAt, attribution: "value" })),
+            label: source.label, observedAt: source.observedAt, attribution: "value",
+            ...(source.speakerAttribution || source.uncertainInteractionDate ? {uncertain:true} : {}) })),
         });
       }
     }
     // The same email can occur in an identity and a durable fact. Count each
     // linked source only once, and prefer exact-value evidence over context.
     const distinct = new Map<string, ContactValue>();
+    // A long profile title can explicitly identify a particular appointment.
+    // If two such appointments differ, their common title is insufficient to join them.
+    const appointments = new Map<string, Set<string>>();
+    if (field.label === "Title") for (const item of values) {
+      for (const obs of item.observations) {
+        if (obs.attribution !== "value" || !obs.originalValue || !professionalRole(obs.originalValue) ||
+            !/ at .+,\s*(?:full-time|part-time|contract),/i.test(obs.originalValue)) continue;
+        const roles = appointments.get(item.value) ?? new Set<string>();
+        roles.add(normalized(obs.originalValue));
+        appointments.set(item.value, roles);
+      }
+    }
     for (const item of values) {
       // Canonicalize only unambiguous role synonyms and compact formatting.
       // Preserve genuine distinct values and every underlying dated source.
@@ -181,8 +205,18 @@ export function relationshipContactFields(record: RelationshipRecord, today: str
         // Retain each recorded form when combining their evidence.
         for (const obs of item.observations) obs.originalValue ??= item.value;
       }
-      const prior = distinct.get(key);
-      if (!prior) { distinct.set(key, item); continue; }
+      const original = item.observations.find(obs => obs.attribution === "value" && obs.originalValue)?.originalValue;
+      const scoped = (appointments.get(item.value)?.size ?? 0) > 1 && original && professionalRole(original) && / at /i.test(original);
+      if (scoped && original) {
+        item.value = original;
+      }
+      const distinctKey = key + (scoped && original ? ":" + normalized(original) : "");
+      const prior = distinct.get(distinctKey);
+      if (!prior) { distinct.set(distinctKey, item); continue; }
+      if (field.label === "Title" && prior.value !== item.value) {
+        for (const obs of prior.observations) obs.originalValue ??= prior.value;
+        for (const obs of item.observations) obs.originalValue ??= item.value;
+      }
       const observations = new Map(prior.observations.map((source) => [source.id, source]));
       for (const source of item.observations) {
         const previous=observations.get(source.id);
@@ -192,7 +226,7 @@ export function relationshipContactFields(record: RelationshipRecord, today: str
         const preferred=source.attribution==="value"?source:previous;
         observations.set(source.id,{...preferred,...(variants.length?{originalValues:variants}:{})});
       }
-      distinct.set(key, {
+      distinct.set(distinctKey, {
         ...(item.observedAt > prior.observedAt ? item : prior),
         confirmed: prior.confirmed || item.confirmed,
         sourceIds: [...new Set([...prior.sourceIds, ...item.sourceIds])],
@@ -264,49 +298,52 @@ export function relationshipContextSummary(record: RelationshipRecord, details: 
   return [...threads.sort(byDate).slice(0, 2), ...facts.sort(byDate)].slice(0, 5);
 }
 
-/** A living portrait is a read-only view of explicit saved wording.
- * Category/label grouping does not imply a fact is current, retired or corrected.
- * Those temporal distinctions need a separate versioned memory model. */
-export function relationshipPortrait(record: RelationshipRecord, today: string): PortraitGroup[] {
-  const known = new Map(record.sources.map((source) => [source.id, source]));
-  const groups = new Map<string, MemoryLine[]>();
-  function add(group: string, item: MemoryLine) {
-    const list = groups.get(group) ?? [];
-    const typedLocation = ["Work location", "Profile location", "Location (meaning unclear)"].includes(item.label);
-    if (!list.some((existing) => normalized(existing.value) === normalized(item.value) &&
-      (!typedLocation || existing.label === item.label))) list.push(item);
-    groups.set(group, list);
+/** A fact's own date and the date of a linked source are independent in v1.
+ * An earlier or later source can be inspected as context, never as a citation
+ * for wording observed on a different date. */
+export function memoryAttribution(ids:string[], day:string, known:Map<string,RelationshipSource>, today:string) {
+  if (!validPastDate(day,today)) return;
+  const linked = evidenceFor(ids,known,today);
+  const dated = linked.filter(source => source.observedAt === day);
+  const reliable = (source:RelationshipSource) => !source.speakerAttribution && !source.uncertainInteractionDate;
+  const exact = dated.find(reliable);
+  if (exact) return {sourceId:exact.id};
+  const context = linked.filter(reliable);
+  if (!dated.length && context.length) return {contextSourceIds:context.map(source => source.id)};
+}
+
+/** All projected lines refer to a particular person's retained, dated observation.
+ * Selection for a portrait or a briefing never changes the underlying memory. */
+export function relationshipMemory(record: RelationshipRecord, today: string) {
+  const known = new Map(record.sources.map(source => [source.id, source]));
+  const rows: Array<MemoryLine & { section: string; category: string }> = [];
+  function add(id: string, label: string, value: string, day: string, ids: string[], section: string, category: string) {
+    const attribution = memoryAttribution(ids,day,known,today);
+    if (!attribution || !label.trim() || !value.trim()) return;
+    rows.push({id, label:label.trim(), value:value.trim(), date:day, ...attribution, section, category});
   }
-  for (const fact of record.durableFacts) {
-    const isContactFact = fields.some((field) => matchesContactField(fact, field, known));
-    if (isContactFact || !factValue(fact, known, today) || !fact.value.trim()) continue;
+  for (const fact of currentFamilyFacts(record,today)) {
+    if (relationshipContactFieldForFact(fact, known)) continue;
     const meaning = locationMeaning(fact, known);
-    const label = normalized(fact.label);
-    // Use explicit labels to group, never infer cessation from age of a fact.
-    // Keep the actual wording intact, including "used to" or "no longer".
-    const group = /^(shared history|shared experience|shared experiences|how we met|our history)$/.test(label)
-      ? "Shared history"
-      : /^(former |past |previous |earlier )/.test(label)
-        ? "Earlier chapters"
-        : fact.category === "Family" ? "Family & life"
-          : fact.category === "Interest" ? "Interests & activities"
-            : meaning === "work" || fact.category === "Work" ? "Work & projects"
-              : fact.category === "Location" ? "Places & plans"
-                : "Other things to remember";
-    add(group, { id: "fact:" + fact.id, label: meaning ? locationDisplayLabel(meaning) : fact.label, value: fact.value, date: fact.lastObservedAt, sourceId: fact.sourceIds.find(id=>known.get(id)?.observedAt===fact.lastObservedAt) });
+    const label = meaning ? locationDisplayLabel(meaning) : fact.label;
+    let section = "";
+    if (/^(?:shared history|shared experiences?|how we met|our history)$/i.test(label)) section = "Shared history";
+    else if (/^(?:former|past|previous|earlier) /i.test(label) || (/\b(?:plan|trip|request)\b/i.test(label) && resolvedDevelopment(fact.value))) section = "Earlier chapters";
+    else if (fact.category === "Family") section = "Family & life";
+    else if (meaning === "work" || fact.category === "Work" || /\b(?:professional expertise|project experience)\b/i.test(label)) section = "Work & projects";
+    else if (fact.category === "Interest") section = "Interests & activities";
+    else if (fact.category === "Location") section = "Places & plans";
+    else if (/\b(?:health|caregiving|recovery|milestone|priority|move|trip|plan)\b/i.test(label)) section = "Looking ahead";
+    add("fact:" + fact.id, label, fact.value, fact.lastObservedAt, fact.sourceIds, section, fact.category);
   }
   for (const thread of record.activeThreads) {
-    if (!thread.state.trim() || !dateLabel(thread.lastObservedAt, today) ||
-        !evidenceFor(thread.sourceIds, known, today).length) continue;
-    add("Looking ahead", { id: "thread:" + thread.id, label: thread.topic, value: thread.state,
-      date: thread.lastObservedAt, sourceId: thread.sourceIds.find(id=>known.get(id)?.observedAt===thread.lastObservedAt) });
+    add("thread:" + thread.id, thread.topic, thread.state, thread.lastObservedAt, thread.sourceIds, resolvedDevelopment(thread.state) ? "Earlier chapters" : "Looking ahead", "Thread");
   }
-  const order = ["Interests & activities", "Family & life", "Shared history", "Looking ahead",
-    "Work & projects", "Earlier chapters", "Places & plans", "Other things to remember"];
-  return order.flatMap((label) => {
-    const items = groups.get(label);
-    return items?.length ? [{ label, items: [...items].sort((a,b) => b.date.localeCompare(a.date)) }] : [];
-  });
+  return rows.sort((a,b) => b.date.localeCompare(a.date));
+}
+
+export function relationshipPortrait(record: RelationshipRecord, today: string): PortraitGroup[] {
+  return selectPortrait(relationshipMemory(record,today));
 }
 
 /** Saved interaction history is not a raw transcript archive. Never turn an
