@@ -210,7 +210,7 @@ it("allows an independently typed ordinary capture while the pilot stays read-on
   const input={scope:"fixture",noteId:fixtureNote,version:"synthetic",personId:person.id,email:"rowan@example.test",day:"2026-11-20",digest:"synthetic"};
   const extraction={summary:"",relationshipContexts:[],relationshipRoles:[],tags:[],unknowns:[],activeThreads:[],durableFacts:[],openLoops:[],stewardshipOpportunities:[]};
   await expect(actual.commitGranolaImport(input,{id:"fixture",source:"transcript",label:"Fixture",observedAt:input.day},
-    extraction,input.day,"fixture",()=>{})).rejects.toThrow(/writes are disabled/);
+    extraction,input.day,"fixture",()=>{},async()=>{})).rejects.toThrow(/writes are disabled/);
   const ordinary="Typed separately at the neighborhood picnic.";
   const capture=await actual.saveNewCapture(ordinary);
   expect(capture.note).toBe(ordinary);
@@ -221,4 +221,43 @@ it("allows an independently typed ordinary capture while the pilot stays read-on
   expect(stored.captures).toHaveLength(1);
   expect(stored.captures[0]).toMatchObject({note:ordinary,status:"pending"});
   expect(JSON.stringify(stored)).not.toMatch(/making lanterns|I will send the catalog|not_fictional00001/);
+});
+
+it("binds grant-free personal review to protected activation, loopback, cookie, scope and revocation while blocking live interpretation",async()=>{
+  vi.stubEnv("RA_PERSONAL_GRANOLA_PILOT",undefined);
+  vi.stubEnv("RA_PERSONAL_GRANOLA_IMPORT","selected-review");
+  vi.stubEnv("OPENAI_API_KEY","never-send-fixture");
+  const entries=["RA_PERSONAL_GRANOLA_IMPORT","RA_PERSONAL_GRANOLA_OWNER","RA_PERSONAL_GRANOLA_CONNECTION_ID","RA_PERSONAL_GRANOLA_KEY"]
+    .map(k=>k+"="+process.env[k]).join("\n");
+  const file=".data/personal.env";
+  expect(()=>granolaConnection(simulated())).toThrow();
+  await writeFile(file,entries);
+  const {chmod}=await import("node:fs/promises");
+  await chmod(file,0o644);expect(()=>granolaConnection(simulated())).toThrow();await chmod(file,0o600);
+  const full=await import("./connection"), real=full.granolaConnection;
+  vi.spyOn(full,"granolaConnection").mockImplementation(()=>real(simulated()));
+  const actions=await import("../../app/home/granola/actions");
+  mock.headers.set("origin","https://wrong.example.test");expect((await actions.startGranola()).ok).toBe(false);
+  mock.headers.set("origin","http://localhost:3001");
+  const opened=await actions.startGranola();if (!opened.ok) throw Error(opened.message);
+  const cookie=mock.jar.get("ra-granola-review")!;
+  mock.jar.clear();expect((await listGranola("",undefined,opened.challenge)).kind).toBe("error");
+  mock.jar.set("ra-granola-review",cookie);expect((await listGranola("",undefined,"wrong")).kind).toBe("error");
+  expect(send).not.toHaveBeenCalled();
+  const page=await listGranola("",undefined,opened.challenge);
+  if (page.kind!=="list") throw Error(JSON.stringify(page));
+  const person=releasePreviewRecords()[0];vi.mocked(listRelationships).mockResolvedValue([person]);
+  vi.mocked(inspectGranolaImport).mockResolvedValue({kind:"ready",person});
+  const r=await selectGranola(page.items[0].handle);
+  if (r.kind!=="review") throw Error(JSON.stringify(r));
+  expect((await actions.checkGranolaEncounter(r.handle,r.day,false)).kind).toBe("checked");
+  const reads=send.mock.calls.length;
+  expect((await saveGranola(r.handle,r.day,true,true)).kind).toBe("error");
+  expect(send).toHaveBeenCalledTimes(reads);
+  // Removing the activation also revokes an already issued handle.
+  await writeFile(file,"# disabled");
+  expect((await selectGranola(page.items[0].handle)).kind).toBe("error");
+  await writeFile(file,entries);
+  expect((await selectGranola(page.items[0].handle)).kind).toBe("error");
+  expect(send).toHaveBeenCalledTimes(reads);
 });

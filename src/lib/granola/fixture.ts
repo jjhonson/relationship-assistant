@@ -25,7 +25,8 @@ export const fixtureTransport:typeof fetch = async (request,init) => {
   }
   const note=metadata.find(n=>n.id===parts[0]);
   if (!note) return new Response(null,{status:404});
-  if (parts.length===1) return Response.json({...note,attendees:[owner,other],calendar_event:{scheduled_start_time:note.day+"T17:00:00Z"},
+  const incomplete=process.env.RA_GRANOLA_IMPORT_FIXTURE==="selected-import" && note.id==="not_fictional00003";
+  if (parts.length===1) return Response.json({...note,...(incomplete ? {} : {attendees:[owner,other],calendar_event:{scheduled_start_time:note.day+"T17:00:00Z"}}),
     web_url:"https://notes.granola.ai/d/00000000-0000-4000-8000-000000000001"});
   if (parts.join("/")!==note.id+"/transcript") return new Response(null,{status:404});
   const utterances=[
@@ -39,5 +40,5 @@ export const fixtureTransport:typeof fetch = async (request,init) => {
   const start=offset ? Number(offset) : from ? turns.findIndex(t=>Date.parse(t.end_time)>Date.parse(from)) : 0;
   const page=start<0 ? [] : turns.slice(start,start+2);
   const more=start>=0 && start+2<turns.length;
-  return Response.json({transcript:page,hasMore:more,cursor:more?String(start+2):null});
+  return Response.json({transcript:incomplete ? page.map(t=>({text:t.text,speaker:t.speaker})) : page,hasMore:more,cursor:more?String(start+2):null});
 };

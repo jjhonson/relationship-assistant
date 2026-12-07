@@ -14,17 +14,18 @@ export default function GranolaPilot({fixture}:{fixture:boolean}) {
   const [before,setBefore]=useState(""),[listing,setListing]=useState<Listing>(),[choice,setChoice]=useState("");
   const [permit,setPermit]=useState(false),[reveal,setReveal]=useState(false),[preview,setPreview]=useState<Preview>();
   const [notice,setNotice]=useState(""),[busy,setBusy]=useState(false),[ready,setReady]=useState(false);
-  const generation=useRef(0), token=useRef(""), expires=useRef<ReturnType<typeof setTimeout>|undefined>(undefined);
+  const generation=useRef(0), token=useRef(""), deadlineAt=useRef(0), expires=useRef<ReturnType<typeof setTimeout>|undefined>(undefined);
   function clear(message:string) {
     generation.current++;
     const current=token.current;
     token.current="";
-    clearTimeout(expires.current);
+    clearTimeout(expires.current);deadlineAt.current=0;
     setBusy(false);setListing(undefined);setPreview(undefined);setChoice("");setPermit(false);setReveal(false);setBefore("");setNotice(message);
     if (current) interrupt(current);
   }
   function deadline(until:number,limit=300_000) {
     clearTimeout(expires.current);
+    deadlineAt.current=until;
     expires.current=setTimeout(()=>clear("Private preview expired."),Math.min(limit,Math.max(0,until-Date.now())));
   }
   useEffect(()=>{
@@ -33,15 +34,17 @@ export default function GranolaPilot({fixture}:{fixture:boolean}) {
     // A reload must lose the previous selection, even if pagehide could not deliver its cancellation.
     closePilot().then(()=>{if (mounted) setReady(true);}).catch(()=>{if (mounted) setNotice("Private session unavailable. Reopen this page.");});
     const hide=()=>clear("Private preview closed.");
-    const visibility=()=>{if (document.hidden) hide();};
+
+    const resume=()=>{if (deadlineAt.current && Date.now()>=deadlineAt.current) clear("Private preview expired.");};
+    document.addEventListener("visibilitychange",resume);
     window.addEventListener("pagehide",hide);
-    document.addEventListener("visibilitychange",visibility);
+
     return ()=>{
       mounted=false;invalidate();
       const current=token.current;
       if (current) interrupt(current);
       clearTimeout(expires.current);
-      window.removeEventListener("pagehide",hide);document.removeEventListener("visibilitychange",visibility);
+      window.removeEventListener("pagehide",hide);document.removeEventListener("visibilitychange",resume);
     };
   },[]);
   function request(action:(n:number)=>Promise<void>) {
@@ -100,7 +103,7 @@ export default function GranolaPilot({fixture}:{fixture:boolean}) {
       <p>{preview.duplicate}</p>
       {preview.excerpt && <div><p>Original excerpt · {preview.excerpt.label}{preview.excerpt.clipped?" · first 160 characters":""}</p>
         <blockquote>{preview.excerpt.text}</blockquote><button className="underline" onClick={()=>setPreview({...preview,excerpt:null})}>Hide excerpt</button></div>}
-      <p>This preview clears within one minute or when you leave the tab.</p></div>}
+      <p>This preview clears within one minute or when you leave this page.</p></div>}
     {(busy || listing || preview) && <button className="underline" onClick={()=>clear("Private preview closed.")}>Close pilot</button>}
     {busy && <p role="status">Checking the private request…</p>}{notice && <p role="status">{notice}</p>}
   </section>;

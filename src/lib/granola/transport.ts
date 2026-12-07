@@ -1,17 +1,18 @@
 import "server-only";
-import {personalPilotSettings} from "../../../scripts/granola-pilot-grant.mjs";
+import {personalPilotSettings,personalImportSettings} from "../../../scripts/granola-pilot-grant.mjs";
 import { get } from "node:https";
 import { Readable } from "node:stream";
 
 // The fixed GET transport avoids Next's fetch cache and its per-URL tracing.
 // The reader owns timeouts, byte limits and error sanitization. No redirects.
 export const privateGranolaGet:typeof fetch = (input,init) => {
-  const {key}=personalPilotSettings();
+  const selected=process.env.RA_PERSONAL_GRANOLA_IMPORT==="selected-review";
+  const {key}=selected ? personalImportSettings() : personalPilotSettings();
   if (new Headers(init?.headers).get("authorization")!=="Bearer "+key)
     throw Error("Personal transport unavailable in this profile.");
   const url=new URL(String(input));
   const listing=url.pathname==="/v1/notes", transcript=url.pathname.endsWith("/transcript");
-  const allowed=listing ? ["page_size","created_before","cursor"] : transcript ? ["page_size","cursor"] : [];
+  const allowed=listing ? ["page_size","created_before","cursor"] : transcript ? (selected ? ["page_size","cursor","from_time"] : ["page_size","cursor"]) : [];
   const params=[...url.searchParams.keys()];
   const validQuery=params.every(k=>allowed.includes(k)) && new Set(params).size===params.length &&
     (!(listing || transcript) || url.searchParams.get("page_size")===(listing?"5":"50"));

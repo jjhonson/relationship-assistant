@@ -1,72 +1,162 @@
 "use client";
 import Link from "next/link";
-import { useRef,useState,useTransition } from "react";
-import { cancelGranola,listGranola,saveGranola,selectGranola,type GranolaView } from "./actions";
+import {useCallback,useEffect,useRef,useState} from "react";
+import {cancelGranola,checkGranolaEncounter,confirmGranolaPerson,leaveGranolaReview,listGranola,previewGranolaSpeakers,saveGranola,
+  searchGranolaPeople,selectGranola,startGranola,type GranolaView} from "./actions";
 
+type Listing=Extract<GranolaView,{kind:"list"}>;
+const button="rounded border border-stone-400 px-3 py-2";
+function interrupt(challenge:string,leave=false) {
+  return fetch("/home/granola/cancel",{method:"POST",headers:{"x-granola-import-close":challenge,"x-granola-leave":leave?"yes":"no"},
+    credentials:"same-origin",cache:"no-store",redirect:"error",keepalive:true});
+}
+
+function PersonChoice({handle,suggested,choose,disabled}:{handle:string;suggested:string;choose:(id:string,revision:string)=>void;disabled:boolean}) {
+  const [query,setQuery]=useState(suggested),[result,setResult]=useState<Awaited<ReturnType<typeof searchGranolaPeople>>>();
+  const [busy,setBusy]=useState(false);
+  return <div className="space-y-2"><p>Confirm who spoke with you. Granola did not supply a unique matching email.</p>
+    {suggested && <p>Possible match from the participant or speaker name · {suggested}</p>}
+    <form className="flex flex-wrap items-end gap-2" onSubmit={async e=>{
+      e.preventDefault();setBusy(true);
+      try {setResult(await searchGranolaPeople(handle,query));} catch {setResult({ok:false,message:"Search was interrupted. Try again."});}
+      finally {setBusy(false);}
+    }}>
+      <label>Existing relationship<input className="block rounded border p-2" maxLength={160} value={query} onChange={e=>{setQuery(e.target.value);setResult(undefined);}}/></label>
+      <button className={button} disabled={disabled || busy}>Search relationships</button>
+    </form>
+    {result && (result.ok ? <>{result.items.length===0 && <p>No matching existing relationship.</p>}
+      {result.more && <p>Showing the first 12 matches. Refine your search.</p>}
+      <ul>{result.items.map(p=><li key={p.id}><button className="underline" disabled={disabled || busy} onClick={()=>choose(p.id,p.revision)}>
+        Confirm {p.label}</button>{" · "}<a className="underline" href={"/relationships/"+encodeURIComponent(p.id)} target="_blank" rel="noreferrer">Inspect profile</a></li>)}</ul></> : <p role="alert">{result.message}</p>)}
+  </div>;
+}
+function SpeakerSample({handle}:{handle:string}) {
+  const [sample,setSample]=useState<Awaited<ReturnType<typeof previewGranolaSpeakers>>>();
+  const [loading,setLoading]=useState(false);
+  useEffect(()=>{
+    if (!sample?.ok) return;
+    const clear=()=>setSample(undefined);
+    const resume=()=>{if (Date.now()>=sample.until) clear();};
+    const timer=setTimeout(clear,Math.max(0,sample.until-Date.now()));
+    document.addEventListener("visibilitychange",resume);
+    return ()=>{clearTimeout(timer);document.removeEventListener("visibilitychange",resume);};
+  },[sample]);
+  return <div>{sample?.ok ? <><blockquote>Microphone · {sample.owner}</blockquote><blockquote>Other channel · {sample.other}</blockquote>
+    <button type="button" className="underline" onClick={()=>setSample(undefined)}>Hide excerpts</button></> :
+    <><button className="underline" type="button" disabled={loading} onClick={async()=>{
+      setLoading(true);
+      try {setSample(await previewGranolaSpeakers(handle));} catch {setSample({ok:false,message:"Speaker excerpts unavailable."});}
+      finally {setLoading(false);}
+    }}>Check short speaker excerpts</button>{sample && <p role="alert">{sample.message}</p>}</>}</div>;
+}
 export default function GranolaImport({available,fictional}:{available:boolean;fictional:boolean}) {
-  const [view,setView]=useState<GranolaView>(),[before,setBefore]=useState(""),[day,setDay]=useState("");
-  const [cancelNotice,setCancelNotice]=useState("");
-  const [speaker,setSpeaker]=useState(false),[from,setFrom]=useState(""),[pending,start]=useTransition();
-  const sequence=useRef(0);
-  function run(fn:()=>Promise<GranolaView>) {
-    setCancelNotice("");
+  const [view,setView]=useState<GranolaView>(),[listing,setListing]=useState<Listing>(),[selected,setSelected]=useState("");
+  const [before,setBefore]=useState(""),[day,setDay]=useState(""),[from,setFrom]=useState(""),[speaker,setSpeaker]=useState(false);
+  const [ready,setReady]=useState(false);
+  const [notice,setNotice]=useState(""),[busy,setBusy]=useState(false),[until,setUntil]=useState(0);
+  const sequence=useRef(0),token=useRef("");
+  const close=useCallback((message:string,leave=false)=>{
     const order=++sequence.current;
-    start(async()=>{
-      try {
-        const result=await fn();
-        if (order!==sequence.current) return;
-        setView(result);
-        setSpeaker(false);
-        if (result.kind==="large") setFrom(result.suggestedStart);
-        if (result.kind==="review") setDay(result.day);
-      } catch { if (order===sequence.current) setView({kind:"error",message:"The response was interrupted. Reopen the list and check the saved receipt before retrying."}); }
+    const current=token.current;token.current="";
+    if (current) {
+      const unconfirmed=()=>{if (!leave && sequence.current===order) setNotice("Closed in this browser. Server cancellation could not be confirmed. Reopen the list to check any pending save.");};
+      void interrupt(current,leave).then(res=>{if (!res.ok) unconfirmed();}).catch(unconfirmed);
+    }
+    setView(undefined);setListing(undefined);setSelected("");setUntil(0);setBefore("");setSpeaker(false);setDay("");setFrom("");setBusy(false);setNotice(message);
+  },[]);
+  useEffect(()=>{
+    let mounted=true;
+    if (available) void cancelGranola().then(()=>{if (mounted) setReady(true);})
+      .catch(()=>{if (mounted) setNotice("The private connection is unavailable. Reopen this page.");});
+    const hide=()=>close("",true);
+    window.addEventListener("pagehide",hide);
+    return ()=>{
+      mounted=false;window.removeEventListener("pagehide",hide);hide();
+    };
+  },[available,close]);
+  const reviewUntil=view?.kind==="review" || view?.kind==="choice" ? view.until : 0;
+  useEffect(()=>{
+    if (!until) return;
+    const expiry=()=>{
+      if (Date.now()>=until) close("Private session expired. List meetings again.");
+      else if (reviewUntil && Date.now()>=reviewUntil) {
+        sequence.current++;setView(undefined);setBusy(false);setNotice("Review expired. Review the selected meeting again.");
+      }
+    };
+    const timer=setTimeout(expiry,Math.max(0,(reviewUntil || until)-Date.now()));
+    document.addEventListener("visibilitychange",expiry);
+    return ()=>{clearTimeout(timer);document.removeEventListener("visibilitychange",expiry);};
+  },[until,reviewUntil,close]);
+  async function run(work:(order:number)=>Promise<GranolaView>) {
+    const order=++sequence.current;
+    setNotice("");setBusy(true);
+    try {
+      const result=await work(order);
+      if (order!==sequence.current) return;
+      if (result.kind==="error") {setView(undefined);setNotice(result.message);return;}
+      if (result.kind==="list") {setListing(result);setSelected("");setView(undefined);}
+      else {setView(result);}
+      setSpeaker(false);
+      if (result.kind==="large") setFrom(result.suggestedStart);
+      if (result.kind==="review") setDay(result.day);
+    } catch {if (order===sequence.current) {setView(undefined);setNotice("Request interrupted. Review the selected meeting to check its receipt.");}}
+    finally {if (order===sequence.current) setBusy(false);}
+  }
+  function list(more?:string) {
+    void run(async order=>{
+      if (!more) {
+        const opened=await startGranola();
+        if (!opened.ok) return {kind:"error",message:opened.message};
+        if (sequence.current!==order) {void interrupt(opened.challenge).catch(()=>{});return {kind:"error",message:"Session closed."};}
+        token.current=opened.challenge;setUntil(opened.until);setListing(undefined);setSelected("");
+      }
+      return listGranola(before,more,token.current);
     });
   }
-  function cancel() {
-    sequence.current++;
-    if (pending && view?.kind==="review") setCancelNotice("A save was already in progress. Reopen the meeting to check its receipt.");
-    setView(undefined);
-    start(async()=>{try {await cancelGranola();} catch {setView({kind:"error",message:"Cancellation could not be confirmed. Reopen the list."});}});
-  }
-  const button="rounded border border-stone-400 px-3 py-2";
+  function select(handle:string) {setSelected(handle);void run(()=>selectGranola(handle));}
   return <section className="mx-auto max-w-2xl space-y-4 p-4" aria-labelledby="granola-title">
-    <Link href="/" className="underline">Home</Link>
+    <Link href="/" prefetch={false} className="underline">Home</Link>
     <h1 id="granola-title" className="text-2xl font-semibold">Import a Granola conversation</h1>
-    <p>{fictional ? "Fictional Granola connection · Read-only preview" : available ? "Private Granola connection · Read only" : "Personal connection disabled pending workspace policy and pilot approval."}</p>
-    {available && (!view || view.kind==="list" || view.kind==="error") && <form className="flex flex-wrap items-end gap-3" onSubmit={e=>{e.preventDefault();run(()=>listGranola(before));}}>
+    <p>{fictional ? "Fictional Granola connection · Local interpretation" : available ? "Private Granola connection · Review selected meetings" : "Personal Granola import is disabled."}</p>
+    {available && !view && <form className="flex flex-wrap items-end gap-3" onSubmit={e=>{e.preventDefault();list();}}>
       <label>Created before (optional)<input className="block rounded border p-2" type="date" value={before} onChange={e=>setBefore(e.target.value)}/></label>
-      <button className={button} disabled={pending}>List meetings</button>
+      <button className={button} disabled={!ready || busy}>List meetings</button>
     </form>}
-    {view?.kind==="list" && <><p>Choosing a meeting reads its metadata and transcript from Granola for relationship understanding. Interpretation requires a separate save.</p>
-      {view.items.length===0 && <p>No eligible owned meetings on this page.</p>}
-      <ul className="divide-y">{view.items.map(item=><li key={item.handle} className="py-2">
-        <button disabled={pending} className="text-left underline" onClick={()=>run(()=>selectGranola(item.handle))}>{item.title}</button>
-        <p className="text-sm">Created {item.created.slice(0,10)} UTC{item.status && " · "+item.status}</p>
-      </li>)}</ul>{view.next && <button disabled={pending} className={button} onClick={()=>run(()=>listGranola(before,view.next!))}>Next page</button>}</>}
-    {view?.kind==="large" && <form className="space-y-3" onSubmit={e=>{e.preventDefault();run(()=>selectGranola(view.handle,new Date(from+"Z").toISOString()));}}>
+    {listing && !view && <><p>Choose a meeting you have permission to read. Selecting it reads its metadata and bounded transcript.</p>
+      {!listing.items.length && <p>No eligible owned meetings on this page. Change the date or check the next page.</p>}
+      <ul className="divide-y">{listing.items.map(item=><li key={item.handle} className="py-2">
+        <button disabled={busy} className="text-left underline" aria-pressed={selected===item.handle} onClick={()=>select(item.handle)}>{item.title}</button>
+        <p className="text-sm">Created {item.created.slice(0,10)} UTC{item.status && " · "+item.status}{selected===item.handle && " · Selected"}</p>
+      </li>)}</ul>{listing.next && <button disabled={busy} className={button} onClick={()=>list(listing.next!)}>Next page</button>}</>}
+    {view?.kind==="large" && <form className="space-y-3" onSubmit={e=>{e.preventDefault();void run(()=>selectGranola(view.handle,new Date(from+"Z").toISOString()));}}>
       <p>The complete meeting exceeded the safe import limit. Choose five minutes of timed turns.</p>
       <label>Passage start (UTC)<input className="block border p-2" type="datetime-local" required value={from} onChange={e=>setFrom(e.target.value)}/></label>
-      <button className={button} disabled={pending}>Read selected passage</button></form>}
-    {view?.kind==="review" && <form className="space-y-3" onSubmit={e=>{e.preventDefault();run(()=>saveGranola(view.handle,day,speaker,true));}}>
+      <button className={button} disabled={busy}>Read selected passage</button></form>}
+    {view?.kind==="choice" && <PersonChoice key={view.handle} handle={view.handle} suggested={view.suggested} disabled={busy}
+      choose={(id,revision)=>void run(()=>confirmGranolaPerson(view.handle,id,revision))}/>}
+    {view?.kind==="review" && <form className="space-y-3" onSubmit={e=>{e.preventDefault();void run(()=>fictional ?
+      saveGranola(view.handle,day,speaker,true) : checkGranolaEncounter(view.handle,day,speaker));}}>
       <h2 className="font-semibold">{view.title}</h2><p>{view.partial?"Selected five-minute passage":"Complete meeting"} · {view.count} turns · {view.person}</p>
       {view.range && <p>Selected UTC interval · {view.range.from} to {view.range.to}</p>}
       {!view.needsSpeaker && <p>Speakers · You and {view.person}</p>}
       {view.day ? <p>Encounter date · {view.day}</p> : <label>Confirm encounter date {view.timedDay && "(transcript "+view.timedDay+")"} {view.scheduledDay && "(scheduled "+view.scheduledDay+")"}
         <input type="date" className="block border p-2" required value={day} onChange={e=>setDay(e.target.value)}/></label>}
-      {view.needsSpeaker && <label className="block"><input type="checkbox" required checked={speaker} onChange={e=>setSpeaker(e.target.checked)}/>
-        {" "}I recognize {view.ownerLabel} as me and {view.otherLabel} as {view.person} in this one-to-one meeting.</label>}
-      <p>{fictional ? "This fictional preview interprets locally. " : ""}In personal use, this action authorizes sending the selected transcript to the configured OpenAI interpreter with storage disabled. Relationship Agent saves derived memories, dates and a source receipt. The transcript is discarded.</p>
-      <button disabled={pending || !day || (view.needsSpeaker && !speaker)} className={button}>Agree and save conversation</button>
+      {view.needsSpeaker && <><SpeakerSample key={view.handle} handle={view.handle}/><label className="block">
+        <input type="checkbox" required checked={speaker} onChange={e=>setSpeaker(e.target.checked)}/>
+        {" "}I recognize {view.ownerLabel} as me and {view.otherLabel} as {view.person} in this one-to-one meeting.</label></>}
+      <p>{fictional ? "Saving interprets these turns locally and keeps derived memory and a receipt." :
+        "Personal interpretation and saving await approval. You can check the relationship for an earlier encounter."}</p>
+      <button disabled={busy || !day || (view.needsSpeaker && !speaker)} className={button}>{fictional?"Agree and save conversation":"Check for earlier encounter"}</button>
     </form>}
     {view?.kind==="saved" && <div role="status" className="space-y-2"><h2 className="font-semibold">Saved conversation with {view.person}</h2>
       {view.takeaways.length ? <ul className="list-disc pl-5">{view.takeaways.map(item=><li key={item.label+item.value}>{item.label} · {item.value}</li>)}</ul> :
         <p>No further attributable takeaways were recorded.</p>}
       <Link href={view.href} className="underline">View saved source</Link></div>}
-    {view?.kind==="overlap" && <p role="status">{view.message} A separate source association needs review. Skip this import to preserve the existing record.</p>}
-    {view?.kind==="error" && <p role="alert">{view.message}</p>}
-    {cancelNotice && <p role="status">{cancelNotice}</p>}
-    {pending && <p role="status">Working…</p>}
-    {view?.kind==="review" && <button type="button" disabled={pending} className="mr-4 underline" onClick={()=>run(()=>listGranola(before))}>Choose another meeting</button>}
-    {(view || pending) && <button type="button" className="underline" onClick={cancel}>{view?.kind==="overlap"?"Skip import":"Close review and disconnect"}</button>}
+    {view?.kind==="checked" && <p role="status">{view.message}</p>}
+    {view?.kind==="overlap" && <p role="status">{view.message} Skip this import to preserve the existing record.</p>}
+    {notice && <p role="status">{notice}</p>}{busy && <p role="status">Working…</p>}
+    {view && <button type="button" disabled={busy} className="mr-4 underline" onClick={()=>{void run(async()=>{await leaveGranolaReview(token.current);return listing!;});}}>Choose another meeting</button>}
+    {(until>0 || busy) && <button type="button" className="underline" onClick={()=>close(busy ? "Closed. If a save was in progress, check its receipt." : "Disconnected.")}>
+      {view?.kind==="overlap"?"Skip import":"Close review and disconnect"}</button>}
   </section>;
 }
