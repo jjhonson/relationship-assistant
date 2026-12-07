@@ -190,3 +190,85 @@ it("invalidates an in-flight read on disconnect and expires an idle review witho
     expect(mock.transport.mock.calls.length).toBe(calls);
   } finally {vi.useRealTimers();}
 });
+
+it("removes a reviewed source locally after disconnect, preserves corrections, and requires fresh consent for re-import",async()=>{
+  vi.stubEnv("NODE_ENV","development");vi.stubEnv("RA_DATASET_MODE","fictional");vi.stubEnv("RA_STORAGE_BACKEND","json");
+  try {
+    const r=await reviewed();await saveGranola(r.handle,r.day,false,true);
+    const person=(await getRelationship(personId))!, source=person.sources.find(s=>s.granola)!;
+    const {reviewRemoval,confirmRemoval,cancelRemoval}=await import("../../app/home/granola/removal-actions");
+    const file=path.join(directory,".data/relationships.json");
+    const raw=()=>readFile(file,"utf8");
+    const review=async()=>{const value=await reviewRemoval(personId,source.id);if (!value.ok) throw Error(value.message);return value;};
+    const before=await raw(),cancelled=await review();await cancelRemoval(cancelled.handle);
+    expect((await confirmRemoval(cancelled.handle)).ok).toBe(false);expect(await raw()).toBe(before);
+    const expired=await review();
+    vi.useFakeTimers();vi.setSystemTime(Date.now()+301_000);
+    try {expect((await confirmRemoval(expired.handle)).ok).toBe(false);} finally {vi.useRealTimers();}
+    expect(await raw()).toBe(before);
+    const stale=await review();
+    await correctOwnerObservation(personId,source.id,source.ownerObservations![0],"I plan to visit the museum.");
+    const corrected=await raw();
+    expect((await confirmRemoval(stale.handle)).ok).toBe(false);expect(await raw()).toBe(corrected);
+    await cancelGranola();
+    const calls=mock.transport.mock.calls.length;
+    const final=await review();
+    expect(final.review.kept).toContain("Your correction · visit the museum");
+    const results=await Promise.all([confirmRemoval(final.handle),confirmRemoval(final.handle)]);
+    expect(results.filter(v=>v.ok)).toHaveLength(1);
+    expect(await raw()).not.toMatch(/making lanterns|visit the workshop|not_fictional00001|send the catalog/);
+    expect(await raw()).toContain("visit the museum");expect(mock.transport.mock.calls).toHaveLength(calls);
+    expect((await readGranolaPassage(personId,source.id,source.granola!.spans[0].claim)).text).toBe("");
+    expect((await saveGranola(r.handle,r.day,false,true)).kind).toBe("error");
+    const fresh=await reviewed();expect((await saveGranola(fresh.handle,fresh.day,false,true)).kind).toBe("saved");
+    expect((await confirmRemoval(final.handle)).ok).toBe(false);
+    expect((await getRelationship(personId))!.sources.filter(s=>s.granola)).toHaveLength(1);
+  } finally {vi.unstubAllEnvs();}
+});
+
+it("recognizes an attributable fulfillment and withdraws only that outcome after removal",async()=>{
+  const {saveInferredConversation,reviewGranolaRemoval,removeGranolaSource}=await import("../relationship-store");
+  const {extractAttributedTurns}=await import("../meeting-observations");
+  const {extraction}=extractAttributedTurns("Me: I will send the agenda.");
+  await saveInferredConversation(personId,extraction,{id:"pasted:"+randomUUID(),source:"manual",label:"Earlier promise",observedAt:"2026-11-10"});
+  mock.transport.mockImplementation(async(u,i)=>{
+    const res=await fixtureTransport(u,i);
+    if (!String(u).includes("/transcript")) return res;
+    const body=await res.json();
+    for (const t of body.transcript) if (t.text==="I will send the catalog.") t.text="I sent the agenda.";
+    return Response.json(body);
+  });
+  const r=await reviewed();expect((await saveGranola(r.handle,r.day,false,true)).kind).toBe("saved");
+  const saved=(await getRelationship(personId))!, source=saved.sources.find(s=>s.granola)!;
+  expect(saved.actionableMemoryFeedback).toContainEqual(expect.objectContaining({disposition:"Done",completionEvidence:{sourceId:source.id,observedAt:r.day}}));
+  const selected=await reviewGranolaRemoval(personId,source.id);
+  expect(selected.review.uncertain).toContain("send the agenda");
+  const file=path.join(directory,".data/relationships.json"),before=await readFile(file,"utf8");
+  const lock=file+".lock";const {mkdir,rmdir}=await import("node:fs/promises");
+  await mkdir(lock);
+  try {await expect(removeGranolaSource(personId,source.id,selected.version,()=>{})).rejects.toThrow(/locked/);}
+  finally {await rmdir(lock);}
+  expect(await readFile(file,"utf8")).toBe(before);
+  await removeGranolaSource(personId,source.id,selected.version,()=>{});
+  const remaining=(await getRelationship(personId))!;
+  expect(remaining.actionableMemoryFeedback).toContainEqual(expect.objectContaining({originalText:"send the agenda",disposition:"Outcome unknown after source removal"}));
+  expect(remaining.openLoops.some(l=>l.commitment==="send the agenda")).toBe(false);
+  expect(JSON.stringify(remaining)).not.toContain(source.id);
+});
+it("rechecks attribution and attendee binding at the end of a passage and rejects lost or invalid cookies",async()=>{
+  const r=await reviewed();await saveGranola(r.handle,r.day,false,true);
+  const s=(await getRelationship(personId))!.sources.find(s=>s.granola)!, claim=s.granola!.spans[0].claim;
+  let noteReads=0;
+  mock.transport.mockImplementation(async(u,i)=>{
+    const res=await fixtureTransport(u,i);
+    if (!new URL(String(u)).pathname.endsWith(fixtureNote) || ++noteReads!==2) return res;
+    const body=await res.json();body.attendees[1].name="Another fictional speaker";return Response.json(body);
+  });
+  expect((await readGranolaPassage(personId,s.id,claim)).text).toBe("");
+  const calls=mock.transport.mock.calls.length;
+  mock.cookies.clear();
+  expect((await readGranolaPassage(personId,s.id,claim)).text).toBe("");
+  mock.cookies.set("ra-granola-review","invented");
+  expect((await readGranolaPassage(personId,s.id,claim)).text).toBe("");
+  expect(mock.transport.mock.calls.length).toBe(calls);
+});

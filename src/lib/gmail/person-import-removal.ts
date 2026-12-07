@@ -17,7 +17,7 @@ function canonical(value: unknown): string {
   }
   return JSON.stringify(value) ?? "null";
 }
-function version(record: RelationshipRecord) {
+export function relationshipMemoryVersion(record: RelationshipRecord) {
   return createHash("sha256").update(canonical(record)).digest("hex");
 }
 
@@ -34,7 +34,7 @@ export type GmailMemoryReview = {
 /** Review current linked values, not a reconstruction of the original email. */
 export function reviewPersonGmailMemory(record: RelationshipRecord): GmailMemoryReview {
   return {
-    version: version(record),
+    version: relationshipMemoryVersion(record),
     sources: record.sources.filter(isImportedSource).map((source) => ({
       id: source.id, day: source.observedAt, direction: source.gmailImport!.direction,
       mailbox: source.gmailImport!.mailboxAddress,
@@ -82,7 +82,7 @@ export function planGmailMemoryRemoval(
   sourceIds: string[], reviewVersion: string, now = new Date(),
   timeZone = process.env.RELATIONSHIP_USER_TIME_ZONE ?? "America/Denver",
 ) {
-  if (typeof reviewVersion !== "string" || reviewVersion !== version(record)) {
+  if (typeof reviewVersion !== "string" || reviewVersion !== relationshipMemoryVersion(record)) {
     throw new Error("The relationship changed. Review the selected sources again.");
   }
   if (!Array.isArray(sourceIds) || sourceIds.length < 1 || sourceIds.length > MAX_REMOVE_SOURCES ||
@@ -160,7 +160,7 @@ export function planGmailMemoryRemoval(
     ...record, sources, durableFacts, lastInteractionAt, dismissedConnectionSubjects, actionableMemoryFeedback: feedback,
     updatedAt: now.toISOString(), gmailMemoryRevision: randomUUID(),
   };
-  if (!sources.some(isImportedSource)) delete next.gmailBaselineContactDay;
+  if (!sources.some(s => isImportedSource(s) || s.granola?.observations)) delete next.gmailBaselineContactDay;
   if (lastInteractionAt !== record.lastInteractionAt) delete next.dismissedCadenceCycle;
   return {
     record: next, journeys: updatedJourneys,

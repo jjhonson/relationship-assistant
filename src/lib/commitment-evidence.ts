@@ -127,6 +127,12 @@ function supportedTokens(statements: Statement[], person: string, day: string,
   return [...accepted];
 }
 
+/** The selected two-party transcript has already passed Granola speaker review.
+ * Use the same authored-action checks locally, without sending old promises to a model. */
+export function reviewedMeetingCompletionTokens(raw: string, person: string, day: string, candidates: CompletionCandidate[]) {
+  return supportedTokens(pastedStatements(raw, person), person, day, candidates.filter(c => !c.withdrawn));
+}
+
 export function pastedCompletionTokens(raw: string, person: string, day: string,
   candidates: CompletionCandidate[], proposals: unknown) {
   if (!candidates.length) return [];

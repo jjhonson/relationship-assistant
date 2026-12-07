@@ -165,6 +165,7 @@ export type RelationshipRecord = {
   updatedAt: string;
   lastInteractionAt: string | null;
   /** Independent contact date before the first retained Gmail import.
+   * Shared with reversible Granola imports. Never capture a removable provider day as independent.
    * Used only for source-aware removal, never as a new contact event. */
   gmailBaselineContactDay?: string | null;
   /** Changes on explicit Gmail-memory removal, invalidating older approvals. */
@@ -827,7 +828,7 @@ function mergeFacts(
     // Model-issued IDs are not authority to overwrite a different contact
     // value. Retain distinct dated title, employer and location observations.
     const compatible = (item: DurableRelationshipFact) => {
-      if (item.sourceIds.some(id => id.startsWith("household:"))) return false;
+      if (item.sourceIds.some(id => id.startsWith("granola:") || id.startsWith("household:"))) return false;
       if (item.category === "Family" || fact.category === "Family") {
         return item.category === fact.category && normalize(item.label) === normalize(fact.label) && normalize(item.value) === normalize(fact.value);
       }

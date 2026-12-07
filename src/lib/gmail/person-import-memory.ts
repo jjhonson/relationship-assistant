@@ -200,7 +200,7 @@ export function applyPersonImportMemory(
     const field = relationshipContactFieldForFact(proposed, sources);
     if (field === "Email" && normalized(proposed.value) !== message.contactAddress) continue;
     const key = attribute(proposed, sources);
-    const matching = facts.filter((item) => attribute(item, sources) === key);
+    const matching = facts.filter((item) => !item.sourceIds.some(id => id.startsWith("granola:")) && attribute(item, sources) === key);
     const differing = matching.filter((item) => !sameValue(item, proposed));
     const exact = matching.find((item) => sameValue(item, proposed));
     // Protect prior non-provider evidence even against a more recent import;

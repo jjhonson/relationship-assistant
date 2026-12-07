@@ -1,5 +1,6 @@
 // Fictional v1 records shared by the offline and PostgreSQL recovery suites.
 // This person predates identity/label collections; this capture predates household links.
+import {createHash} from "node:crypto";
 export const personId = "33333333-3333-4333-8333-333333333333";
 const captureId = "44444444-4444-4444-8444-444444444444";
 const roleId = "88888888-8888-4888-8888-888888888888";
@@ -8,11 +9,14 @@ const day = "2026-11-22";
 const instant = day + "T17:00:00.000Z";
 const fact = { category: "Interest", label: "Running", value: "Considering a December 5K" };
 
+const granolaId="granola:dddddddd-3333-4333-8333-333333333333";
+const granolaFact={category:"Interest",label:"Studio craft",value:"glazing ceramics"};
+const claim=createHash("sha256").update(JSON.stringify(Object.values(granolaFact))).digest("hex");
 export const fixture = {
   version: 1,
   relationships: [{
     id: personId, personLabel: "Fictional Judy", createdAt: instant, updatedAt: instant,
-    lastInteractionAt: day, classification: "Unknown", disposition: "Relationship worth managing",
+    lastInteractionAt: day, gmailBaselineContactDay:day, classification: "Unknown", disposition: "Relationship worth managing",
     currentState: "Unclear", confidence: "Low", tags: [], unknowns: [],
     history: { earliestObservedMeaningfulInteraction: "", latestObservedMeaningfulInteraction: "",
       pattern: "", evidenceIds: [] },
@@ -22,12 +26,15 @@ export const fixture = {
       { id: sourceId, source: "capture", label: "Fictional running conversation", observedAt: day,
         ownerObservations: [{ kind: "Interest", value: "oral history" }] },
       { id: "pasted:fictional-1", source: "transcript", observedAt: day, label: "Fictional pasted chat", referenceUrl: "https://notes.example.test/meeting/fixture" },
-      { id:"granola:dddddddd-3333-4333-8333-333333333333", source:"transcript", label:"Granola conversation",observedAt:day,
+      { id:granolaId, source:"transcript", label:"Granola conversation",observedAt:day,
         granola:{scope:"a".repeat(64),noteId:"not_fictional00001",relationshipId:personId,version:instant,importedAt:instant,
-          digest:"b".repeat(64),speakerReview:"named-pair",range:null,url:null,spans:[]} },
+          digest:"b".repeat(64),speakerReview:"named-pair",range:null,url:"https://notes.granola.ai/d/not_fictional00001",
+          observations:{metadata:"e".repeat(64),threads:[{topic:"Studio",state:"Looking for space"}],promises:[]},
+          spans:[{claim,turn:"c".repeat(64),factId:granolaId+":fact:0",from:instant,to:day+"T17:00:08.000Z"}]} },
     ],
     durableFacts: [{ ...fact, id: "fact:running", sourceIds: [sourceId], firstObservedAt: day, lastObservedAt: day,
-      completionEvidence: { extension: ["third", "first"] } }],
+      completionEvidence: { extension: ["third", "first"] } },
+      {...granolaFact,id:granolaId+":fact:0",sourceIds:[granolaId],firstObservedAt:day,lastObservedAt:day}],
     actionableMemoryFeedback: [{ kind: "opportunity", key: "fictional", disposition: "Edit",
       originalText: "Already ran the race", originalContext: "The race", replacement: { text: "Might run it", context: "The race" },
       decidedAt: instant, sourceIds: [sourceId] }],

@@ -60,9 +60,10 @@ function next(page: Record<string,unknown>, seen: Set<string>) {
 export class TooLarge extends GranolaError {}
 const choosePassage = () => new TooLarge("This meeting exceeds the import limit. Choose a timed five-minute passage.");
 export class GranolaReader {
-  constructor(private readonly owner: string, private readonly key: string, private readonly transport: typeof fetch, private readonly signal?:AbortSignal) {}
-  withSignal(signal:AbortSignal) { return new GranolaReader(this.owner,this.key,this.transport,signal); }
+  constructor(private readonly owner: string, private readonly key: string, private readonly transport: typeof fetch, private readonly signal?:AbortSignal, private readonly check?:()=>void) {}
+  withSignal(signal:AbortSignal, check?:()=>void) { return new GranolaReader(this.owner,this.key,this.transport,signal,check); }
   private async get(path: string, query: URLSearchParams) {
+    this.check?.();
     const controller = new AbortController();
     const timer = setTimeout(()=>controller.abort(),8000);
     try {
@@ -86,6 +87,7 @@ export class GranolaReader {
         if (size > 512_000) { await reader.cancel(); if (path.endsWith("/transcript")) throw choosePassage(); return invalid(); }
         chunks.push(part.value);
       }
+      this.check?.();
       return object(JSON.parse(new TextDecoder("utf-8",{fatal:true}).decode(Buffer.concat(chunks))));
     } catch (error) {
       if (error instanceof GranolaError) throw error;

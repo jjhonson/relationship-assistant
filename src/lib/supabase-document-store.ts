@@ -84,6 +84,7 @@ async function write(profile: DatasetProfile, document: unknown, previous: numbe
 export async function mutateSupabaseDocument<TDoc, TResult>(
   normalize: (source: unknown) => TDoc,
   mutate: (document: TDoc) => TResult | Promise<TResult>,
+  beforeCommit?:()=>void,
 ): Promise<TResult> {
   const profile = settings();
   for (let attempt = 0; attempt < 4; attempt++) {
@@ -91,6 +92,7 @@ export async function mutateSupabaseDocument<TDoc, TResult>(
     const document = normalize(snapshot?.document);
     const result = await mutate(document);
     try {
+      beforeCommit?.();
       await write(profile, document, snapshot?.revision ?? -1);
       return result;
     } catch (error) {

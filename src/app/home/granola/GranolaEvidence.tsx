@@ -1,13 +1,14 @@
 import { granolaConnection } from "@/lib/granola/connection";
 import { factKey } from "@/lib/granola/meeting";
 import type { RelationshipRecord,RelationshipSource } from "@/lib/relationship-record";
+import RemoveMeeting from "./RemoveMeeting";
 import Passage from "./Passage";
 
 export default function GranolaEvidence({person,source,claim}:{person:RelationshipRecord;source:RelationshipSource;claim?:string}) {
   const receipt=source.granola!;
   let connected=false;
   try {connected=granolaConnection().scope===receipt.scope;} catch { /* The retained interpretation is still readable. */ }
-  const spans=person.durableFacts.flatMap(f=>{
+  const spans=!receipt.observations ? [] : person.durableFacts.flatMap(f=>{
     if ((claim && claim!=="fact:"+f.id) || !f.sourceIds.includes(source.id) || f.lastObservedAt!==source.observedAt) return [];
     const span=receipt.spans.find(s=>s.claim===factKey(f));
     return span ? [{...span,label:f.label+" · "+f.value}] : [];
@@ -17,5 +18,6 @@ export default function GranolaEvidence({person,source,claim}:{person:Relationsh
     {!connected ? <p>Original passage unavailable for this connection.</p> : spans.length ? <>
       <p>Passages are checked against Granola when opened.</p>{spans.map(s=><Passage key={source.id+s.claim} personId={person.id} sourceId={source.id} claim={s.claim} from={s.from} to={s.to} label={s.label}/>)}</> :
       <p>An exact supporting passage is unavailable for this memory.</p>}
+    <RemoveMeeting personId={person.id} sourceId={source.id}/>
   </div>;
 }
