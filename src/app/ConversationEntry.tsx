@@ -28,9 +28,11 @@ export default function ConversationEntry({ children, people, footer, personal, 
   useEffect(()=>{
     const channel=typeof BroadcastChannel==="undefined" ? null : new BroadcastChannel("ra-local-memory-change");
     if (channel) channel.onmessage=e=>{if (e.data==="refresh") window.location.reload();};
+    const notifyOtherTabs=()=>channel?.postMessage("refresh");
+    window.addEventListener("ra-granola-removed",notifyOtherTabs);
     const restored=(event:PageTransitionEvent)=>{if (event.persisted) window.location.reload();};
     window.addEventListener("pageshow",restored);
-    return ()=>{channel?.close();window.removeEventListener("pageshow",restored);};
+    return ()=>{channel?.close();window.removeEventListener("ra-granola-removed",notifyOtherTabs);window.removeEventListener("pageshow",restored);};
   },[]);
   const person = personForPath(path, people);
   const supported = !!person || path === "/" || path === "/moments";

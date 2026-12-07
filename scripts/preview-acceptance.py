@@ -4,6 +4,7 @@ from pathlib import Path
 import re
 import shutil
 from uuid import uuid4
+from urllib.parse import urlsplit
 
 from playwright.sync_api import expect, sync_playwright
 
@@ -25,6 +26,7 @@ def check(browser, width, captures):
     context = browser.new_context(viewport={"width": width, "height": 860},
                                   is_mobile=width == 390, has_touch=width == 390,
                                   permissions=["clipboard-read", "clipboard-write"])
+    context.route("**/*",lambda route: route.continue_() if urlsplit(route.request.url).hostname=="127.0.0.1" else route.abort())
     page = context.new_page()
     page.set_default_timeout(15000)
     page.goto(ORIGIN)
@@ -558,7 +560,9 @@ def check(browser, width, captures):
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--screenshots", type=Path)
+    parser.add_argument("--port", type=int, default=3002)
     args = parser.parse_args()
+    ORIGIN = "http://127.0.0.1:" + str(args.port)
     if args.screenshots:
         args.screenshots.mkdir(parents=True, exist_ok=True)
     with sync_playwright() as playwright:
@@ -569,6 +573,7 @@ if __name__ == "__main__":
         # More than one ranked opportunity can surface as the preceding one
         # is dismissed. Exercise the genuine empty projection on this fixture.
         quiet = chromium.new_page()
+        quiet.route("**/*", lambda route: route.continue_() if urlsplit(route.request.url).hostname=="127.0.0.1" else route.abort())
         quiet.goto(ORIGIN)
         for _ in range(20):
             dismiss = quiet.get_by_role("button", name=re.compile("Dismiss suggestion"))

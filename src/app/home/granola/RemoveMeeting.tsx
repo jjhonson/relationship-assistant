@@ -30,9 +30,7 @@ export default function RemoveMeeting({personId,sourceId}:{personId:string;sourc
       const result=await confirmRemoval(handle);
       setSelection(undefined);
       if (!result.ok) {setNotice(result.message);return;}
-      if (typeof BroadcastChannel!=="undefined") {
-        const channel=new BroadcastChannel("ra-local-memory-change");channel.postMessage("refresh");channel.close();
-      }
+      window.dispatchEvent(new Event("ra-granola-removed"));
       window.location.replace("/relationships/"+encodeURIComponent(result.personId));
     })}>Confirm local removal</button>
     <button disabled={pending} className="underline" onClick={()=>run(async()=>{
