@@ -5,6 +5,8 @@ import { Readable } from "node:stream";
 // The fixed GET transport avoids Next's fetch cache and its per-URL tracing.
 // The reader owns timeouts, byte limits and error sanitization. No redirects.
 export const privateGranolaGet:typeof fetch = (input,init) => {
+  if (process.env.NODE_ENV!=="production" || process.env.RA_DATASET_MODE!=="personal" || process.env.VITEST)
+    throw Error("Personal transport unavailable in this profile.");
   const url=new URL(String(input));
   if (url.origin!=="https://public-api.granola.ai" || url.username || url.password ||
       !/^\/v1\/notes(?:\/not_[a-z0-9]{14}(?:\/transcript)?)?$/.test(url.pathname) ||

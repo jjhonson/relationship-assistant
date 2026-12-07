@@ -1,4 +1,5 @@
 import "server-only";
+import { createHash } from "node:crypto";
 import { validGranolaLink } from "../../../scripts/store-collections.mjs";
 import { safeContactEmail } from "../contact-assertions";
 
@@ -120,7 +121,7 @@ export class GranolaReader {
   async transcript(id: string, window: Window | null) {
     const path = "/"+noteId(id)+"/transcript";
     if (window && (instant(window.to) <= instant(window.from) || Date.parse(window.to)-Date.parse(window.from)>300_000)) return invalid();
-    const seen = new Set<string>(), turns: Turn[] = [];
+    const seen = new Set<string>(), pageDigests = new Set<string>(), turns: Turn[] = [];
     let cursor: string | null = null, size = 0, previous = "";
     for (let i=0; i<8; i++) {
       const query = new URLSearchParams({page_size:"50"});
@@ -130,7 +131,11 @@ export class GranolaReader {
       if (!Array.isArray(page.transcript) || page.transcript.length>50 || (!page.transcript.length && page.hasMore)) return invalid();
       cursor = next(page,seen);
       let ended = false;
-      for (const item of page.transcript.map(turn)) {
+      const batch=page.transcript.map(turn);
+      const pageDigest=createHash("sha256").update(JSON.stringify(batch)).digest("hex");
+      if (pageDigests.has(pageDigest)) return invalid();
+      pageDigests.add(pageDigest);
+      for (const item of batch) {
         if (item.start && item.start < previous) return invalid();
         if (item.start) previous = item.start;
         if (window) {

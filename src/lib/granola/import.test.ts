@@ -46,8 +46,11 @@ describe("Granola server actions through the shared fictional store",()=>{
     expect(review.count).toBe(4);
     expect((await saveGranola(review.handle,review.day,false,false)).kind).toBe("error");
     mock.flush.mockImplementationOnce(()=>{throw Error("reply lost");});
+    const transcriptReads=()=>mock.transport.mock.calls.filter(([url])=>String(url).includes("/transcript")).length;
+    expect(transcriptReads()).toBe(2);
     const results=await Promise.all([saveGranola(review.handle,review.day,false,true),saveGranola(review.handle,review.day,false,true)]);
     expect(results.map(r=>r.kind).sort()).toEqual(["error","saved"]);
+    expect(transcriptReads()).toBe(2);
     const r=(await getRelationship(personId))!, sources=r.sources.filter(s=>s.granola);
     expect(sources).toHaveLength(1);
     expect(r.lastInteractionAt).toBe("2026-11-20");
@@ -66,8 +69,8 @@ describe("Granola server actions through the shared fictional store",()=>{
     expect((await selectGranola(items[0].handle)).kind).toBe("error");
     mock.transport.mockImplementation(async(u,i)=>{
       const response=await fixtureTransport(u,i);
-      if (!new URL(String(u)).pathname.endsWith("transcript")) return response;
-      const page=await response.json();page.transcript[0].text="A different fictional statement.";return Response.json(page);
+      if (!new URL(String(u)).pathname.endsWith(fixtureNote)) return response;
+      const page=await response.json();page.updated_at="2026-11-24T03:00:00Z";return Response.json(page);
     });
     expect(await saveGranola(review.handle,review.day,false,true)).toMatchObject({kind:"error",message:expect.stringMatching(/changed/)});
     mock.epoch="new-account";mock.scope="b".repeat(64);
@@ -164,4 +167,26 @@ it("withholds an ambiguous identity before transcript retrieval",async()=>{
   const blocked=await selectGranola(item.handle);
   expect(blocked).toMatchObject({kind:"error",message:expect.stringContaining("unique")});
   expect(mock.transport.mock.calls.every(([url])=>!String(url).includes("/transcript"))).toBe(true);
+});
+
+it("invalidates an in-flight read on disconnect and expires an idle review without a further provider read",async()=>{
+  let review=await reviewed();
+  let release!:()=>void,started!:()=>void;
+  const paused=new Promise<void>(resolve=>{release=resolve;});
+  const entered=new Promise<void>(resolve=>{started=resolve;});
+  mock.transport.mockImplementationOnce(async(u,i)=>{started();await paused;return fixtureTransport(u,i);});
+  const saving=saveGranola(review.handle,review.day,false,true);
+  await entered;
+  await cancelGranola();
+  release();
+  expect((await saving).kind).toBe("error");
+  expect((await getRelationship(personId))!.sources.some(s=>s.granola)).toBe(false);
+  review=await reviewed();
+  const calls=mock.transport.mock.calls.length;
+  vi.useFakeTimers();
+  try {
+    vi.setSystemTime(Date.now()+601_000);
+    expect((await saveGranola(review.handle,review.day,false,true)).kind).toBe("error");
+    expect(mock.transport.mock.calls.length).toBe(calls);
+  } finally {vi.useRealTimers();}
 });

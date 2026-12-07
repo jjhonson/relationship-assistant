@@ -5,9 +5,11 @@ import { cancelGranola,listGranola,saveGranola,selectGranola,type GranolaView } 
 
 export default function GranolaImport({available,fictional}:{available:boolean;fictional:boolean}) {
   const [view,setView]=useState<GranolaView>(),[before,setBefore]=useState(""),[day,setDay]=useState("");
+  const [cancelNotice,setCancelNotice]=useState("");
   const [speaker,setSpeaker]=useState(false),[from,setFrom]=useState(""),[pending,start]=useTransition();
   const sequence=useRef(0);
   function run(fn:()=>Promise<GranolaView>) {
+    setCancelNotice("");
     const order=++sequence.current;
     start(async()=>{
       try {
@@ -22,6 +24,7 @@ export default function GranolaImport({available,fictional}:{available:boolean;f
   }
   function cancel() {
     sequence.current++;
+    if (pending && view?.kind==="review") setCancelNotice("A save was already in progress. Reopen the meeting to check its receipt.");
     setView(undefined);
     start(async()=>{try {await cancelGranola();} catch {setView({kind:"error",message:"Cancellation could not be confirmed. Reopen the list."});}});
   }
@@ -61,6 +64,7 @@ export default function GranolaImport({available,fictional}:{available:boolean;f
       <Link href={view.href} className="underline">View saved source</Link></div>}
     {view?.kind==="overlap" && <p role="status">{view.message} A separate source association needs review. Skip this import to preserve the existing record.</p>}
     {view?.kind==="error" && <p role="alert">{view.message}</p>}
+    {cancelNotice && <p role="status">{cancelNotice}</p>}
     {pending && <p role="status">Working…</p>}
     {view?.kind==="review" && <button type="button" disabled={pending} className="mr-4 underline" onClick={()=>run(()=>listGranola(before))}>Choose another meeting</button>}
     {(view || pending) && <button type="button" className="underline" onClick={cancel}>{view?.kind==="overlap"?"Skip import":"Close review and disconnect"}</button>}

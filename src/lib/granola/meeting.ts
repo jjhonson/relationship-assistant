@@ -12,6 +12,7 @@ export function matchesAttendee(person:RelationshipRecord,email:string,today:str
   if (assertion) return assertion.contactAssertion.value.trim().toLowerCase() === email;
   return person.identities?.some(i=>i.confirmed && i.kind==="email" && i.value.trim().toLowerCase()===email);
 }
+export const noteBinding = (n:Note) => digest([n.id,n.version,n.owner,n.other,n.scheduled,n.url]);
 export function reviewTurns(note:Note, turns:Turn[], zone:string, window:Window|null) {
   const names = (s:string)=>s.trim().toLowerCase();
   let needsSpeaker = window !== null;
@@ -37,7 +38,7 @@ export function reviewTurns(note:Note, turns:Turn[], zone:string, window:Window|
   const text = turns.map(t=>(t.role==="me" ? "Me: " : "Them: ")+t.text.replace(/\s+/gu," ").trim()).join("\n");
   if (text.length>80_000) throw new GranolaError("Choose a smaller passage.");
   return {text,day,scheduledDay,timedDay,needsSpeaker,ownerLabel:[...labels.me][0],otherLabel:[...labels.them][0],
-    digest:digest([note.id,note.version,note.owner,note.other,note.scheduled,note.url,zone,window,turns])};
+    digest:digest([noteBinding(note),zone,window,turns])};
 }
 export function reviewedDay(supported:string, chosen:string, today:string) {
   if ((supported && chosen!==supported) || !validDay(chosen) || chosen>today)
