@@ -1,5 +1,6 @@
 import "server-only";
 import { relationshipMemoryVersion } from "./relationship-memory-version";
+import { pilotRequested } from "./granola/mode";
 import { planGranolaRemoval } from "./granola/removal";
 import { retainGranolaObservations } from "./granola/observations";
 import { inspectImport, type ImportIdentity } from "./granola/receipts";
@@ -654,8 +655,13 @@ export async function inspectGranolaImport(input:ImportIdentity,today:string) {
 
 export async function commitGranolaImport(input:ImportIdentity, source:RelationshipSource, extraction:InteractionExtraction,
     today:string, expectedRecordVersion:string, checkAuthorization:()=>void) {
-  return mutateStore(store=>{
+  const guard=()=>{
+    if (process.env.RA_DATASET_MODE==="personal" || pilotRequested()) throw new GranolaError("Granola memory writes are disabled in this profile.");
     checkAuthorization();
+  };
+  guard();
+  return mutateStore(store=>{
+    guard();
     const result=inspectImport(store,input,today);
     if (result.kind==="saved") return {person:result.person,source:result.source};
     if (result.kind==="overlap") throw new GranolaError(result.label);
@@ -664,7 +670,7 @@ export async function commitGranolaImport(input:ImportIdentity, source:Relations
     store.relationships[store.relationships.indexOf(result.person)]=person;
     validateRecordCollections(store);
     return {person,source:person.sources.at(-1)!};
-  },checkAuthorization);
+  },guard);
 }
 
 /** Preserve a pasted conversation's extracted evidence without storing its raw text.
@@ -1083,12 +1089,17 @@ export async function reviewGranolaRemoval(personId:string, sourceId:string) {
 }
 
 export async function removeGranolaSource(personId:string, sourceId:string, version:string, authorize:()=>void) {
+  function checkMode() {
+    if (pilotRequested()) throw new GranolaError("Local removal is unavailable in the read-only pilot.");
+  }
+  const guard=()=>{checkMode();authorize();};
+  checkMode();
   return mutateStore(store=>{
-    authorize();
+    guard();
     const removal=planGranolaRemoval(store,personId,sourceId);
     if (removal.version!==version) throw new GranolaError("The relationship or its evidence changed. Review removal again.");
     validateRecordCollections(removal.result);
-    authorize();
+    guard();
     Object.assign(store,removal.result);
-  },authorize);
+  },guard);
 }

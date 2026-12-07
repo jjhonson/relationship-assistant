@@ -4,7 +4,6 @@ import { randomUUID } from "node:crypto";
 import { revalidatePath } from "next/cache";
 import { captureLocalDay } from "@/lib/capture-calendar";
 import { conversationTakeaways } from "@/lib/conversation-takeaways";
-import { inferInteractionWithOpenAI } from "@/lib/interaction-inference";
 import { extractAttributedTurns } from "@/lib/meeting-observations";
 import { listRelationships,inspectGranolaImport,commitGranolaImport } from "@/lib/relationship-store";
 import {relationshipMemoryVersion} from "@/lib/relationship-memory-version";
@@ -119,11 +118,7 @@ export async function saveGranola(handle:string, chosenDay:string, confirmSpeake
       const checked=reviewTurns(note,turns,session.zone,window);
       if (checked.digest!==review.digest) throw new GranolaError("The reviewed source changed. Open a fresh review.");
       const local=extractAttributedTurns(checked.text);
-      if (!session.fictional && (process.env.RA_PERSONAL_GRANOLA_MODEL_APPROVED!=="yes" || !process.env.OPENAI_RELATIONSHIP_MODEL))
-        throw new GranolaError("Granola interpretation requires separate private model approval.");
-      const {extraction}=session.fictional ? local : await inferInteractionWithOpenAI({personLabel:prior.person.personLabel,
-        interactionDate:day,transcript:checked.text,sourceLabel:"Granola conversation",sourceMethod:"granola"},{
-        apiKey:process.env.OPENAI_API_KEY ?? "",model:process.env.OPENAI_RELATIONSHIP_MODEL}).catch(()=>{throw new GranolaError("Interpretation did not complete. No Granola memory was written.");});
+      const {extraction}=local;
       if (noteBinding(await session.reader.note(id,version))!==review.metadata) throw new GranolaError("The meeting changed during interpretation. Review it again.");
       const candidates=(window ? [] : commitmentCompletionCandidates(prior.person,day)).map(({token,loop,latestPromiseDay,historyItem})=>({
         token,commitment:loop.commitment,owner:loop.owner,latestPromiseDay,withdrawn:!!historyItem}));

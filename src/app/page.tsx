@@ -1,3 +1,4 @@
+import {pilotRequested} from "@/lib/granola/mode";
 import Link from "next/link";
 import HomeAttentionSection from "./home/HomeAttentionActions";
 import { homeOpportunityToken } from "@/lib/home-opportunity-feedback";
@@ -22,7 +23,7 @@ export default async function HomePage() {
             sources:homeAttentionSources(item)}];
         })} />
       </section>
-      <Link href="/home/granola" prefetch={false} className="ra-inline-link underline">Import a Granola conversation</Link>
+      <Link href="/home/granola" prefetch={false} className="ra-inline-link underline">{pilotRequested() ? "Preview a Granola conversation" : "Import a Granola conversation"}</Link>
 
 
     </div>

@@ -1,6 +1,7 @@
 import { granolaConnection } from "@/lib/granola/connection";
 import { factKey } from "@/lib/granola/meeting";
 import type { RelationshipRecord,RelationshipSource } from "@/lib/relationship-record";
+import {pilotRequested} from "@/lib/granola/mode";
 import RemoveMeeting from "./RemoveMeeting";
 import Passage from "./Passage";
 
@@ -18,6 +19,6 @@ export default function GranolaEvidence({person,source,claim}:{person:Relationsh
     {!connected ? <p>Original passage unavailable for this connection.</p> : spans.length ? <>
       <p>Passages are checked against Granola when opened.</p>{spans.map(s=><Passage key={source.id+s.claim} personId={person.id} sourceId={source.id} claim={s.claim} from={s.from} to={s.to} label={s.label}/>)}</> :
       <p>An exact supporting passage is unavailable for this memory.</p>}
-    <RemoveMeeting personId={person.id} sourceId={source.id}/>
+    {!pilotRequested() && <RemoveMeeting personId={person.id} sourceId={source.id}/>}
   </div>;
 }

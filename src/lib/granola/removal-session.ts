@@ -3,6 +3,7 @@ import {randomUUID} from "node:crypto";
 import {cookies} from "next/headers";
 import {requirePrivateAlphaRuntime} from "../private-alpha-runtime";
 import {resolveDatasetProfile} from "../../../scripts/dataset-profile.mjs";
+import {pilotRequested} from "./mode";
 import {GranolaError} from "./reader";
 
 const name="ra-granola-removal";
@@ -11,6 +12,7 @@ const state=globalThis as typeof globalThis & {raRemovalReviews?:Map<string,Revi
 const reviews=state.raRemovalReviews ??=new Map<string,Review>();
 export function localGranolaDataset() {
   requirePrivateAlphaRuntime();
+  if (pilotRequested()) throw new GranolaError("Local removal is unavailable in the read-only pilot.");
   if (process.env.RA_STORAGE_BACKEND==="supabase") {
     const {mode,base,ownerId}=resolveDatasetProfile();
     return [mode,base,ownerId].join("|");

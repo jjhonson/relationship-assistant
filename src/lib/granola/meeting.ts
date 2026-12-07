@@ -13,7 +13,7 @@ export function matchesAttendee(person:RelationshipRecord,email:string,today:str
   return person.identities?.some(i=>i.confirmed && i.kind==="email" && i.value.trim().toLowerCase()===email);
 }
 export const noteBinding = (n:Note) => digest([n.id,n.version,n.owner,n.other,n.scheduled,n.url]);
-export function reviewTurns(note:Note, turns:Turn[], zone:string, window:Window|null) {
+export function inspectAttribution(note:Note, turns:Turn[], zone:string, window:Window|null) {
   const names = (s:string)=>s.trim().toLowerCase();
   let needsSpeaker = window !== null;
   const labels = {me:new Set<string>(),them:new Set<string>()};
@@ -33,11 +33,15 @@ export function reviewTurns(note:Note, turns:Turn[], zone:string, window:Window|
   const timedDay = dates.size===1 ? [...dates][0] : "";
   const scheduledDay = note.scheduled ? captureLocalDay(note.scheduled,zone) : "";
   const day = timedDay && (!scheduledDay || timedDay===scheduledDay) ? timedDay : "";
+  return {day,scheduledDay,timedDay,needsSpeaker,ownerLabel:[...labels.me][0],otherLabel:[...labels.them][0]};
+}
+export function reviewTurns(note:Note, turns:Turn[], zone:string, window:Window|null) {
+  const attribution=inspectAttribution(note,turns,zone,window);
   // Collapse line breaks within the provider's attributed turn so embedded
   // speaker/header lines cannot acquire a different actor in the interpreter.
   const text = turns.map(t=>(t.role==="me" ? "Me: " : "Them: ")+t.text.replace(/\s+/gu," ").trim()).join("\n");
   if (text.length>80_000) throw new GranolaError("Choose a smaller passage.");
-  return {text,day,scheduledDay,timedDay,needsSpeaker,ownerLabel:[...labels.me][0],otherLabel:[...labels.them][0],
+  return {text,...attribution,
     digest:digest([noteBinding(note),zone,window,turns])};
 }
 export function reviewedDay(supported:string, chosen:string, today:string) {

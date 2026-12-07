@@ -1,11 +1,13 @@
 import "server-only";
+import {personalPilotSettings} from "../../../scripts/granola-pilot-grant.mjs";
 import { get } from "node:https";
 import { Readable } from "node:stream";
 
 // The fixed GET transport avoids Next's fetch cache and its per-URL tracing.
 // The reader owns timeouts, byte limits and error sanitization. No redirects.
 export const privateGranolaGet:typeof fetch = (input,init) => {
-  if (process.env.NODE_ENV!=="production" || process.env.RA_DATASET_MODE!=="personal" || process.env.VITEST)
+  const {key}=personalPilotSettings();
+  if (new Headers(init?.headers).get("authorization")!=="Bearer "+key)
     throw Error("Personal transport unavailable in this profile.");
   const url=new URL(String(input));
   if (url.origin!=="https://public-api.granola.ai" || url.username || url.password ||

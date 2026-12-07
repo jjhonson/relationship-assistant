@@ -4,6 +4,8 @@ set -euo pipefail
 fail() { printf '%s\n' "$*" >&2; exit 1; }
 revision=${1:-}
 [[ "$revision" =~ ^[0-9a-f]{40}$ ]] || fail "Supply the full release commit from PR #107."
+preview_mode=${2:-full}
+[[ "$preview_mode" == full || "$preview_mode" == granola-read-only ]] || fail "Unknown fictional preview mode."
 repo=jjhonson/relationship-assistant
 names=$(gh codespace list --repo "$repo" --json name --jq '.[].name')
 space=${RA_CODESPACE:-$names}
@@ -47,7 +49,7 @@ cd source.git
 git -c credential.helper= fetch -q --no-tags --depth=1 https://github.com/jjhonson/relationship-assistant.git "$revision" </dev/null
 test "$(git rev-parse FETCH_HEAD)" = "$revision"
 git show "$revision:scripts/preview-release.sh" > "$work/runner.sh"
-TMPDIR="$work" RA_PREVIEW_OVER_SSH=1 bash "$work/runner.sh" "$revision"
+TMPDIR="$work" RA_PREVIEW_OVER_SSH=1 bash "$work/runner.sh" "$revision" "$preview_mode"
 REMOTE
 )
 echo "Starting the fictional preview on $space. Keep this Terminal open."
@@ -63,7 +65,7 @@ trap 'exit 129' HUP
 trap 'exit 130' INT
 trap 'exit 143' TERM
 "${connect[@]}" -t -M -S "$state/control" -o ControlPersist=no -o ExitOnForwardFailure=yes \
-  -L 127.0.0.1:3002:127.0.0.1:3002 "revision=$revision; $bootstrap" |
+  -L 127.0.0.1:3002:127.0.0.1:3002 "revision=$revision; preview_mode=$preview_mode; $bootstrap" |
   while IFS= read -r line; do
     printf '%s\n' "$line"
     if [[ "$line" == *"Ready in "* ]]; then

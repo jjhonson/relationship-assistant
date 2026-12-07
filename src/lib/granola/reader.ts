@@ -60,8 +60,8 @@ function next(page: Record<string,unknown>, seen: Set<string>) {
 export class TooLarge extends GranolaError {}
 const choosePassage = () => new TooLarge("This meeting exceeds the import limit. Choose a timed five-minute passage.");
 export class GranolaReader {
-  constructor(private readonly owner: string, private readonly key: string, private readonly transport: typeof fetch, private readonly signal?:AbortSignal, private readonly check?:()=>void) {}
-  withSignal(signal:AbortSignal, check?:()=>void) { return new GranolaReader(this.owner,this.key,this.transport,signal,check); }
+  constructor(private readonly owner: string, private readonly key: string, private readonly transport: typeof fetch, private readonly signal?:AbortSignal, private readonly check?:()=>void, private readonly pace?:(signal:AbortSignal)=>Promise<void>) {}
+  withSignal(signal:AbortSignal, check?:()=>void, pace?:(signal:AbortSignal)=>Promise<void>) { return new GranolaReader(this.owner,this.key,this.transport,signal,check,pace); }
   private async get(path: string, query: URLSearchParams) {
     this.check?.();
     const controller = new AbortController();
@@ -69,7 +69,10 @@ export class GranolaReader {
     try {
       const url = new URL("https://public-api.granola.ai/v1/notes"+path);
       url.search = query.toString();
-      const res = await this.transport(url, {method:"GET",headers:{Authorization:"Bearer "+this.key},cache:"no-store",redirect:"error",signal:this.signal ? AbortSignal.any([this.signal,controller.signal]) : controller.signal});
+      const signal=this.signal ? AbortSignal.any([this.signal,controller.signal]) : controller.signal;
+      if (this.pace) await this.pace(signal);
+      this.check?.();
+      const res = await this.transport(url, {method:"GET",headers:{Authorization:"Bearer "+this.key},cache:"no-store",redirect:"error",signal});
       if (!res.ok) {
         await res.body?.cancel();
         const message: Record<number,string> = {401:"Granola credentials expired or were revoked.",403:"Granola denied access to this note or transcript.",
