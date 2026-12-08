@@ -1,94 +1,61 @@
-# Functional reliability release preview
+# Development toolkit and fictional release preview
 
-## Relationship intelligence candidate
+The [GitHub repository](https://github.com/jjhonson/relationship-assistant) is the authoritative source for shared operator scripts, tests and workflows. Use the files from the full commit approved for the operation. A draft PR makes a candidate available for review. It does not authorize updating a running environment. Run the commands below from the root of the reviewed checkout.
 
-Use the pinned Mac Terminal command in [draft PR #110](https://github.com/jjhonson/relationship-assistant/pull/110) for this review. It starts the existing private loopback launcher with a fresh fictional dataset. In a development checkout containing the pinned commit, the same fixture is available with `bash scripts/preview-release.sh FULL_SHA`. Open `http://127.0.0.1:3002/` after readiness. Control+C closes the preview.
+## Choose the runtime
 
-1. Select **Find someone in my network**. Paste **Any CFOs?**. Check Rowan's latest recorded title and Avery's former role. Ask **Which of those live near Denver?**. Look for the stated 50-mile radius, Rowan's result and Avery's missing home city. Try **Who enjoys oral history?**. Check People in List and Map with the same saved-interest filter.
-2. Select **Prepare for a conversation** and enter **Rowan**. Check the dated discussion, open promises and source expansion. Try **I meant Avery Lake.** for the dated November 18 plan to go to the coast the following week, its unknown outcome, and a promise Avery made. In Avery’s portrait, expand **Golf** and **Professional expertise**. The latter has a retained fact date and a separate link to background. Compare **Kit Finch**. Open Rowan's portrait, expand a statement, and inspect the other memories from its source. Use the source link form only with an invented address. Clear it and save again to remove the reference.
-3. Open **Quinn Reed**. Choose **Clarify household relationship**, type **River is their sibling**, and confirm when prompted. Reopen Quinn and check the dated evidence for the new label. Try a person-scoped employer update, **They now work at Copper Studio**. Review its proposed value before applying it.
-4. Save the Ari Reed fictional conversation below. Check the speaker and date, attributed takeaways and sparse/repeated-save behavior. Ask the spouse question and follow its source. Try the same material as a text attachment, remove it, and verify your own draft survives.
-5. At 390px, repeat a source expansion and a search with the keyboard. Check Return, Resume, Shift+Enter, and the private Moments and Home role-update cases below.
+| Intended use | Host and endpoint | Entry point |
+| --- | --- | --- |
+| Empty fictional development | Developer machine, loopback 3000 | Follow [local setup](../README.md#develop-with-fictional-data). |
+| Seeded, disposable release review | Local machine, or an explicitly selected Codespace with a Mac SSH forward, loopback 3002 | Use the release launcher below. |
+| Manage a designated development Codespace | Mac with Bash, GitHub CLI and existing SSH access, port 3000 by default | Use the tracked development lifecycle scripts. A stop can stop compute for the selected Codespace. |
+| Owner's private personal alpha | Existing private production runtime and owner tunnel, localhost 3001 | Use only the owner's separately approved launch procedure. The repository supplies the guarded npm runtime entry point. [Access boundary](security/personal-alpha-access.md) |
 
-### Evidence and coverage
+## Release rehearsal
 
-Portraits select up to eight dated items across subjects. Related hobby details share one expandable subject. A fact with only a differently dated source is labeled as unverified and can be recalled locally. Its linked background can be inspected separately. Full saved context and history remain under the person's record. Network refinements run against all matching records before the five-result display limit. Current-role filters use confirmed or latest uncontradicted titles and retain the as-of qualification. Named household clarification requires a uniquely recorded household name from a dated, attributed pasted conversation. Complex employment chronology, arbitrary natural-language joins, ambiguous household mentions and plans with unclear timing can still require clarification.
+Set `REV` to the full 40-character approved Git commit available in your checkout. From that revision, run:
 
-A supplied source reference is an optional HTTPS document address of at most 1,024 characters on one saved conversation. Credentials, query parameters and fragments are excluded. The user opens it explicitly and controls its permissions at the destination. Updating or clearing it changes the current record. Earlier encrypted backups keep their snapshot. The app never fetches a reference or derives a timestamp, quotation or speaker from it. Claim locators resolve a retained fact or thread ID inside its linked person, source and observation date. Verbatim excerpt retention, provider integrations and persisted photos await separate approval. Identity visuals use local initials.
-
-### Fictional measurements
-
-Run `node scripts/measure-relationship-views.mjs` on Node 24 with locked dependencies. It reads temporary JSON, validates the v1 record collections, projects each directory and projects each portrait. The local city reference uses five fictional-preview city entries. Medians below cover 11 warm iterations after a warm-up, for 100 people in each dataset.
-
-| Fixture | Read, parse and validate | Project directory | Project portraits |
-| --- | ---: | ---: | ---: |
-| Sparse, 108,403 bytes | 0.98 ms | 0.55 ms | 0.17 ms |
-| Rich, 755,703 bytes | 4.70 ms | 19.58 ms | 4.26 ms |
-
-In a fresh loopback Next development preview, a complete GET of `/relationships` with the five seeded people took 3,029 ms on first access. Six subsequent GETs had a median of 73 ms. These timings include development compilation and local HTTP rendering. The directory and layout now share one validated read per render. Mutations continue to read and validate the active store independently.
-
-## Earlier conversational candidate
-
-Use Mac Terminal and the GitHub CLI from the existing private SSH workflow. Copy the pinned command from the [draft PR](https://github.com/jjhonson/relationship-assistant/pull/108), or set `rev` below to its full candidate SHA. The Mac uses its existing SSH identity and needs no Node installation.
-
-```bash
-rev=PASTE_FULL_CANDIDATE_SHA
-launcher=$(gh api -H 'Accept: application/vnd.github.raw+json' "repos/jjhonson/relationship-assistant/contents/scripts/preview-release-mac.sh?ref=$rev") &&
-  bash -c "$launcher" preview "$rev"
+```sh
+bash scripts/preview-release.sh "$REV" relationship-depth
 ```
 
-Wait for the launcher to report readiness. Open Home at `http://127.0.0.1:3002/` in a private browser window. Control+C closes the tunnel and disposable fictional dataset. The launcher checks port privacy and binds both ends to loopback.
+The launcher verifies its own Git blob, exports the specified commit into a temporary directory, installs locked app dependencies and seeds fictional JSON. It supplies an isolated home and environment. Wait for the readiness message, open `http://127.0.0.1:3002/`, and stop with Control+C. For a Mac-to-Codespace fictional review use `bash scripts/preview-release-mac.sh "$REV" relationship-depth` only with separate authorization to use that Codespace. The Mac script checks the selected repository, the existing SSH identity and port visibility. It fetches the exact revision into temporary remote storage. The personal checkout stays separate. [Local launcher](../scripts/preview-release.sh) · [Mac preview launcher](../scripts/preview-release-mac.sh) · [Seed](../scripts/seed-release-preview.mjs) · [Loopback supervisor](../scripts/serve-release-preview.mjs)
 
-### Acceptance checklist
+| Mode | What the fixture exercises | Browser check |
+| --- | --- | --- |
+| `full` (default) | People, directory filters, map, commitments, correction and lost acknowledgement | [General preview](../scripts/preview-acceptance.py) |
+| `granola-read-only` | Meeting metadata review | [Read-only pilot](../scripts/granola-pilot-acceptance.py) |
+| `granola-personal-import` | Fictional selected import | [Import preview](../scripts/granola-preview-acceptance.py) |
+| `conversation-memory` | Selected meeting, decline, replay, removal and independent correction | [Selected memory](../scripts/selected-memory-acceptance.py) |
+| `relationship-depth` | Cross-channel evidence, sparse records and two same-day receipts | [Relationship depth](../scripts/relationship-depth-acceptance.py) · [Historical receipts](../scripts/historical-evidence-acceptance.py) |
 
-Use the same fictional workspace throughout. Start at desktop width, then repeat the navigation and source checks at 390px.
+Browser checks need Python Playwright and Chromium. For the integrated rehearsal, use the sequence and expected observations in [relationship depth](product/relationship-depth-outcomes.md). Each fresh release preview can be discarded and recreated.
 
-1. **Start and return.** Home offers four activities above the free-form input. Select **Prepare for a conversation**, or paste `Can you help me get ready for my next chat?`. Enter Rowan Vale. With Sources closed, look for the November 15 contact, the studio booking and the field guide. The submitted interview notes and completed budget should be absent from open promises. Open Sources by keyboard, follow a dated link, then use **Resume Home conversation**. **Return to Home** shows the activities again. Try Kit Finch for the sparse answer.
-2. **Capture and recall.** Paste the fictional meeting below on Home. Confirm Ari Reed and choose **Room West** for your speaker label. Type or paste `What is their spouse’s name?`. The question stays readable and the answer is **Ellis.** Inspect the extracted memory in Source. Repeat the meeting as a text attachment with the same speaker assignment and check Ari’s History for one conversation. Try a conflicting participant on another person’s page.
-3. **Explore a person.** In People, compare Ari’s spouse and ceramic bowls, Rowan’s shared context and work, and Kit’s sparse record. Expand **Contact details** for alternatives, missing fields and evidence. Open **History and cadence** and **All memories, settings and sources**. Use **Conversation ideas** on Rowan and Kit. Open and close the saved topics beside the button. Select **Ask or update · Rowan Vale**, submit `Email: rowan.updated@example.test`, return to Rowan and expand **Contact details**. Submit `Title: Studio Director` and `Company: Vale Studio` on separate lines in one turn. Check the receipt and confirm the November 15 last contact. Enter an unsent draft, visit Moments, and return to Rowan. Resume should restore that draft. A fresh Home activity starts separately. Reload clears the session. Check attachment removal, Shift+Enter, long input and source expansion at narrow width.
-4. **Find people.** From fresh Home ask `Who has acquisition integration experience?`. Rowan led an integration and Avery supported one. Their names and reasons should be visible with sources closed. Paste `Only leaders` and check that only Rowan remains. In People try List, Map and `Who do I know within 50 miles of Denver?`. Check the Denver, CO chip and Rowan’s result. Remove the radius, add a Rowan keyword filter, then try `Within 36 km of Springfield`. Cancel once, submit again and choose a state. Removing that radius restores the keyword-filtered result.
-5. **Check private context and attention.** For two matches, save the same meeting with Bea Shore in place of Ari. On Moments select **Add a moment** and enter `I just accepted the job offer.` with the role-update box unchecked. Confirm the private moment and absence of a role event. On fresh Home paste the same report. The receipt should identify the applicable people. Inspect the intention and shared event links on their Home cards. Dismiss one and undo. In **Moments → Your world → Plans**, remove one person’s intention. Retract the role update to remove the remaining card. A separate explicit role update with **Record this role update for Home suggestions** selected can surface the remaining eligible intention. Only an outstanding user promise has **Done**.
+## Development Codespace lifecycle
 
-The optional browser regression, `scripts/preview-acceptance.py`, exercises a fresh loopback fictional preview from a test machine with Python Playwright and Chromium. It also simulates a committed save whose reply was lost. The Mac review workflow above requires only the launcher.
+Use `bash scripts/dev-start.sh --name NAME --dry-run` or `bash scripts/dev-stop.sh --name NAME --dry-run` to inspect a planned operation. Dry runs still query GitHub for selection. Actual start and stop require the chosen development Codespace and explicit authorization. Start wakes or reuses compute, starts the development server, and opens a local forward. Stop checks the saved process identities, terminates the owned server group and forward, then stops the selected compute. Neither entry point updates the application revision. [Start](../scripts/dev-start.sh) · [Stop](../scripts/dev-stop.sh)
 
-```text
-Here’s a November 11th chat with Ari Reed.
-Meeting Title: Fictional studio visit
-Date: Nov. 11
-Transcript:
-Speaker 1:
-My spouse’s name is Ellis.
+The scripts share selection, locking and forward ownership in [dev-common.sh](../scripts/dev-common.sh). They stream the checked-out [remote-dev.sh](../scripts/remote-dev.sh) through SSH. The host state directory defaults to `~/.local/state/relationship-assistant`. A mismatched process or stale lock requires inspection. A PID alone is insufficient to identify the server. Stop reports staged or unstaged changes to `next-env.d.ts` and leaves them for review. The lifecycle tests use a fake GitHub CLI and local processes. They supply no evidence about the current state of an owner's Mac or Codespace.
 
-I enjoy making
-ceramic bowls.
-Room West:
-I’ll let you know if I accept a new role.
-```
+## Local checks and operating tools
 
-Use a past meeting date when simulating on a different calendar day. Older dates without a year and conflicting dates require confirmation. The fictional preview uses local matching for supported statements and explicit speaker assignments. It can omit unrecognized details. Ambiguous boundaries or multiple meetings stay in the draft. Network search supports saved employers, titles and acquisition-integration experience. Role acceptance is the only proactive event. Matching uses earlier attributable saved intentions, remains eligible for 14 days, and initiates no outreach. Personal Moments are separate from these structured role updates. Image interpretation and Gmail import require their existing approved provider configurations and are unavailable in this preview.
+| Purpose | Reusable command or source | Scope |
+| --- | --- | --- |
+| Functional and operator regression | `npm test`, or `npm run test:operators` for the launcher subset | Vitest and Node tests with fictional records. [Lifecycle tests](../src/scripts/dev-workflow.test.ts) · [Mac preview tests](../scripts/preview-release-mac.test.ts) |
+| Architecture assessment | `npm run architecture:check`, `npm run --silent architecture:baseline` | One [TypeScript import walk](../scripts/check-architecture.mjs) checks cycles and library-to-App-Router imports. The optional JSON report includes the SHA, tracked edit flag, module sizes and most-imported files. It excludes test support and the generated basemap from application line counts. Computed module names need manual review. |
+| Render cost | `npm run architecture:views` | The [measurement script](../scripts/measure-relationship-views.mjs) times synthetic sparse and rich directory and portrait projections. Compare similar machines and workloads. |
+| Public geography | `npm run geography:test`, `npm run geography:install` | The [offline tests](../scripts/geonames_install_test.py) use small fixtures. The [installer](../scripts/geonames_install.py) downloads public reference data. The [prebuild hook](../scripts/prepare-geography.mjs) supports skipping that download. [Geography and provenance](geography.md) |
+| Distribution | `npm run packaging:check` | The [packaging check](../scripts/check-production-package.py) archives HEAD, installs the lockfile, generates synthetic private files and tests both Next build modes. It verifies traces, checks the physical bundle, starts it on loopback and requests server routes and static assets. The server refuses standalone builds with root `.env` or `.env.production`. Supply optional geography separately in the runtime. |
+| Dataset selection | [Dataset profiles](../scripts/dataset-profile.mjs) · [Personal preloader](../scripts/require-personal-profile.mjs) · [Collection validation](../scripts/store-collections.mjs) | Shared by the server, archive and guarded entry points. [Profile tests](../scripts/dataset-profile.check.mjs) |
+| Backup and recovery | [Recovery CLI](../scripts/relationship-recovery.mjs) · [Encryption and digest](../scripts/recovery-crypto.mjs) | The CLI implements backup, offline verify, disposable database drill and restore into a separate empty destination. Follow the [recovery runbook](architecture/encrypted-recovery.md) for authorization, passphrases and exact arguments. [Recovery checks](../scripts/recovery.check.mjs) · [Test helpers](../scripts/test) |
+| Granola authorization | [Pilot authorization CLI](../scripts/authorize-granola-pilot.mjs) · [Grant validation](../scripts/granola-pilot-grant.mjs) | Operator-only provider controls with separate approval. Fictional browser rehearsals use fixture transports. [Read-only pilot](security/granola-read-only-pilot.md) · [Selected memory](security/selected-conversation-memory.md) |
 
-## Earlier reliability release
+## GitHub Actions
 
-Paste the launch block from PR #107 into Mac Terminal. It uses the authenticated GitHub CLI and SSH identity from the existing private Codespace workflow. The block below shows how the two commands pin both the launcher and the application to the same commit.
+[CI](../.github/workflows/ci.yml) checks out the exact PR head on Node 24. It runs locked install, lint, architecture checks, tests, offline geography, production build, typecheck and packaging. Its separate public GeoNames download is optional. The [recovery workflow](../.github/workflows/recovery-postgres.yml) runs the [PostgreSQL drill](../scripts/recovery-postgres.check.mjs) against two fresh PostgreSQL 17 services. Review both workflow conclusions on the intended SHA. Interactive previews, personal backup, live provider authorization and owner-runtime updates are operator actions.
 
-```bash
-rev=PASTE_FULL_COMMIT_FROM_PR_107
-launcher=$(gh api -H 'Accept: application/vnd.github.raw+json' "repos/jjhonson/relationship-assistant/contents/scripts/preview-release-mac.sh?ref=$rev") && bash -c "$launcher" preview "$rev"
-```
+## External launcher and updater boundary
 
-Keep Terminal open. When it prints the browser link, open `http://127.0.0.1:3002/relationships` in a **private window**. Control+C closes the server and Mac tunnel and removes the temporary fixture. Run the same block again to start fresh.
+The tracked Mac scripts above manage development or disposable previews. The private production runbooks refer to an existing owner launcher. Its installed wrapper and any Mac shortcuts, and the source for any tool that updates the personal Codespace checkout, are absent from the reviewed Git tree. Their names, versions and behavior cannot be verified here. Keep those tools outside the supported shared inventory until their owners supply sanitized, reviewable source. The npm personal entry point starts Next with the selected profile. It does not update the checkout.
 
-The launcher selects the repository's existing Codespace. If there are several, set `RA_CODESPACE` to the name used by your normal launcher. For a custom SSH identity, set `RA_CODESPACE_SSH_KEY` to its existing path. The Mac needs only the tools used for that workflow. The Codespace needs Git, Bash, npm and network access to GitHub and the public npm registry.
-
-The SSH tunnel binds to Mac loopback port 3002. The server uses Codespace loopback port 3002. An occupied port makes startup fail. The launcher checks Codespace port visibility before and after startup and accepts private or unlisted ports. It fetches the revision into a fresh temporary directory. The fictional app runs with its own home, storage, npm cache, locked dependencies and five-city offline reference. A Codespace with a different Node major gets a temporary Node 24 runtime inside that directory.
-
-## Browser acceptance
-
-- **Rowan Vale**. Expand Earlier history under Connection, then Memory changes under All memories, settings and sources. The November 2 conversation established five promises. The November 4 budget decision is user-confirmed. The November 6 pasted conversation and the November 8 sent and November 10 received messages each record a separate fulfillment. Follow the original and completing source links. The saved evidence identifies the promise and dates.
-- **Open commitments**. Rowan still has “Book the studio” after a summary mentioned booking and a later message only described a plan. “Send the field guide” has a new November 15 source. The earlier fulfillment remains in History. Refresh and check the counts again.
-- **Quinn Reed**. In Memory changes, “Send the trail map” remains unknown after Gmail removal. “Return the compass” is complete again, supported by the November 1 promise and the November 12 pasted report. Open both source links. Neither promise appears in Open commitments or as a Home reminder. The removed messages are absent from History.
-- **People and Map**. Rowan's Lives in field displays Boulder, CO. Expand it to read “Boulder, Colorado (Denver metropolitan area)” and its dated source. Filter by Boulder and switch between List and Map. Clear the filter, then ask “Who do I know within 50 miles of Denver, CO?” Rowan is the single match. The other four have unknown or unresolved coverage.
-- **Evidence boundaries**. Quinn's bare Springfield needs clarification. Lane Moss retains the confirmed Denver residence and a conflicting Boston observation for review. Avery Lake has only a Denver office. Kit Finch is intentionally sparse. Check each person on a narrow viewport as well.
-- **Empty results and corrections**. Search for an invented name absent from People. Clear the search. On Rowan's page, use the existing correction control on “Book the studio”, then refresh. Relaunch to return to the starting fixture.
-
-The preview is seeded by running the reconciliation and source-removal functions on invented material. Gmail consent, duplicate imports, write conflicts and retries are exercised in mocked automated tests. Live mailbox access and live model accuracy are outside this preview.
+This toolkit supplies no in-place personal updater. Any future updater needs a separately approved full revision and expected starting revision, repository and branch. It must refuse an unexpected or diverged head, dirty index or worktree, an in-progress Git operation, an untracked or ignored path collision, or an active writer. It must preserve dataset files, credentials, backups, private configuration and tunnel settings. A temporary source-only build can validate the target without touching those paths. Resetting, cleaning, stashing, overwriting local files or advancing to a moving branch tip is outside that contract.
