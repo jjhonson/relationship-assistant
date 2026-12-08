@@ -83,6 +83,7 @@ with sync_playwright() as playwright:
         prepare = page.locator("summary").filter(has_text="Prepare for a conversation")
         prepare.focus()
         prepare.press("Enter")
+        expect(prepare.locator("..")).to_contain_text("How are things looking after the change of plans?")
         expect(prepare.locator("..").get_by_role("link").first).to_be_visible()
         fits()
         history = page.locator("summary").filter(has_text="History and cadence")
@@ -94,6 +95,15 @@ with sync_playwright() as playwright:
         evidence.get_by_role("link", name="View supporting memory").click()
         expect(page.get_by_role("heading", name="Saved evidence")).to_be_visible()
         expect(page.locator("main")).to_contain_text("Sent email · Gmail")
+
+        open_person("Kit Finch")
+        button("Ask or update · Kit Finch").click()
+        paste("iMessage\nMe: Morning.\nThem: All good here.")
+        button("Submit request").click()
+        page.get_by_label("Conversation date").fill("2026-11-" + day)
+        button("Continue").click()
+        expect(answer.get_by_role("link", name="View record")).to_be_visible()
+        expect(answer).not_to_contain_text("field recording")
 
         for name in ("Kit Finch", "Alexandria Rowan-Hartwell Montgomery de la Vega"):
             open_person(name)
