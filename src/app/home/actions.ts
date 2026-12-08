@@ -101,7 +101,7 @@ export async function saveHomeInput(input: ReviewedHomeInput) {
     });
     revalidatePath("/");
     revalidatePath("/moments");
-    return { saved: true as const, destination: "/moments?saved=" + encodeURIComponent(saved.id) };
+    return { saved: true as const, destination: "/moments?saved=" + encodeURIComponent(saved.id), relatedMoment:saved.relatedMoment };
   }
   if (input.kind === "conversation") {
     if (!input.relationshipId && !input.newPersonLabel?.trim()) throw new Error("Choose or name the person in this conversation.");
@@ -451,6 +451,7 @@ export async function submitHomeText(input: {
     source ? (source.speakerAttribution ? "Conversation saved. Speaker attribution is uncertain." :
       "Conversation saved. I have no distinct new takeaway to highlight.") : "Saved.";
   return { state: "saved" as const, destination: saved.destination,
+    ...("relatedMoment" in saved ? {relatedMoment:saved.relatedMoment} : {}),
     ...(savedPerson ? {dialogue:{personId:savedPerson.id,personLabel:savedPerson.personLabel,...(askOrigin ? {introductionSource:source.id} : {}),...(offerGmail ? {offeredGmail:true} : {})}} : {}),
     message:receiptText+(askOrigin ? " How did you meet?" : offerGmail ? " Would you like to review Gmail enrichment for this person?" : "") };
   }catch(cause){

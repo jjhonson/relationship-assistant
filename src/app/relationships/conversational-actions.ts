@@ -99,7 +99,7 @@ export async function saveReviewedPersonCapture(relationshipId: string, input: R
         .update(JSON.stringify([relationshipId, input.text.trim()])).digest("hex")} : {}),
     });
     revalidatePath("/moments");
-    return { saved: true as const, destination: "/moments?saved=" + encodeURIComponent(saved.id) };
+    return { saved: true as const, destination: "/moments?saved=" + encodeURIComponent(saved.id), relatedMoment:saved.relatedMoment };
   }
   throw new Error("Choose what kind of material to save.");
 }

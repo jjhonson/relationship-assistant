@@ -1,3 +1,4 @@
+import { earlierRelatedMoment, type EarlierMoment } from "./related-moment";
 import "server-only";
 import { relationshipMemoryVersion } from "./relationship-memory-version";
 import { checkWritePermission } from "./granola/write-permission";
@@ -472,7 +473,7 @@ export async function getPersonalMoment(id: string) {
   return store.moments.find((moment) => moment.id === id) ?? null;
 }
 
-export async function savePersonalMoment(input: PersonalMomentInput) {
+export async function savePersonalMoment(input: PersonalMomentInput): Promise<PersonalMoment & {relatedMoment?:EarlierMoment}> {
   validateSubmissionId(input.requestId);
   const moment = createPersonalMoment(input);
   return mutateStore((store) => {
@@ -490,8 +491,11 @@ export async function savePersonalMoment(input: PersonalMomentInput) {
       }
 
     }
+    const earlier = earlierRelatedMoment(moment,store.moments);
     store.moments.push(moment);
-    return moment;
+    if (!earlier) return moment;
+    return {...moment,relatedMoment:{id:earlier.id,day:captureLocalDay(earlier.createdAt),
+      preview:earlier.description.length > 120 ? earlier.description.slice(0,117)+"…" : earlier.description}};
   });
 }
 
