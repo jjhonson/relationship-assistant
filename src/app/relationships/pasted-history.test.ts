@@ -136,3 +136,28 @@ it("clears failed work and starts another interpretation only on explicit submis
   await learnFromPastedConversation(person.id,form("A different fictional report."));
   expect(send).toHaveBeenCalledTimes(3);
 });
+
+
+it("keeps an invalid derived fact out of both the record and its archive", async () => {
+  const response = await report("Postponed the trip","Printing").json();
+  const extraction = JSON.parse(response.output[0].content[0].text);
+  extraction.durableFacts[0].category = "unsupported";
+  response.output[0].content[0].text = JSON.stringify(extraction);
+  vi.stubGlobal("fetch", vi.fn().mockResolvedValue(Response.json(response)));
+  await expect(learnFromPastedConversation(person.id,form("A fictional malformed interpretation."))).rejects.toMatchObject({stage:"extract"});
+  expect((await getRelationship(person.id))!.sources).toEqual(person.sources);
+});
+
+it("keeps a bounded receipt and identifies omitted historical detail", async () => {
+  const response = await report("Postponed the trip","Printing").json();
+  const extraction = JSON.parse(response.output[0].content[0].text);
+  extraction.durableFacts = Array.from({length:21},(_,i) => ({...extraction.durableFacts[0],value:"Map "+i}));
+  response.output[0].content[0].text = JSON.stringify(extraction);
+  vi.stubGlobal("fetch",vi.fn().mockResolvedValue(Response.json(response)));
+  const receipt = await learnFromPastedConversation(person.id,form("Many fictional map projects."));
+  const saved = (await getRelationship(person.id))!;
+  const snapshot = saved.sources.find(s => s.id === receipt.sourceId)!.pastedObservations!;
+  expect(snapshot.facts).toHaveLength(20);
+  expect(snapshot.limited).toBe(true);
+  expect(inspectSavedEvidence(saved,receipt.sourceId)?.details).toContainEqual({label:"Historical detail",value:expect.stringContaining("unavailable")});
+});

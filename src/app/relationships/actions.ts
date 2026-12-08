@@ -1,5 +1,6 @@
 "use server";
 
+import { validatePastedObservations } from "../../../scripts/store-collections.mjs";
 import { runManualSubmission } from "@/lib/manual-submission-flight";
 import { requirePrivateAlphaRuntime } from "@/lib/private-alpha-runtime";
 
@@ -404,6 +405,9 @@ async function learnConversation(record: RelationshipRecord, formData: FormData,
         facts: result.extraction.durableFacts.filter(f => short(f.label) && short(f.value)).slice(0,20)
           .map(({category,label,value}) => ({category,label,value})),
       };
+      if (source.pastedObservations.topics.length < result.extraction.activeThreads.length ||
+          source.pastedObservations.facts.length < result.extraction.durableFacts.length) source.pastedObservations.limited = true;
+      try { validatePastedObservations(source); } catch { throw new CapturePipelineError("extract"); }
     }
     const saved=await saveInferredConversation(id, result.extraction, source, requestId, createNew ? record : undefined,
       {expectedLabel:record.personLabel,alternateName:alternative ? frame.name : undefined,otherSpeakerDigests,overlapIds:message?.overlapIds})

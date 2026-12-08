@@ -133,19 +133,21 @@ function validateGranola(person,source,seen) {
   seen.add(source.id);
 }
 
+export function validatePastedObservations(source) {
+  const data = source.pastedObservations;
+  const short = s => typeof s === "string" && s.trim() && s.length <= 500;
+  if (source.source !== "manual" || !source.id.startsWith("pasted:") || source.messageExchange ||
+      !keysOnly(data,data?.limited === true ? ["topics","facts","limited"] : ["topics","facts"]) || !Array.isArray(data.topics) || data.topics.length > 20 ||
+      data.topics.some(t => !keysOnly(t,["topic","state"]) || !short(t.topic) || !short(t.state)) ||
+      !Array.isArray(data.facts) || data.facts.length > 20 || data.facts.some(f =>
+        !keysOnly(f,factFields) || !["Family","Location","Interest","Work","Personal","Other"].includes(f.category) ||
+        !short(f.label) || !short(f.value))) throw new Error("Invalid pasted observations.");
+}
+
 function validateRelationship(person,granolaReceipts) {
   for (const source of requiredList(person, "sources")) {
     textFields(source, ["id", "source", "observedAt", "label"]);
-    if (Object.hasOwn(source,"pastedObservations")) {
-      const data = source.pastedObservations;
-      const short = s => typeof s === "string" && s.trim() && s.length <= 500;
-      if (source.source !== "manual" || !source.id.startsWith("pasted:") || source.messageExchange ||
-          !keysOnly(data,["topics","facts"]) || !Array.isArray(data.topics) || data.topics.length > 20 ||
-          data.topics.some(t => !keysOnly(t,["topic","state"]) || !short(t.topic) || !short(t.state)) ||
-          !Array.isArray(data.facts) || data.facts.length > 20 || data.facts.some(f =>
-            !keysOnly(f,factFields) || !["Family","Location","Interest","Work","Personal","Other"].includes(f.category) ||
-            !short(f.label) || !short(f.value))) throw new Error("Invalid pasted observations.");
-    }
+    if (Object.hasOwn(source,"pastedObservations")) validatePastedObservations(source);
     if (Object.hasOwn(source,"messageExchange")) {
       const m = source.messageExchange;
       const clock = value => typeof value === "string" && /^(?:[01]\d|2[0-3]):[0-5]\d$/.test(value);

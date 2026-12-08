@@ -4,3 +4,5 @@ export function validateRecordCollections(document: {
 export function validSourceReference(value: unknown): value is string;
 
 export function validGranolaLink(value:unknown): value is string;
+
+export function validatePastedObservations(source:unknown): void;

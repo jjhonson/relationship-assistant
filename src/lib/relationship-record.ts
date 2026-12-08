@@ -17,7 +17,7 @@ export type ContactFieldAssertion = {
 };
 
 export type RelationshipSource = {
-  pastedObservations?: { topics: {topic:string;state:string}[]; facts: Pick<DurableRelationshipFact,"category"|"label"|"value">[] };
+  pastedObservations?: { limited?: true; topics: {topic:string;state:string}[]; facts: Pick<DurableRelationshipFact,"category"|"label"|"value">[] };
   messageExchange?: { localTime:[string,string] | null; topics:{topic:string;state:string}[] };
   granola?: import("./granola/types").GranolaReceipt;
   id: string;

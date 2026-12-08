@@ -153,7 +153,7 @@ export function relationshipContactFields(record: RelationshipRecord, today: str
       const observations = evidenceFor(value.sourceIds, known, today).map((source): ContactObservation => ({
         id: source.id, source: source.source, label: source.label, observedAt: source.observedAt,
         ...(source.speakerAttribution || source.uncertainInteractionDate ? {uncertain:true} : {}),
-        attribution: source.observedAt === fact.lastObservedAt ? "value" : "earlier-context",
+        attribution: supportsClaim(fact,source,known) ? "value" : "earlier-context",
         ...(display.value !== value.value ? { originalValue: value.value } : {}),
       }));
       values.push({ label: field.label, ...value, value: display.value, observations });

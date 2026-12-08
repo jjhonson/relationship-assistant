@@ -24,7 +24,7 @@ export function sourceObservations(record: RelationshipRecord, source: Relations
   const facts = linkedFacts.filter(f => supportsClaim(f, source, known));
   const snapshot = source.pastedObservations;
   const topics = snapshot?.topics ?? datedSourceTopics(source);
-  const unavailable = (!snapshot && !source.messageExchange && !source.granola?.observations &&
+  const unavailable = !!snapshot?.limited || (!snapshot && !source.messageExchange && !source.granola?.observations &&
     linkedThreads.length > threads.length) || (!snapshot && linkedFacts.length > facts.length);
   return {threads, facts, topics, snapshotFacts:snapshot?.facts ?? [], unavailable};
 }

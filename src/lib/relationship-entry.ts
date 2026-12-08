@@ -61,8 +61,7 @@ export function personAnswerEvidence(record:RelationshipRecord,today:string,quer
     evidence.push({id:"e"+(evidence.length+1),label:label.slice(0,160),value,observedAt:date,sources:sources.slice(0,5),...(claimId?{claimId}:{}),...(status?{status}:{})});
   }
   function sourceRows(claim:RelationshipRecord["activeThreads"][number] | RelationshipRecord["durableFacts"][number]){
-    const {sourceIds:ids,lastObservedAt:date} = claim;
-    return [...new Set(ids)].flatMap(id=>{
+    return [...new Set(claim.sourceIds)].flatMap(id=>{
       const s=known.get(id);
       return s&&supportsClaim(claim,s,known)&&validPastDate(s.observedAt,today)?[{id:s.id,label:s.label,source:s.source,observedAt:s.observedAt}]:[];
     });
