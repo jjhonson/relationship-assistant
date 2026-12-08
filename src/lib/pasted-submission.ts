@@ -33,6 +33,16 @@ export function priorPastedReceipt(people:readonly RelationshipRecord[], input: 
 }
 
 
+export function sameDayConversationSources(record: RelationshipRecord, day: string) {
+  return record.sources.filter(source => source.observedAt === day && (
+    source.id.startsWith("pasted:") || source.granola || source.gmailImport || source.source === "transcript"
+  ));
+}
+
+export function overlapVersion(sources: readonly {id:string}[]) {
+  return JSON.stringify(sources.map(source => source.id).sort());
+}
+
 /** Exact same scoped report, including date, source and original text.
  * Not semantic deduplication, and never treats a share link as proof.
  * Legacy new-person captures bind the originally supplied person label.

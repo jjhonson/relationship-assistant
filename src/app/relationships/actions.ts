@@ -388,7 +388,7 @@ async function learnConversation(record: RelationshipRecord, formData: FormData,
     for (const fact of result.extraction.durableFacts) fact.existingFactId = "";
   }
   const saved=await saveInferredConversation(id, result.extraction, source, requestId, createNew ? record : undefined,
-    {expectedLabel:record.personLabel,alternateName:alternative ? frame.name : undefined,otherSpeakerDigests})
+    {expectedLabel:record.personLabel,alternateName:alternative ? frame.name : undefined,otherSpeakerDigests,overlapIds:message?.overlapIds})
     .catch(()=>{throw new CapturePipelineError("save");});
 
   try{

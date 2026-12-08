@@ -1,5 +1,6 @@
 import { earlierRelatedMoment, type EarlierMoment } from "./related-moment";
 import "server-only";
+import { sameDayConversationSources, overlapVersion } from "./pasted-submission";
 import { relationshipMemoryVersion } from "./relationship-memory-version";
 import { checkWritePermission } from "./granola/write-permission";
 import { pilotRequested } from "./granola/mode";
@@ -691,7 +692,7 @@ export async function commitGranolaImport(input:ImportIdentity, source:Relations
  */
 export async function saveInferredConversation(
   relationshipId: string, extraction: InteractionExtraction, source: RelationshipSource,
-  requestId?: string, initialRecord?: RelationshipRecord, guard?: { expectedLabel:string; alternateName?:string; otherSpeakerDigests:string[] },
+  requestId?: string, initialRecord?: RelationshipRecord, guard?: { expectedLabel:string; alternateName?:string; otherSpeakerDigests:string[]; overlapIds?:string },
 ) {
   validateSubmissionId(requestId);
   if (initialRecord && (!requestId || initialRecord.id !== requestId ||
@@ -730,6 +731,10 @@ export async function saveInferredConversation(
       item.observedAt===source.observedAt&&item.label===source.label&&
       item.submissionDigest===source.submissionDigest):undefined;
     if(repeated)return {relationshipId,duplicate:true as const,sourceId:repeated.id};
+    if (guard?.overlapIds !== undefined &&
+        overlapVersion(sameDayConversationSources(store.relationships[index],source.observedAt)) !== guard.overlapIds) {
+      throw new Error("Same-day sources changed during interpretation. Review the overlap again.");
+    }
     store.relationships[index] = mergeInteractionIntoRelationship(
       store.relationships[index], extraction, source,
     );

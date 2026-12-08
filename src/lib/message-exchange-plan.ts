@@ -1,11 +1,11 @@
 import type { HomeCaptureChoices, HomeCapturePlan } from "./home-direct-capture";
 import { readMessageExchange, messageOwners, messageDialogue, messageSourceLabel } from "./message-exchange";
-import { exactPreviouslyPastedConversation } from "./pasted-submission";
+import { exactPreviouslyPastedConversation, sameDayConversationSources, overlapVersion } from "./pasted-submission";
 import type { RelationshipRecord } from "./relationship-record";
 
 type Decision = Extract<HomeCapturePlan, {state:"clarify"}>
   | {state:"answer"; message:string; retainInput:true; evidence:never[]; offline:false}
-  | {state:"ready"; person:RelationshipRecord; day:string; owner:string; dialogue:string; sourceLabel:string; localTime:[string,string] | null; labels:string[]};
+  | {state:"ready"; person:RelationshipRecord; day:string; owner:string; dialogue:string; sourceLabel:string; localTime:[string,string] | null; labels:string[]; overlapIds:string};
 
 export function planMessageExchange(text:string, people:readonly RelationshipRecord[], today:string,
   ownerName:string, contextId?:string, choices:HomeCaptureChoices = {}):Decision | null {
@@ -40,9 +40,9 @@ export function planMessageExchange(text:string, people:readonly RelationshipRec
     return answer("Check the local date against the messages and select a single past day.");
   const sourceLabel = messageSourceLabel(parsed.channel);
   const exact = exactPreviouslyPastedConversation(person,{transcript:text,interactionDate:day,sourceLabel,ownerSpeaker:owner});
-  const overlap = person.sources.filter(s => s.observedAt === day && (s.id.startsWith("pasted:") || s.granola || s.gmailImport || s.source === "transcript"));
-  const overlapIds = JSON.stringify(overlap.map(s=>s.id).sort());
+  const overlap = sameDayConversationSources(person,day);
+  const overlapIds = overlapVersion(overlap);
   if (!exact && overlap.length && choices.reviewedOverlap !== overlapIds)
     return clarify("overlap","There is already a source from "+day+" ("+overlap[0].label+"). Save this exchange separately?",{relationshipId:person.id,ownerSpeaker:owner,interactionDate:day,reviewedOverlap:overlapIds});
-  return {state:"ready",person,day,owner,sourceLabel,localTime:parsed.localTime,labels:options,dialogue:messageDialogue(parsed,owner)};
+  return {state:"ready",person,day,owner,sourceLabel,overlapIds,localTime:parsed.localTime,labels:options,dialogue:messageDialogue(parsed,owner)};
 }
