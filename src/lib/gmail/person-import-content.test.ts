@@ -165,3 +165,15 @@ describe("person-scoped Gmail content retrieval", () => {
     expect(minimizePersonImportText("Hello\n-- \nAlex").body).toBe("Hello\n--\nAlex");
   });
 });
+
+it("checks the reviewed thread subject before body access and strips a signature before inference",async()=>{
+  const original=metadata("approved");
+  const changed=structuredClone(original);
+  changed.payload!.headers!.find(h=>h.name==="Subject")!.value="A different exchange";
+  const urls=mockedProvider([original],{}, {approved:changed});
+  expect((await retrievePersonImportContent("fictional",scope,candidates(original))).skipped[0].reason).toBe("changed-metadata");
+  expect(urls.some(url=>url.searchParams.get("format")==="full")).toBe(false);
+  mockedProvider([original],{approved:full(original,"See you there.\n-- \nI enjoy robotics.\nI sent the guide.")});
+  const result=await retrievePersonImportContent("fictional",scope,candidates(original));
+  expect(result.messages[0].body).toBe("See you there.");
+});

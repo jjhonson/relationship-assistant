@@ -1,3 +1,4 @@
+import { planRepresentativeEvidence } from "./evidence-planner";
 import { fetchOwnerAddress, isLookupAddress } from "./messages";
 import {
   fetchPersonImportMetadata,
@@ -21,6 +22,8 @@ export type PersonImportScope = {
 };
 
 export type PersonImportCandidate = {
+  /** Header for the expiring selection review only. Never write it to the record. */
+  reviewSubject?: string;
   providerKey: string;
   messageId: string;
   threadId: string;
@@ -105,12 +108,16 @@ function classify(
     headerValues(message, "Subject").some(isCalendarArtifactSubject) ||
     headerValues(message, "Content-Type").some((value) => /text\/calendar/i.test(value))) return null;
 
+  const subjects = headerValues(message,"Subject");
+  if (subjects.length > 1 || (subjects[0]?.length ?? 0) > 512 ||
+      /^(?:(?:re|aw):\s*)*(?:fw|fwd|forwarded):/i.test(subjects[0]?.trim() ?? "")) return null;
   // Keep the provider's precise observation time. No import-time fallback, and
   // no conversion to a local day until the display/interaction layer.
   if (!message.internalDate || !/^\d+$/.test(message.internalDate)) return null;
   const time = Number(message.internalDate);
   if (!Number.isSafeInteger(time) || time <= 0 || time > 8_640_000_000_000_000) return null;
   return {
+    reviewSubject: subjects[0]?.trim() ?? "",
     providerKey: "gmail:" + scope.mailboxAddress + ":" + message.id,
     messageId: message.id,
     threadId: message.threadId,
@@ -118,6 +125,39 @@ function classify(
     direction: sent ? "sent" : "received",
     contactAddress: sent ? to : from,
   };
+}
+
+/** Reuse the pilot's metadata-only thread selection. The import permission
+ * remains message-specific, so choose exemplars within the selected threads. */
+export function representativeMessages(items: PersonImportCandidate[], scope: PersonImportScope, limit:number) {
+  const sorted = [...items].sort((a,b) => a.observedAt.localeCompare(b.observedAt) || a.messageId.localeCompare(b.messageId));
+  if (sorted.length <= limit) return sorted;
+  const byThread = Map.groupBy(sorted, item=>item.threadId);
+  const threads = Array.from(byThread, ([id, rows])=>({
+    id, subject:rows[0].reviewSubject ?? "", firstDate:rows[0].observedAt.slice(0,10),
+    lastDate:rows.at(-1)!.observedAt.slice(0,10), messageCount:rows.length,
+    participantAddresses:[scope.mailboxAddress,...scope.confirmedAddresses], isGroupOnly:false,
+  }));
+  const recommendations = planRepresentativeEvidence(threads,scope.confirmedAddresses);
+  const picked = new Set<PersonImportCandidate>();
+  const take = (item?:PersonImportCandidate) => { if (item && picked.size < limit) picked.add(item); };
+  take(sorted.at(-1));
+  for (const rec of recommendations) {
+    const rows = byThread.get(rec.conversationId)!;
+    take(rec.role === "Early relationship anchor" ? rows[0] : rows.at(-1));
+  }
+  // A reciprocal thread is a stronger candidate for context than another
+  // single message. This is header evidence only. Keep both voices when possible.
+  const exchanges = [...byThread.values()].filter(rows=>new Set(rows.map(item=>item.direction)).size === 2)
+    .sort((a,b)=>b.at(-1)!.observedAt.localeCompare(a.at(-1)!.observedAt));
+  for (const rows of exchanges) {
+    if (picked.size >= limit) break;
+    const last = rows.at(-1)!;
+    take(last);
+    take(rows.find(item=>item.direction !== last.direction));
+  }
+  for (const item of sorted.toReversed()) take(item);
+  return sorted.filter(item=>picked.has(item));
 }
 
 /** Pure planning: no body reads, model calls, record changes or claims of contact. */
@@ -149,10 +189,7 @@ export function planPersonImport(
   const imported = new Set(previouslyImportedKeys);
   const eligible = [...byId.values()].filter((item): item is PersonImportCandidate => item !== null);
   const newCandidates = eligible.filter((item) => !imported.has(item.providerKey));
-  const compare = (a: PersonImportCandidate, b: PersonImportCandidate) =>
-    a.observedAt.localeCompare(b.observedAt) || a.messageId.localeCompare(b.messageId);
-  const candidates = newCandidates.sort((a, b) => compare(b, a))
-    .slice(0, PERSON_IMPORT_MESSAGE_LIMIT).sort(compare);
+  const candidates = representativeMessages(newCandidates, scope, PERSON_IMPORT_MESSAGE_LIMIT);
 
   return {
     scope,
