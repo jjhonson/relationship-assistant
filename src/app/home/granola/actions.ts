@@ -22,7 +22,7 @@ export type GranolaView =
   | {kind:"choice";handle:string;suggested:string;until:number}
   | {kind:"checked";message:string}
   | {kind:"review";handle:string;until:number;person:string;title:string;day:string;scheduledDay:string;timedDay:string;needsSpeaker:boolean;ownerLabel:string;otherLabel:string;range:{from:string;to:string}|null;partial:boolean;count:number}
-  | {kind:"permission";handle:string;day:string;person:string;model:string;title:string;count:number;partial:boolean;until:number;fixture:boolean}
+  | {kind:"permission";handle:string;day:string;person:string;model:string;title:string;count:number;range:Review["pick"]["window"];until:number;fixture:boolean}
   | {kind:"large";handle:string;suggestedStart:string;modelLimit?:"size"|"private"}
   | {kind:"overlap";message:string}
   | {kind:"saved";day:string;href:string;person:string;takeaways:{label:string;value:string}[]}
@@ -128,7 +128,7 @@ function offerPermission(session:Session,review:TargetReview,day:string,speaker:
     suggestedStart:review.modelLimit.start,modelLimit:review.modelLimit.reason};
   const handle=session.put({...review,offer:{day,speaker,model}});
   return {kind:"permission",handle,day,person:review.expectedLabel,model,title:review.title,count:review.count,
-    partial:!!review.pick.window,until:review.until,fixture:session.fictional};
+    range:review.pick.window,until:review.until,fixture:session.fictional};
 }
 async function prepareReview(session:Session,review:Review,person:RelationshipRecord,today:string,current:()=>void):Promise<GranolaView> {
   const target:TargetReview={...review,kind:"review",personId:person.id,expectedLabel:person.personLabel,expectedVersion:relationshipMemoryVersion(person)};

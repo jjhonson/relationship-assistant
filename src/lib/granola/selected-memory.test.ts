@@ -238,3 +238,20 @@ it("checks an actual ordinary pasted save as an overlap and fulfills its promise
   expect(person.actionableMemoryFeedback?.some(f=>f.sourceIds.includes(past.sourceId) && f.completionEvidence?.sourceId===person.sources.at(-1)?.id)).toBe(true);
   expect(model).toHaveBeenCalledTimes(1);
 });
+
+it("allows only one model request when two private sessions approve the same meeting concurrently",async()=>{
+  const first=await offered();
+  let entered!:()=>void,release!:()=>void;
+  const started=new Promise<void>(resolve=>{entered=resolve;}),pending=new Promise<void>(resolve=>{release=resolve;});
+  model.mockImplementationOnce(async(_epoch,body)=>{entered();await pending;return fixtureModelPost(body);});
+  const saving=saveGranola(first.handle,first.day,true,true);
+  await started;
+  try {
+    browser.cookies.clear(); // A second browser cookie jar.
+    const second=await offered();
+    expect((await saveGranola(second.handle,second.day,true,true)).kind).toBe("error");
+    expect(writes).toBe(0);expect(model).toHaveBeenCalledTimes(1);
+  } finally {release();}
+  expect((await saving).kind).toBe("saved");
+  expect(writes).toBe(1);expect(model).toHaveBeenCalledTimes(1);
+});

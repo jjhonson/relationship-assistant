@@ -152,7 +152,8 @@ export default function GranolaImport({available,fictional,modeled}:{available:b
     </form>}
     {view?.kind==="permission" && <div className="space-y-3">
       <h2 className="font-semibold">{view.title}</h2>
-      <p>{view.person} · {view.day} · {view.count} turns · {view.partial ? "Selected passage" : "Complete meeting"}</p>
+      <p>{view.person} · {view.day} · {view.count} turns · {view.range ? "Selected passage" : "Complete meeting"}</p>
+      {view.range && <p>Selected UTC interval · {view.range.from} to {view.range.to}</p>}
       <p>{view.fixture ? "This rehearsal simulates" : "Allow one request to"} OpenAI {view.model} to interpret the encounter date and these two speakers’ turns.
         Save the derived observations and a source receipt to this relationship.</p>
       <p>{view.fixture ? "The rehearsal makes no external request." : "OpenAI may charge for this request. Provider retention depends on your account."}</p>
