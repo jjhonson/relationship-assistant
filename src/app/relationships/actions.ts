@@ -300,7 +300,10 @@ async function learnConversation(record: RelationshipRecord, formData: FormData,
   const ownerSpeaker = message?.owner ?? selectedOwner;
   const turns = message ? message.dialogue : frame && attributedMeeting(frame, ownerSpeaker, ownerName);
   if (frame && !turns || !message && !frame && ownerSpeaker || interactionDate > today) throw new CapturePipelineError("validate");
-  const observations = turns != null ? extractAttributedTurns(turns) : null;
+  // Indented continuations keep clipboard paragraphs within their original turn
+  // for the interpreter. The offline sentence grammar consumes one line per turn.
+  const grammarTurns = message ? message.dialogue.replace(/\n  [ \t]*/g, " ") : turns;
+  const observations = grammarTurns != null ? extractAttributedTurns(grammarTurns) : null;
   const email = introducedEmail(transcript);
   if (!message && !frame && !email && needsSpeakerLabels(transcript,record.personLabel,ownerName)) throw new CapturePipelineError("validate");
   const headerDay = frame ? meetingExportDay(frame.date || frame.headerDate,today) : email ? introducedEmailDate(email.dateText, today) : meetingHeaderDay(transcript, today);

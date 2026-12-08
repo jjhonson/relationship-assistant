@@ -298,14 +298,14 @@ describe("selected message through the ordinary manual composer",()=>{
     const model=vi.fn(async(_url:unknown,options:RequestInit)=>{
       const request=JSON.parse(String(options.body));
       expect(request.store).toBe(false);
-      expect(request.input).toContain("Them: I cancelled my trip to the cabin.");
+      expect(request.input).toContain("Them: I cancelled my trip to the cabin.\n  The weather changed!");
       expect(request.input).not.toMatch(/Quoted Person|WhatsApp with|token@example|09:10/);
       return new Response(JSON.stringify({output:[{content:[{type:"output_text",text:JSON.stringify({
         summary:"",durableFacts:[],relationshipContexts:[],relationshipRoles:[],tags:[],openLoops:[],completedCommitments:[],
         activeThreads:[{existingThreadId:"cabin",topic:"Trip to the cabin",state:"Cancelled the trip to the cabin",whyItMatters:"",nextChangeSignal:""}],stewardshipOpportunities:[],unknowns:[]})}]}]}));
     });
     vi.stubGlobal("fetch",model);
-    const text="WhatsApp with Rowan Vale\n11/26/2025, 09:10 - Me: I am building a wind harp.\n11/26/2025, 09:11 - Rowan Vale: I cancelled my trip to the cabin.\n11/26/2025, 09:12 - Me: Quoted Person said: token@example.test";
+    const text="WhatsApp with Rowan Vale\n11/26/2025, 09:10 - Me: I am building a wind harp.\n11/26/2025, 09:11 - Rowan Vale: I cancelled my trip to the cabin.\nThe weather changed!\n11/26/2025, 09:12 - Me: Quoted Person said: token@example.test";
     const request={submissionId:randomUUID()};
     const saved=await submit(text,request);
     expect(saved).toMatchObject({state:"saved"});

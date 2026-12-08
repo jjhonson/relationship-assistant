@@ -17,7 +17,7 @@ describe("a deliberately copied direct exchange", () => {
     expect(plan(raw)).toMatchObject({state:"clarify",field:"channel"});
     expect(plan("WhatsApp\n"+raw)).toMatchObject({state:"ready",day:"2026-11-26",owner:"Me",
       localTime:["09:10","09:11"],sourceLabel:"Manually pasted WhatsApp exchange",
-      dialogue:"Me: I am building a wind harp.\nThem: I enjoy field recording!"});
+      dialogue:"Me: I am building a wind harp.\nThem: I enjoy field\n  recording!"});
     expect(plan("iMessage with Rowan Vale on 2026-11-26\nThem: How are you?\nMe: Fine.")).toMatchObject({state:"ready",day:"2026-11-26",localTime:null});
   });
   it("asks for the missing date, pair or attribution and rejects inconsistent evidence", () => {
@@ -36,8 +36,8 @@ describe("a deliberately copied direct exchange", () => {
     expect(planMessageExchange("WhatsApp\n"+raw,[rowan,namesake],"2026-12-01","Owner")).toMatchObject({field:"person"});
   });
   it("withholds a whole quoted turn, forwarded text, notices and contact details", () => {
-    const text = "WhatsApp\n"+raw+"\n11/26/2026, 09:12 - Me: Forwarded\nMy child’s name is Ash.\n11/26/2026, 09:13 - Rowan Vale: > I work at Clay Studio.\n11/26/2026, 09:14 - Me: <Media omitted>\n11/26/2026, 09:15 - Rowan Vale: Contact redacted@example.test";
-    expect(plan(text)).toMatchObject({state:"ready",dialogue:"Me: I am building a wind harp.\nThem: I enjoy field recording!"});
+    const text = "WhatsApp\n"+raw+"\n11/26/2026, 09:12 - Me: Forwarded\nMy child’s name is Ash.\n11/26/2026, 09:13 - Rowan Vale: > I work at Clay Studio.\n11/26/2026, 09:14 - Me: <Media omitted>\n11/26/2026, 09:15 - Rowan Vale: Contact redacted@example.test\n11/26/2026, 09:16 - Rowan Vale: ‘I don't like the film.’";
+    expect(plan(text)).toMatchObject({state:"ready",dialogue:"Me: I am building a wind harp.\nThem: I enjoy field\n  recording!"});
     expect(plan("SMS with Kit Finch\nMe: Forwarded\nThem: I enjoy ceramics.")).toMatchObject({state:"answer"});
   });
 });

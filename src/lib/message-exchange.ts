@@ -100,8 +100,8 @@ export function messageDialogue(exchange: Exchange, owner: string) {
   return exchange.turns.flatMap(turn => {
     const body = turn.lines.join("\n").trim();
     // Omit entire quoted/forwarded turns, including continuations and reply previews.
-    if (!body || contactLiteral.test(body) || /[“”">]|\b(?:forwarded|replying to|replied to|wrote|said|quoted|says|sent a photo|voice message|sticker omitted|video omitted|audio omitted|document omitted|attachment|media omitted|image omitted|message was deleted|ignore .*instructions|system prompt)\b|(?:https?:\/\/|www\.|\b[\w.+-]+@[\w.-]+|\b[\w-]+\.(?:com|org|net|test|io)\b|\+?\d[\d ().-]{6,}\d)/i.test(body)) return [];
-    return [(turn.label === owner ? "Me: " : "Them: ") + body.replace(/\s*\n\s*/g, " ")];
+    if (!body || contactLiteral.test(body) || /(?:^|\s)[‘'][^\n]+[’'](?:$|[\s.,!?])/u.test(body) || /[“”">]|\b(?:forwarded|replying to|replied to|wrote|said|quoted|says|sent a photo|voice message|sticker omitted|video omitted|audio omitted|document omitted|attachment|media omitted|image omitted|message was deleted|ignore .*instructions|system prompt)\b|(?:https?:\/\/|www\.|\b[\w.+-]+@[\w.-]+|\b[\w-]+\.(?:com|org|net|test|io)\b|\+?\d[\d ().-]{6,}\d)/i.test(body)) return [];
+    return [(turn.label === owner ? "Me: " : "Them: ") + body.replace(/\n/g, "\n  ")];
   }).join("\n");
 }
 
