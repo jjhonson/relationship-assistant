@@ -53,10 +53,17 @@ test("hash comparison is independent of object key order but respects array orde
   reordered.relationships[0] = { personLabel: first.personLabel, ...first };
   assert.equal(documentDigest(fixture), documentDigest(reordered));
   const second = {
-    ...first, sources:first.sources.filter(source=>!source.granola), durableFacts:first.durableFacts.filter(f=>!f.id.startsWith("granola:")), id: "88888888-8888-4888-8888-888888888888", personLabel: "Fictional Tom"
+    ...first,
+    sources: first.sources.filter(source => !source.granola && !source.submissionDigest),
+    durableFacts: first.durableFacts.filter(fact => !fact.id.startsWith("granola:")),
+    id: "88888888-8888-4888-8888-888888888888", personLabel: "Fictional Tom",
   };
   assert.notEqual(documentDigest({...fixture, relationships: [first, second]}),
     documentDigest({...fixture, relationships: [second, first]}));
+  const copiedReceipt = first.sources.find(source => source.messageExchange);
+  assert.throws(() => documentDigest({...fixture, relationships: [first, {
+    ...second, sources: [...second.sources, copiedReceipt],
+  }]}), /duplicate submission identity/);
 });
 
 test("incorrect passphrase and tampered encrypted content fail authentication", () => {
