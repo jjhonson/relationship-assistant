@@ -49,7 +49,7 @@ describe("supported outcomes in preparation", () => {
   it.each(["Probably completed the trip","Likely completed the trip","Apparently completed the trip",
     "Reportedly completed the trip","A friend said they completed the trip","If they completed the trip",
     "They have not completed the trip","They seem to have completed the trip","Wondering if they returned from the trip",
-    "They completed the trip planning checklist"])("leaves the outcome open for %s", state => {
+    "They completed the trip planning checklist","They completed the trip proposal","Did not go if the flight was delayed"])("leaves the outcome open for %s", state => {
     expect(prep(state)).not.toContain("What stood out");
     expect(prep(state)).toMatch(/How are things|How are plans/);
   });

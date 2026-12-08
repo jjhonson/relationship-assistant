@@ -49,11 +49,11 @@ export function planFollowUp(topic: string, state: string, observed: string, tod
   const wording = trip?.state ?? state;
   const event = /\b(?:trip|visit|travel|race|conference|vacation|holiday|outing|journey)\b/i.test(subject+" "+wording);
   if (!event) return;
-  if (uncertainOutcome.test(wording) && !/^(?:did not go|didn['’]t go)\b/i.test(wording))
+  if (uncertainOutcome.test(wording.replace(/^(?:did not go|didn['’]t go)\b/i,"")))
     return "How are things looking for the "+subject+"?";
   if (/\b(?:cancel(?:ed|led)|postponed|called off|reschedul(?:ed|ing)|no longer|decided against|changed plans|didn['’]t go|did not go)\b/i.test(wording))
     return "How are things looking after the change of plans?";
-  if (/^(?:(?:I|they|he|she|we|the group)\s+)?(?:(?:have|has|had)\s+)?(?:returned from|got back from|went on|finished|completed|back from) (?:the |a |my |their |her |his )?(?:[\p{L}-]+ ){0,2}(?:trip|visit|race|conference|vacation|holiday|outing|journey)\b/iu.test(wording) &&
+  if (/^(?:(?:I|they|he|she|we|the group)\s+)?(?:(?:have|has|had)\s+)?(?:returned from|got back from|went on|finished|completed|back from) (?:the |a |my |their |her |his )?(?:[\p{L}-]+ ){0,2}(?:trip|visit|race|conference|vacation|holiday|outing|journey)(?: to (?:[\p{L}-]+ ){0,2}[\p{L}-]+)?(?: (?:yesterday|last (?:week|month)))?[.!]?$/iu.test(wording.trim()) &&
       !/\b(?:book(?:ing|ed)?|reservation|planning|checklist|preparations?|registration)\b/i.test(wording) && !wording.includes("?")) return "What stood out about the "+subject+"?";
   if (/\b(?:returned from|got back from|completed|finished)\b/i.test(wording)) return "How are things looking for the "+subject+"?";
   if (!/\b(?:plans?|planning|planned|hopes?|scheduled|going|heading|travel(?:l)?ing)\b/i.test(wording)) return;
