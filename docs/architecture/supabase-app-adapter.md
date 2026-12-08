@@ -1,4 +1,6 @@
-# Server-side Supabase adapter (draft, fictional development only)
+# Server-side Supabase adapter
+
+For the current runtime and recovery entry points, see the [runbook index](../../README.md#running-and-recovering-the-private-alpha). The initial rollout notes below describe November 2026.
 
 Parent: [database foundation PR #72](https://github.com/jjhonson/relationship-assistant/pull/72), Issue #54. This change is **not a completed data migration, independent backup, or real-contact cutover**.
 

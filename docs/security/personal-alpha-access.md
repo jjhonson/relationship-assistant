@@ -1,5 +1,7 @@
 # Personal-alpha access and privacy gate
 
+For the current runtime and recovery entry points, see the [runbook index](../../README.md#running-and-recovering-the-private-alpha). The initial rollout notes below describe November 2026.
+
 **Status:** database permission audit passed; owner confirmed forwarded port 3000 is Private on Nov 26. Signed-out access test, data isolation acceptance, backup cadence and real-data authorization remain outstanding. This does not authorize real data.
 
 ## Trust boundaries

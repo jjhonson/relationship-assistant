@@ -6,7 +6,17 @@
 
 We have interesting experiences, conversations and ideas. We also know people who might appreciate them. Relationship Assistant explores the missing step between remembering those things and actually connecting with someone. It should help with the work, not manufacture obligations or send messages on anyone's behalf.
 
-> **Status:** Active, public development. This is a personal-alpha prototype, not a deployed service. Home reads the same private local store as `/relationships`, replacing the old static demo contact list, but the store is **not yet a durable database**. No real people's data or secrets belong in this repository.
+## Running and recovering the private alpha
+
+| Task | Current entry point |
+| --- | --- |
+| Run fictional acceptance | Use Node 24 and the lockfile. The [release rehearsal](docs/product/relationship-depth-outcomes.md) starts an isolated fictional app on loopback and exercises the selected import and conversation flows at both widths. |
+| Open the existing personal runtime | Use the existing owner-only tunnel and reviewed production profile. See the [personal runtime instructions](docs/security/personal-granola-import.md) and [access boundary](docs/security/personal-alpha-access.md). Keep the private runtime separate from the fictional rehearsal. |
+| Diagnose a failed import | Check the reported stage and selected person, source, date and consent. After an uncertain save, inspect that person's history or reopen the same submission for its receipt before authorizing another interpretation. See the [selected Granola](docs/security/personal-granola-import.md) and [person-first Gmail](docs/security/personal-gmail-import.md) guides. Diagnostics should contain only stage, duration and error category. |
+| Recover or check a backup | Follow the [encrypted recovery procedure](docs/architecture/encrypted-recovery.md). Restore to an empty independent destination and verify the digest. The owner chooses offsite frequency. |
+| Check a code change | Run locked lint, tests, geography checks, build, typecheck and `npm run architecture:check`. The dependency check covers literal runtime imports, exports and requires in tracked application, fixture and script modules. Type-only dependencies are erased. |
+
+The development history below records earlier release stages. Use the linked runbooks above for current operations.
 
 ## What's working
 
@@ -36,7 +46,7 @@ Next.js (App Router), TypeScript, Tailwind CSS, Vitest.
 Requires Node.js ^22.12.0, ^24.0.0, or >=26.0.0.
 
 ```bash
-npm install
+npm ci
 npm run dev        # http://localhost:3000
 ```
 
