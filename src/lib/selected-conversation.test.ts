@@ -43,7 +43,7 @@ describe("selected turn contract",()=>{
     });
     await expect(interpret(send)).rejects.toThrow();expect(send).toHaveBeenCalledTimes(1);
   });
-  it.each(["x ".repeat(33_000),"海 ".repeat(32_000),"password = example","Bearer fiction", "https://example.test/?token=sk-fictitious"])("withholds over-budget or private input %# before transfer",async text=>{
+  it.each(["x ".repeat(33_000),"海 ".repeat(32_000),"password = example","Bearer fiction","My passphrase is a fictional example","Authorization: Basic ZmljdGlvbg==","xoxb-demo","https://example.test/?token=sk-fictitious"])("withholds over-budget or private input %# before transfer",async text=>{
     const send=vi.fn();
     await expect(interpret(send,[{actor:"me",text}])).rejects.toThrow();
     expect(send).not.toHaveBeenCalled();
@@ -114,6 +114,9 @@ it("normalizes Unicode and escaped dialogue without moving citations and withhol
   expect(selectedObservations(claims,p.turns,"Rowan").extraction.durableFacts).toEqual([]);
   expect(()=>selectedObservations({observations:[{turn:1,kind:"Interest",topic:"",value:"contact omitted"}]},p.turns,"Rowan")).toThrow();
   expect(()=>prepareSelectedRequest(day,[{actor:"me",text:"Go to example.org with password = fiction"}])).toThrow(/passage/);
+  // Long unbroken Unicode must reach the bounded tokenizer/byte checks even
+  // when it contains no address. Do not scan every possible mailbox prefix.
+  expect(()=>prepareSelectedRequest(day,[{actor:"me",text:"海".repeat(40_000)}])).toThrow(/passage/);
   expect(p.binding).not.toBe(prepareSelectedRequest("2026-11-21",input).binding);
 });
 

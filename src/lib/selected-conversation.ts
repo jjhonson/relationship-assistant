@@ -36,10 +36,10 @@ export class SelectionLimit extends Error {
 export const selectedLimits={input:32768,output:2048,framing:2048,bytes:98304,turns:500,responseBytes:32768,modelMs:60_000} as const;
 setMergeCacheSize(0);
 const withheld="[contact omitted]";
-const secretLiteral = /\b(?:not_[a-z0-9]{14}\b|[a-f\d]{8}-(?:[a-f\d]{4}-){3}[a-f\d]{12}\b|sk-|sb_secret_|gh[pousr]_|github_pat_|AKIA[A-Z0-9]{16}|-----BEGIN [A-Z ]*PRIVATE KEY|Bearer\s+|(?:api[_ -]?key|password|access[_ -]?token|secret)\s*[:=])|[a-z\d_-]{40,}/i;
+const secretLiteral = /\b(?:not_[a-z0-9]{14}\b|[a-f\d]{8}-(?:[a-f\d]{4}-){3}[a-f\d]{12}\b|sk-|sb_secret_|gh[pousr]_|github_pat_|xox[baprs]-|AKIA[A-Z0-9]{16}|-----BEGIN [A-Z ]*PRIVATE KEY|Bearer\s+|authorization\s*[:=]\s*Basic\s+|(?:api[_ -]?key|pass(?:word|phrase)|access[_ -]?token|secret(?:[_ -]?(?:access[_ -]?)?key)?)\s*(?:[:=]|\bis\b))|[a-z\d_-]{40,}/i;
 // Omit the entire utterance, including a URL's credentials/query or adjacent
 // prose. An index and actor survive, but this turn cannot support any claim.
-const contactLiteral = /(?:[\p{L}\p{N}._%+'-]+@[\p{L}\p{N}.-]+\.[\p{L}]{2,}|\b(?:[a-z][a-z0-9+.-]*:\/\/|www\.|mailto:)|\b(?:[a-z0-9-]+\.)+(?:com|org|net|edu|gov|io|dev|app|test)\b)/iu;
+const contactLiteral = /(?:[\p{L}\p{N}._%+'-]@[\p{L}\p{N}.-]+\.[\p{L}]{2,}|\b(?:[a-z][a-z0-9+.-]*:\/\/|www\.|mailto:)|[a-z0-9]\.(?:com|org|net|edu|gov|io|dev|app|test)\b)/iu;
 const privateOutput=(s:string)=>secretLiteral.test(s) || contactLiteral.test(s) || s.toLowerCase().includes("contact omitted");
 const invalid = () => new Error("The selected interpretation could not be validated.");
 export function prepareSelectedRequest(day:string, turns:SelectedTurn[]) {
