@@ -1023,8 +1023,8 @@ export async function retractRoleUpdate(id: string) {
   });
 }
 
-export async function homeAttention(userLabel: string) {
-  const store = await readStore();
+export async function homeAttention(userLabel: string, forRender = false) {
+  const store = forRender ? await readRenderStore() : await readStore();
   return {people:store.relationships, opportunities:selectHomeOpportunities(store.relationships,userLabel,3,relationshipToday(),store.roleAcceptances)};
 }
 
