@@ -80,7 +80,7 @@ with sync_playwright() as playwright:
         page.get_by_role("link", name="View saved source").click()
         page.wait_for_url(lambda url: "/relationships/" in url and "evidence=" in url)
         expect(page.get_by_role("heading", name="Saved evidence")).to_be_visible()
-        expect(page.get_by_text("bring the folding map", exact=False).first).to_be_visible()
+        expect(page.get_by_role("listitem").filter(has_text="Promise reported at this meeting · You: bring the folding map")).to_be_visible()
         full_evidence = page.url
         page.goto(origin)
         button("Prepare for a conversation").click()
