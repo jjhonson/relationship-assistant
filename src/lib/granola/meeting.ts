@@ -62,12 +62,14 @@ export function reviewedDay(supported:string, chosen:string, today:string, evide
   return chosen;
 }
 export const factKey = (fact:{category:string;label:string;value:string})=>digest([fact.category,fact.label,fact.value]);
-export function evidenceSpans(turns:Turn[], kept:{category:string;label:string;value:string}[]):GranolaSpan[] {
+export function evidenceSpans(turns:Turn[], kept:{category:string;label:string;value:string}[], factTurnIndices?:readonly number[]):GranolaSpan[] {
   const wanted = new Set(kept.map(factKey)), result:GranolaSpan[]=[];
-  for (const t of turns) {
+  for (const [index,t] of turns.entries()) {
     if (t.role!=="them" || !t.start || !t.end || t.start>=t.end || Date.parse(t.end)-Date.parse(t.start)>60_000 ||
         t.text.length>600 || turns.some(o=>o!==t && (!o.start || !o.end || (o.start<t.end! && o.end>t.start!)))) continue;
-    for (const fact of extractAttributedTurns("Them: "+t.text.replace(/\s+/gu," ").trim()).extraction.durableFacts) {
+    const supported=factTurnIndices ? kept.filter((_,i)=>factTurnIndices[i]===index) :
+      extractAttributedTurns("Them: "+t.text.replace(/\s+/gu," ").trim()).extraction.durableFacts;
+    for (const fact of supported) {
       const claim=factKey(fact);
       if (wanted.delete(claim)) result.push({from:t.start,to:t.end,turn:digest(t),claim});
       if (result.length===8) return result;

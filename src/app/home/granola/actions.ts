@@ -4,7 +4,7 @@ import { randomUUID } from "node:crypto";
 import { revalidatePath } from "next/cache";
 import { captureLocalDay } from "@/lib/capture-calendar";
 import { conversationTakeaways } from "@/lib/conversation-takeaways";
-import { interpretSelectedConversation } from "@/lib/selected-conversation";
+import { interpretSelectedConversation, selectedRequest, SelectionLimit, type SelectedTurn } from "@/lib/selected-conversation";
 import { withSelectedPermission } from "@/lib/granola/write-permission";
 import { extractAttributedTurns } from "@/lib/meeting-observations";
 import { listRelationships,inspectGranolaImport,commitGranolaImport } from "@/lib/relationship-store";
@@ -12,7 +12,7 @@ import {relationshipMemoryVersion} from "@/lib/relationship-memory-version";
 import { reviewedMeetingCompletionTokens } from "@/lib/commitment-evidence";
 import { commitmentCompletionCandidates, type RelationshipRecord,type RelationshipSource } from "@/lib/relationship-record";
 import { savedEvidenceHref } from "@/lib/attention-evidence";
-import { GranolaError, TooLarge, instant } from "@/lib/granola/reader";
+import { GranolaError, TooLarge, instant, type Turn } from "@/lib/granola/reader";
 import { digest,evidenceSpans,factKey,matchesAttendee,noteBinding,headerBinding,reviewMetadata,reviewedDay,reviewTurns } from "@/lib/granola/meeting";
 import { eligibleCorrespondents,granolaReceiptFor } from "@/lib/granola/receipts";
 import { openSession,endSession,granolaSession,type Review } from "@/lib/granola/session";
@@ -23,7 +23,7 @@ export type GranolaView =
   | {kind:"checked";message:string}
   | {kind:"review";handle:string;until:number;person:string;title:string;day:string;scheduledDay:string;timedDay:string;needsSpeaker:boolean;ownerLabel:string;otherLabel:string;range:{from:string;to:string}|null;partial:boolean;count:number}
   | {kind:"permission";handle:string;day:string;person:string;model:string;title:string;count:number;partial:boolean;until:number;fixture:boolean}
-  | {kind:"large";handle:string;suggestedStart:string}
+  | {kind:"large";handle:string;suggestedStart:string;modelLimit?:"size"|"private"}
   | {kind:"overlap";message:string}
   | {kind:"saved";day:string;href:string;person:string;takeaways:{label:string;value:string}[]}
   | {kind:"error";message:string};
@@ -61,6 +61,9 @@ export async function listGranola(before:string, more?:string, challenge?:string
     }),next:cursor ? session.put({kind:"page",before:page.before,cursors:[...page.cursors,cursor]}) : null};
   });
 }
+function selectedTurns(turns:Turn[]):SelectedTurn[] {
+  return turns.map(t=>({actor:t.role==="me"?"me":"them",text:t.text}));
+}
 export async function selectGranola(handle:string, from?:string) {
   return attempt(async()=>{
     const session=await granolaSession();
@@ -93,6 +96,15 @@ export async function selectGranola(handle:string, from?:string) {
       const review:Review={pick,identity,metadata,legacyMetadata:noteBinding(note),digest:reviewed.digest,supportedDay:reviewed.day,days:reviewed.days,
         needsSpeaker:reviewed.needsSpeaker || !matches.length,otherLabel:reviewed.otherLabel,ownerLabel:reviewed.ownerLabel,
         scheduledDay:reviewed.scheduledDay,timedDay:reviewed.timedDay,count:turns.length,title:note.title,until:Math.min(session.until,Date.now()+600_000)};
+      if (session.model) {
+        // Preflight locally so even a source below the reader's larger limit
+        // can be narrowed. A duplicate can still open its old receipt.
+        try {selectedRequest(reviewed.day || today,selectedTurns(turns));}
+        catch(error) {
+          if (!(error instanceof SelectionLimit)) throw error;
+          review.modelLimit={reason:error.reason,start:turns.find(t=>t.start)?.start?.slice(0,16) ?? ""};
+        }
+      }
       if (!matches.length) {
         const candidates=eligibleCorrespondents(people,identity,today);
         if (!candidates.length) throw new GranolaError("No existing relationship fits the available participant evidence. Skip this meeting.");
@@ -112,6 +124,8 @@ type TargetReview=Review & {kind:"review";personId:string;expectedVersion:string
 function offerPermission(session:Session,review:TargetReview,day:string,speaker:boolean):GranolaView {
   const model=session.model;
   if (!model || !session.send) throw new GranolaError("Selected interpretation is unavailable.");
+  if (review.modelLimit) return {kind:"large",handle:session.put({kind:"passage",pick:review.pick}),
+    suggestedStart:review.modelLimit.start,modelLimit:review.modelLimit.reason};
   const handle=session.put({...review,offer:{day,speaker,model}});
   return {kind:"permission",handle,day,person:review.expectedLabel,model,title:review.title,count:review.count,
     partial:!!review.pick.window,until:review.until,fixture:session.fictional};
@@ -199,7 +213,9 @@ async function finishReview(handle:string,chosenDay:string,confirmSpeaker:boolea
       } catch(error) {session.forget(handle);throw error;}
     }
     const note=await verifyMetadata();
-    const speakerReview=review.needsSpeaker ? "confirmed-pair" : "named-pair";
+    const speakerReview=review.needsSpeaker ? "confirmed-pair" as const : "named-pair" as const;
+    const sourceBinding={range:window,speakerReview,url:note.url,
+      ...(review.supportedDay ? {} : {encounterDateReview:"owner-confirmed" as const})};
     const input={scope:session.scope,noteId:id,version,personId:review.personId,...review.identity,day,metadata:review.metadata,legacyMetadata:review.legacyMetadata,
       digest:digest([review.digest,review.personId,day,speakerReview])};
     const prior=await inspectGranolaImport(input,today);
@@ -220,6 +236,7 @@ async function finishReview(handle:string,chosenDay:string,confirmSpeaker:boolea
       } catch(error) {session.forget(handle);throw error;}
     }
     async function interpretAndCommit(permission?:object) {
+      const {turns,checked}=await readReviewedTurns();
       // A different session may have finished between the first inspection and
       // the exclusive model lease. Recheck before disclosing or spending.
       if (permission) {
@@ -229,10 +246,9 @@ async function finishReview(handle:string,chosenDay:string,confirmSpeaker:boolea
         if (latest.kind==="overlap" || relationshipMemoryVersion(latest.person)!==review.expectedVersion)
           throw new GranolaError("The earlier encounter or relationship changed. Review it again.");
       }
-      const {turns,checked}=await readReviewedTurns();
       checkReview();
       const local=permission && session.send ? await interpretSelectedConversation(day,
-        turns.map(t=>({actor:t.role==="me"?"me":"them",text:t.text})),prior.person.personLabel,session.send,session.signal)
+        selectedTurns(turns),prior.person.personLabel,session.send,session.signal)
         .catch(()=>{throw new GranolaError("Interpretation did not complete within the approved limits. Nothing was saved. Review the meeting or a shorter passage before trying again.");}) :
         extractAttributedTurns(checked.text);
       checkReview();
@@ -241,10 +257,10 @@ async function finishReview(handle:string,chosenDay:string,confirmSpeaker:boolea
         token,commitment:loop.commitment,owner:loop.owner,latestPromiseDay,withdrawn:!!historyItem}));
       extraction.completedCommitmentTokens=reviewedMeetingCompletionTokens(checked.text,prior.person.personLabel,day,candidates);
       const source:RelationshipSource={id:"granola:"+randomUUID(),source:"transcript",label:"Granola conversation",observedAt:day,
-        ownerObservations:local.owner,granola:{scope:session.scope,noteId:id,version,range:window,digest:input.digest,relationshipId:prior.person.id,
-          ...(review.supportedDay ? {} : {encounterDateReview:"owner-confirmed" as const}),
+        ownerObservations:local.owner,granola:{scope:session.scope,noteId:id,version,...sourceBinding,digest:input.digest,relationshipId:prior.person.id,
           ...(review.identity.confirmedName===undefined ? {} : {correspondentReview:"owner-confirmed" as const}),
-          observations:{metadata:review.metadata,threads:[],promises:[]},speakerReview,importedAt:new Date().toISOString(),url:note.url,spans:review.identity.confirmedName!==undefined ? [] : evidenceSpans(turns,extraction.durableFacts)}};
+          observations:{metadata:review.metadata,threads:[],promises:[]},importedAt:new Date().toISOString(),spans:review.identity.confirmedName!==undefined ? [] : evidenceSpans(turns,extraction.durableFacts,
+            "factTurnIndices" in local ? local.factTurnIndices as number[] : undefined)}};
       const committed=await commitGranolaImport(input,source,extraction,today,review.expectedVersion,checkReview,
         permission ? readReviewedTurns : verifyMetadata,permission);
       return committed;
@@ -253,7 +269,7 @@ async function finishReview(handle:string,chosenDay:string,confirmSpeaker:boolea
       if (!session.model) return interpretAndCommit();
       if (!session.send) throw new GranolaError("No approved interpreter is available.");
       try {
-        return await withSelectedPermission(input,review.expectedVersion,session.epoch,!session.fictional,checkReview,interpretAndCommit);
+        return await withSelectedPermission(handle,input,review.expectedVersion,sourceBinding,interpretAndCommit);
       } catch(error) {
         // Never replay an uncertain charge or write from the same offer.
         session.forget(handle);

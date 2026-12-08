@@ -658,7 +658,7 @@ export async function commitGranolaImport(input:ImportIdentity, source:Relations
     today:string, expectedRecordVersion:string, checkAuthorization:()=>void, verifyProvider:()=>Promise<unknown>, permission?:object) {
   const guard=()=>{
     if (pilotRequested() || (process.env.RA_DATASET_MODE==="personal" && !permission)) throw new GranolaError("Granola memory writes are disabled in this profile.");
-    if (permission) checkWritePermission(permission,input,expectedRecordVersion);
+    if (permission) checkWritePermission(permission,input,expectedRecordVersion,source.granola);
     checkAuthorization();
   };
   guard();

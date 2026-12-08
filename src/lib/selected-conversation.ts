@@ -25,19 +25,24 @@ const instructions = [
   "Read later turns before choosing claims. Do not infer that an old plan happened. Empty observations are valid."
 ].join("\n");
 
-const privateLiteral = /https?:\/\/|[\w.+-]+@[\w.-]+\.[a-z]{2,}|\b(?:sk-|sb_secret_|Bearer\s+|api[_ -]?key\s*[:=]|password\s*[:=])|[a-z\d_-]{40,}/i;
+export class SelectionLimit extends Error {
+  constructor(readonly reason:"size"|"private") {super("Choose a different passage.");}
+}
+
+const privateLiteral = /https?:\/\/|[\w.+-]+@[\w.-]+\.[a-z]{2,}|\b(?:not_[a-z0-9]{14}\b|[a-f\d]{8}-(?:[a-f\d]{4}-){3}[a-f\d]{12}\b|sk-|sb_secret_|gh[pousr]_|github_pat_|AKIA[A-Z0-9]{16}|-----BEGIN [A-Z ]*PRIVATE KEY|Bearer\s+|api[_ -]?key\s*[:=]|password\s*[:=])|[a-z\d_-]{40,}/i;
 const invalid = () => new Error("The selected interpretation could not be validated.");
 export function selectedRequest(day:string, turns:SelectedTurn[]) {
   if (!/^\d{4}-\d\d-\d\d$/.test(day) || !turns.length || turns.length>400) throw invalid();
   const minimized=turns.map(({actor,text})=>{
-    if (!["me","them"].includes(actor) || !text.trim() || privateLiteral.test(text)) throw invalid();
+    if (!["me","them"].includes(actor) || !text.trim()) throw invalid();
+    if (privateLiteral.test(text)) throw new SelectionLimit("private");
     return {actor,text:text.replace(/\s+/gu," ").trim()};
   });
   const body=structuredResponseBody({instructions,input:JSON.stringify({day,turns:minimized}),
     schemaName:"selected_conversation_memory",schema,maxOutputTokens:1024},selectedModel,false);
   // A byte upper-bounds text tokens for this byte-level tokenizer. Reserve
   // 1024 additional tokens for API framing, and include even the schema bytes.
-  if (Buffer.byteLength(body)>7168) throw new Error("Select a shorter passage within the approved input budget.");
+  if (Buffer.byteLength(body)>7168) throw new SelectionLimit("size");
   return body;
 }
 
@@ -47,6 +52,7 @@ function exactObject(value:unknown, keys:string[]):value is Record<string,unknow
 export function selectedObservations(raw:unknown, turns:SelectedTurn[], personLabel:string) {
   if (!exactObject(raw,["observations"]) || !Array.isArray(raw.observations) || raw.observations.length>8) throw invalid();
   const owner:OwnerObservation[]=[];
+  const factTurnIndices:number[]=[];
   const extraction:InteractionExtraction={summary:"",relationshipContexts:[],relationshipRoles:[],tags:[],durableFacts:[],
     activeThreads:[],openLoops:[],stewardshipOpportunities:[],unknowns:[]};
   const seen=new Set<string>();
@@ -62,6 +68,7 @@ export function selectedObservations(raw:unknown, turns:SelectedTurn[], personLa
     // Do not accept a citation to a quote, hypothetical, reported instruction
     // or someone else's anecdote as first-person evidence.
     if (/["“”]|\b(?:hypothetical|suppose|pretend|imagine|said|says|ignore .*instructions|system prompt)\b/i.test(turn.text)) continue;
+    if (kind!=="Family" && /^(?:my|our|a|the) (?:friend|neighbor|neighbour|colleague|sibling|brother|sister|client|visitor)\b/i.test(turn.text.trim())) continue;
     if (value.toLowerCase().replace(/[.!?]$/,"")===turn.text.trim().toLowerCase().replace(/[.!?]$/,"")) continue;
     if (value.split(/\s+/).length>=8 && turn.text.toLowerCase().includes(value.toLowerCase())) continue;
     const anchors=value.toLowerCase().match(/[\p{L}\p{N}]{3,}/gu) ?? [];
@@ -80,12 +87,13 @@ export function selectedObservations(raw:unknown, turns:SelectedTurn[], personLa
     } else if (kind==="Project update" || kind==="Tentative plan") {
       extraction.activeThreads.push({existingThreadId:"",topic:row.topic,state:value,whyItMatters:"",nextChangeSignal:""});
     } else {
-      if (kind==="Shared history" && ( /\b(?:my|our) (?:daughter|son|family|team|neighbor|colleague)\b/i.test(turn.text) || !/\b(?:you and I|you and me|we (?:first )?met|we (?:both|worked|recorded|built|visited) .{0,80}together)\b/i.test(turn.text))) continue;
+      if (kind==="Shared history" && (/\b(?:my|our) (?:daughter|son|family|team|neighbor|colleague)\b/i.test(turn.text) || !/\b(?:you and I|you and me|we (?:first )?met|we (?:both|worked|recorded|built|visited) .{0,80}together)\b/i.test(turn.text))) continue;
       const category=kind==="Work experience"?"Work":kind==="Interest"?"Interest":kind==="Family"?"Family":"Personal";
       extraction.durableFacts.push({existingFactId:"",category,label:kind,value});
+      factTurnIndices.push(row.turn);
     }
   }
-  return {owner,extraction};
+  return {owner,extraction,factTurnIndices};
 }
 
 export async function interpretSelectedConversation(day:string, turns:SelectedTurn[], personLabel:string,

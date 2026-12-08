@@ -3,7 +3,11 @@ import { chmod, mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { selectedBudget, selectedModel, personalImportSettings } from "../../../scripts/granola-pilot-grant.mjs";
-import { fixtureModelPost } from "../../../fixtures/selected-conversation";
+import { EventEmitter } from "node:events";
+import { request } from "node:https";
+import { Readable } from "node:stream";
+import { selectedRequest } from "../selected-conversation";
+import { earlier, workshop, fixtureModelPost } from "../../../fixtures/selected-conversation";
 import { selectedPreviewRecords } from "../../../fixtures/selected-preview-records";
 import { fixtureOwner, selectedFixtureTransport } from "./fixture";
 import { privateModelPost } from "./model-transport";
@@ -18,6 +22,7 @@ import { extractAttributedTurns } from "../meeting-observations";
 const browser=vi.hoisted(()=>({cookies:new Map<string,string>(),origin:"http://localhost:3001"}));
 vi.mock("next/headers",()=>({headers:async()=>new Headers({host:"localhost:3001",origin:browser.origin}),
   cookies:async()=>({get:(k:string)=>({value:browser.cookies.get(k)}),set:(k:string,v:string)=>browser.cookies.set(k,v)})}));
+vi.mock("node:https",async original=>({...await original<typeof import("node:https")>(),request:vi.fn()}));
 vi.mock("next/cache",()=>({revalidatePath:vi.fn()}));
 vi.mock("./transport",()=>({privateGranolaGet:vi.fn()}));
 vi.mock("./model-transport",()=>({privateModelPost:vi.fn()}));
@@ -81,6 +86,7 @@ it("uses the protected personal action, validates model output, rebases a CAS co
   expect(writes).toBe(2);expect(model).toHaveBeenCalledTimes(1);
   const [person,kit]=document.relationships;
   const source=person.sources.find(s=>s.granola)!;
+  expect(source.granola?.spans).toHaveLength(3);
   expect(source.granola?.observations?.threads).toEqual([{topic:"the listening booth",state:"On hold pending a quiet space"}]);
   expect(person.openLoops).toHaveLength(0);
   expect(person.actionableMemoryFeedback).toContainEqual(expect.objectContaining({originalText:"send the field guide",completionEvidence:expect.objectContaining({sourceId:source.id})}));
@@ -174,4 +180,61 @@ it("refuses a store write using the protected settings and an invented capabilit
   for (const permit of [undefined,{}]) await expect(commitGranolaImport(input,{id:"x",source:"transcript",label:"x",observedAt:input.day},
     extractAttributedTurns("").extraction,input.day,"rev",()=>{},async()=>{},permit)).rejects.toThrow();
   expect(writes).toBe(0);expect(model).not.toHaveBeenCalled();
+});
+
+
+it("uses the native fixed-host envelope and refuses extra tools or a replaced credential before transport",async()=>{
+  const {privateModelPost:post}=await vi.importActual<typeof import("./model-transport")>("./model-transport");
+  const config=personalImportSettings(),body=selectedRequest("2026-11-20",workshop),signal=new AbortController().signal;
+  const socket=vi.mocked(request);
+  const stream=Object.assign(Readable.from([Buffer.from("{}")]),{statusCode:200});
+  const req=Object.assign(new EventEmitter(),{end:vi.fn()});
+  socket.mockImplementationOnce((...args:unknown[])=>{
+    const callback=args.at(-1) as (res:typeof stream)=>void;
+    callback(stream);return req as unknown as ReturnType<typeof request>;
+  });
+  const response=await post(config.epoch,body,signal);
+  expect(await response.text()).toBe("{}");
+  expect(socket).toHaveBeenCalledWith("https://api.openai.com/v1/responses",expect.objectContaining({method:"POST",signal,
+    headers:expect.objectContaining({authorization:"Bearer fictional-model-only"})}),expect.any(Function));
+  expect(req.end).toHaveBeenCalledWith(body);
+  const extra=JSON.stringify({...JSON.parse(body),tools:[]});
+  expect(()=>post(config.epoch,extra,signal)).toThrow();
+  await writeFile(protectedFile,"# disabled");
+  expect(()=>post(config.epoch,body,signal)).toThrow();
+  expect(socket).toHaveBeenCalledTimes(1);
+});
+it("offers a timed passage for selected text that cannot be transferred intact",async()=>{
+  provider.mockImplementation(async(u,i)=>{
+    const data=await(await selectedFixtureTransport(u,i)).json();
+    if (data.transcript) data.transcript[0].text="long note ".repeat(560);
+    return Response.json(data);
+  });
+  const item=(await listed())[0];
+  expect(await selectGranola(item.handle)).toMatchObject({kind:"large",modelLimit:"size"});
+  expect(model).not.toHaveBeenCalled();expect(writes).toBe(0);
+});
+it("checks an actual ordinary pasted save as an overlap and fulfills its promise from the new selected source",async()=>{
+  const {learnFromPastedConversation}=await import("../../app/relationships/actions");
+  const {createManualRelationshipRecord}=await import("../relationship-record");
+  const {randomUUID}=await import("node:crypto");
+  const fresh=createManualRelationshipRecord("Rowan Vale");
+  fresh.identities=document.relationships[0].identities;
+  document.relationships[0]=fresh;
+  const form=new FormData(),raw=earlier.map(t=>(t.actor==="me"?"Me: ":"Them: ")+t.text).join("\n");
+  form.set("transcript",raw);form.set("interactionDate","2026-11-15");form.set("source","meeting");form.set("submissionId",randomUUID());
+  const manual=vi.spyOn(await import("../interaction-inference"),"inferInteractionWithOpenAI").mockResolvedValue({
+    model:"manual-fixture",extraction:extractAttributedTurns(raw).extraction,usage:{inputTokens:null,outputTokens:null,totalTokens:null}
+  });
+  const past=await learnFromPastedConversation(fresh.id,form);
+  expect(await learnFromPastedConversation(fresh.id,form)).toEqual(past);
+  expect(manual).toHaveBeenCalledTimes(1);
+  const items=await listed();
+  expect((await selectGranola(items[1].handle)).kind).toBe("overlap");expect(model).not.toHaveBeenCalled();
+  const offer=await selectGranola(items[0].handle);if (offer.kind!=="permission") throw Error(JSON.stringify(offer));
+  expect((await saveGranola(offer.handle,offer.day,true,true)).kind).toBe("saved");
+  const person=document.relationships[0];
+  expect(person.sources.find(s=>s.id===past.sourceId)?.source).toBe("manual");
+  expect(person.actionableMemoryFeedback?.some(f=>f.sourceIds.includes(past.sourceId) && f.completionEvidence?.sourceId===person.sources.at(-1)?.id)).toBe(true);
+  expect(model).toHaveBeenCalledTimes(1);
 });

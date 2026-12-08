@@ -129,7 +129,9 @@ export default function GranolaImport({available,fictional,modeled}:{available:b
         <p className="text-sm">Created {item.created.slice(0,10)} UTC{item.status && " · "+item.status}{selected===item.handle && " · Selected"}</p>
       </li>)}</ul>{listing.next && <button disabled={busy} className={button} onClick={()=>list(listing.next!)}>Next page</button>}</>}
     {view?.kind==="large" && <form className="space-y-3" onSubmit={e=>{e.preventDefault();void run(()=>selectGranola(view.handle,new Date(from+"Z").toISOString()));}}>
-      <p>The complete meeting exceeded the safe import limit. Choose five minutes of timed turns.</p>
+      <p>{view.modelLimit==="private" ? "This selection contains an address, link, or possible private identifier." :
+        view.modelLimit==="size" ? "This selection exceeds the approved model input budget." : "The complete meeting exceeded the safe import limit."}
+        {" "}Choose five minutes of timed turns or skip this meeting.</p>
       <label>Passage start (UTC)<input className="block border p-2" type="datetime-local" required value={from} onChange={e=>setFrom(e.target.value)}/></label>
       <button className={button} disabled={busy}>Read selected passage</button></form>}
     {view?.kind==="choice" && <PersonChoice key={view.handle} handle={view.handle} suggested={view.suggested} disabled={busy}

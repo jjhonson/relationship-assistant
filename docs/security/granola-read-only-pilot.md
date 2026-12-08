@@ -2,7 +2,7 @@
 
 The separate [selected conversation review](personal-granola-import.md#private-personal-review-activation) supports a bounded grant-free picker after explicit activation. These instructions cover the original one-meeting pilot.
 
-The owner accepted the fictional import and approved preparation of this capability on December 6, 2026. Deployment, credential creation and an actual selected read each still need owner approval. Personal interpretation and save are unavailable in this candidate. Existing OpenAI settings and the old Granola enablement flag cannot enable them.
+The owner accepted the fictional import and approved preparation of this capability on December 6, 2026. Deployment, credential creation and an actual selected read each still need owner approval. Personal interpretation and save are unavailable in the pilot. Existing OpenAI settings and the old Granola enablement flag cannot enable them.
 
 ## One owner check with fictional data
 
@@ -68,4 +68,4 @@ The pilot has no interpretation, save, re-import, historical-passage or local-re
 
 ## Separate future decision for interpretation
 
-Before any personal save, establish meeting-specific authority for transfer to the named OpenAI model, its API data handling and incremental cost, and retention, revocation and deletion obligations. A later reviewed release needs separate transfer and commit controls. Immediately before interpretation, fetch the same bounded selection afresh, compare its actual content and speaker/metadata digest with the reviewed selection, and require renewed review on any change. Recheck authorization, owner, scope, source version, selection and local revision immediately before commit. A provider without immutable snapshots can still change or revoke data after the last check. Resolve or explicitly assess that residual race before enabling personal saves. No environment setting enables this in the current candidate.
+The one-meeting pilot grants read access only. The separately gated selected-memory flow requires its own protected configuration, exact model and request budget, and explicit consent for the reviewed encounter. Its private path has been exercised on synthetic data. The owner still needs to verify live transcript retrieval and approve activation. [Transfer, retention, cost, residual race and activation checklist](selected-conversation-memory.md)
