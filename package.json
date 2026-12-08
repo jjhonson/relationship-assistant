@@ -10,6 +10,7 @@
     "start": "next start",
     "granola:authorize": "NODE_ENV=production node --env-file=.env.local --env-file=.data/personal.env scripts/authorize-granola-pilot.mjs",
     "personal": "node --env-file=.env.local --env-file=.data/personal.env --import ./scripts/require-personal-profile.mjs node_modules/next/dist/bin/next start",
+    "packaging:check": "python3 -B scripts/check-production-package.py",
     "architecture:check": "node scripts/check-architecture.mjs",
     "lint": "eslint .",
     "typecheck": "tsc --noEmit",

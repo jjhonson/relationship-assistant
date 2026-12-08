@@ -147,7 +147,7 @@ async function mutateLocalStore<T>(update: (store: StoreFile) => T | Promise<T>,
       }
       beforeCommit?.();
       await rename(temporary, target.file);
-      const directory = await open(target.root, "r");
+      const directory = await open(/* turbopackIgnore: true */ target.root, "r");
       try { await directory.sync(); } finally { await directory.close(); }
     } finally {
       await unlink(temporary).catch((error) => { if (error.code !== "ENOENT") throw error; });

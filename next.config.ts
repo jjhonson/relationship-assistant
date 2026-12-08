@@ -1,4 +1,7 @@
 import type { NextConfig } from "next";
+import { PHASE_PRODUCTION_BUILD } from "next/constants";
+import { existsSync } from "node:fs";
+import { join } from "node:path";
 
 /**
  * Codespaces forwards browser requests through a per-Codespace hostname.
@@ -17,6 +20,11 @@ export function codespaceServerActionOrigins(env: {
 
 const codespaceOrigins = codespaceServerActionOrigins(process.env);
 const nextConfig: NextConfig = {
+  // Store, credentials and recovery files are operator inputs at runtime.
+  // Keep every route's packaged server dependencies independent of them.
+  outputFileTracingExcludes: {
+    "/*": ["./.data/**/*", "./.env*", "./credentials/**/*", "./backups/**/*", "./*.raenc", "./*.pem", "./*.key"],
+  },
   async headers() {
     return [{source:"/home/granola",headers:[
       {key:"Cache-Control",value:"private, no-store, max-age=0"},
@@ -35,4 +43,12 @@ const nextConfig: NextConfig = {
   },
 };
 
-export default nextConfig;
+export default function config(phase: string, { defaultConfig }: { defaultConfig: NextConfig }) {
+  // Next's standalone copier handles these names outside output file tracing.
+  // Refuse the build before it can copy either file into a distribution.
+  if (phase === PHASE_PRODUCTION_BUILD && (nextConfig.output ?? defaultConfig.output) === "standalone" &&
+      [".env", ".env.production"].some(name => existsSync(join(__dirname, name)))) {
+    throw new Error("Standalone packaging requires a clean source archive without dotenv runtime inputs.");
+  }
+  return nextConfig;
+}

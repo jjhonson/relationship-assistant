@@ -45,3 +45,5 @@ jobs:
         run: npm run build
       - name: Typecheck
         run: npm run typecheck
+      - name: Verify production packaging with fictional canaries
+        run: npm run packaging:check
