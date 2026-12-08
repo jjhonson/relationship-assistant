@@ -219,3 +219,46 @@ describe("guarded personal and fictional profiles", () => {
     expect(send).toHaveBeenCalledTimes(1);
   });
 });
+
+describe("database deadlines", () => {
+  it.each(["headers","body"])("releases the mutation queue when a pre-write read stalls at %s", async stall => {
+    const { savePersonalMoment } = await import("./relationship-store");
+    configure();
+    vi.useFakeTimers();
+    try {
+      const stuck = new Promise<never>(() => {});
+      const gateway = vi.fn().mockResolvedValueOnce(stall === "headers" ? stuck : {ok:true,json:() => stuck})
+        .mockResolvedValueOnce(reply(null)).mockResolvedValueOnce(reply(0));
+      vi.stubGlobal("fetch",gateway);
+      const first = savePersonalMoment({description:"Fictional first",consideration:"private"});
+      const failure = expect(first).rejects.toThrow(/read/);
+      const second = savePersonalMoment({description:"Fictional second",consideration:"private"});
+      await vi.advanceTimersByTimeAsync(1);
+      expect(gateway).toHaveBeenCalledTimes(1);
+      await vi.advanceTimersByTimeAsync(15_000);
+      await failure;
+      expect((await second).description).toBe("Fictional second");
+      expect(gateway.mock.calls.map(([url]) => url.split("/").pop())).toEqual(["ra_store_read","ra_store_read","ra_store_write"]);
+      expect(gateway.mock.calls[0][1].signal.aborted).toBe(true);
+    } finally {vi.useRealTimers();}
+  });
+
+  it.each([true,false])("reconciles a stalled write body with one bounded confirmation (available %s)", async confirmed => {
+    configure();
+    vi.useFakeTimers();
+    try {
+      const stuck = new Promise<never>(() => {});
+      const next = {version:1,relationships:["Fictional"]};
+      const gateway = vi.fn().mockResolvedValueOnce(reply(null))
+        .mockResolvedValueOnce({ok:true,json:() => stuck})
+        .mockResolvedValueOnce(confirmed ? reply({revision:0,document:next}) : {ok:true,json:() => stuck});
+      vi.stubGlobal("fetch",gateway);
+      const save = mutateSupabaseDocument(() => next, () => 7);
+      const outcome = confirmed ? expect(save).resolves.toBe(7) : expect(save).rejects.toThrow("could not be confirmed");
+      await vi.advanceTimersByTimeAsync(30_001);
+      await outcome;
+      expect(gateway.mock.calls.map(([url]) => url.split("/").pop())).toEqual(["ra_store_read","ra_store_write","ra_store_read"]);
+      expect(gateway.mock.calls[1][1].signal.aborted).toBe(true);
+    } finally {vi.useRealTimers();}
+  });
+});
