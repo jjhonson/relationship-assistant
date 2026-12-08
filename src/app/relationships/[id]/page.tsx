@@ -185,7 +185,10 @@ export default async function RelationshipDetailPage({
         </div>
         {primaryContact.length > 0 && <dl className="mt-3 flex flex-wrap gap-x-6 gap-y-2">
           {primaryContact.map(field=><div key={field.label} className="min-w-0">
-            <dt className="text-xs text-stone-600">{field.label} · {homeInteractionDate(field.primary!.observedAt)}</dt>
+            <dt className="text-xs text-stone-600">
+              {field.label} · {homeInteractionDate(field.primary!.observedAt)}
+              {field.newerContradiction && " · Newer evidence differs"}
+            </dt>
             <dd className="break-words text-sm">{field.primary!.value}</dd>
           </div>)}
         </dl>}
