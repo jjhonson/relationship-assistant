@@ -1,3 +1,4 @@
+import { supportsClaim } from "./source-observations";
 import { relationshipVoice } from "./relationship-wording";
 import { currentFamilyFacts } from "./household-clarification";
 import type { RelationshipRecord, RelationshipSource } from "./relationship-record";
@@ -59,10 +60,11 @@ export function personAnswerEvidence(record:RelationshipRecord,today:string,quer
     if(!label.trim()||!value.trim()||value.length>1500||!validPastDate(date,today)||(!sources.length && status!==undatedSourceWording))return;
     evidence.push({id:"e"+(evidence.length+1),label:label.slice(0,160),value,observedAt:date,sources:sources.slice(0,5),...(claimId?{claimId}:{}),...(status?{status}:{})});
   }
-  function sourceRows(ids:string[],date:string){
+  function sourceRows(claim:RelationshipRecord["activeThreads"][number] | RelationshipRecord["durableFacts"][number]){
+    const {sourceIds:ids,lastObservedAt:date} = claim;
     return [...new Set(ids)].flatMap(id=>{
       const s=known.get(id);
-      return s&&s.observedAt===date&&validPastDate(s.observedAt,today)?[{id:s.id,label:s.label,source:s.source,observedAt:s.observedAt}]:[];
+      return s&&supportsClaim(claim,s,known)&&validPastDate(s.observedAt,today)?[{id:s.id,label:s.label,source:s.source,observedAt:s.observedAt}]:[];
     });
   }
   for(const field of relationshipContactFields(record,today))for(const item of field.values){
@@ -75,8 +77,8 @@ export function personAnswerEvidence(record:RelationshipRecord,today:string,quer
   }
   for(const fact of currentFamilyFacts(record,today))if(!contacts.has(fact.id)){
     const meaning=locationMeaning(fact,known);
-    const rows = sourceRows(fact.sourceIds,fact.lastObservedAt);
-    if (!rows.length && memoryAttribution(fact.sourceIds,fact.lastObservedAt,known,today)?.contextSourceIds) {
+    const rows = sourceRows(fact);
+    if (!rows.length && memoryAttribution(fact.sourceIds,fact.lastObservedAt,known,today,fact)?.contextSourceIds) {
       add(meaning?locationDisplayLabel(meaning):fact.label,fact.value,fact.lastObservedAt,[],undatedSourceWording);
       continue;
     }
@@ -84,7 +86,7 @@ export function personAnswerEvidence(record:RelationshipRecord,today:string,quer
     add(meaning?locationDisplayLabel(meaning):fact.label,fact.value,fact.lastObservedAt,rows,
       meaning==="work"?"Workplace, not home":meaning==="profile"?"Profile geography, not proof of residence":meaning==="unspecified"?"Location meaning unclear; not evidence of residence":uncertainSpeaker ? "Speaker attribution uncertain" : undefined,"fact:"+fact.id);
   }
-  for(const thread of record.activeThreads)add(thread.topic,thread.state,thread.lastObservedAt,sourceRows(thread.sourceIds,thread.lastObservedAt),"Recorded development; outcome not verified","thread:"+thread.id);
+  for(const thread of record.activeThreads)add(thread.topic,thread.state,thread.lastObservedAt,sourceRows(thread),"Recorded development; outcome not verified","thread:"+thread.id);
   const requested=words(query);
   const score=(item:AnswerEvidence)=>[...requested].reduce((n,w)=>n+(words(item.label).has(w)?5:words(item.value).has(w)?1:0),0);
   let chars=0;

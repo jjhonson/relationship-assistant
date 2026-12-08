@@ -80,3 +80,21 @@ it("keeps independent topic and fact evidence through same-day updates, older im
     }
   }
 });
+
+it("retains legacy links and independent corrections without guessing a shared claim", () => {
+  const source = {id:"pasted:first",label:"Earlier conversation",source:"manual" as const,observedAt:"2026-10-03",
+    referenceUrl:"https://notes.example.test/first",
+    ownerObservations:[{kind:"Project" as const,value:"Corrected map title",correctedAt:"2026-11-01T00:00:00Z"}]};
+  const other = {...source,id:"pasted:second"};
+  const sourceIds = [source.id,other.id];
+  const legacy = {...person,sources:[source,other],
+    activeThreads:[{id:"topic",topic:"Trip",state:"Postponed",lastObservedAt:source.observedAt,sourceIds,whyItMatters:"",nextChangeSignal:""}],
+    durableFacts:[{id:"fact",category:"Interest" as const,label:"Map",value:"Printing",firstObservedAt:source.observedAt,lastObservedAt:source.observedAt,sourceIds}]};
+  for (const s of legacy.sources) {
+    const details = inspectSavedEvidence(legacy,s.id)!;
+    expect(details.referenceUrl).toBe(source.referenceUrl);
+    expect(details.details.map(d => d.value)).toEqual(["Corrected map title",expect.stringContaining("unavailable")]);
+    expect(conversationTakeaways(legacy,s).map(d => d.value)).toEqual(["Corrected map title"]);
+  }
+  expect(inspectSavedEvidence(person,source.id)).toBeNull();
+});

@@ -67,3 +67,9 @@ The same record-shape check runs on application reads and archive verification. 
 6. Review restricted server identity/authentication before any real-contact use, and obtain explicit owner authorization for merges and private real-data migration.
 
 **Cost:** A second managed Supabase project or paid branch may incur charges or free-plan limitations. Do not provision anything billable without owner approval. An independently hosted local PostgreSQL environment is another valid test destination if it faithfully supports the same migration and recovery workflow.
+
+### Dated observations in v1
+
+New generic pasted receipts can include up to 20 derived topics and 20 derived facts. Each text field is at most 500 characters. The source ID owns these observations. Current memory continues to use the existing aggregate records. A legacy receipt with ambiguous contributors on the same day retains its link and any independent evidence.
+
+The v1 archive contains the full document. Earlier readers preserve unknown source fields on ordinary read/write and encrypted round-trip, but their receipt views can still misattribute historical values. For a rollback, keep the compatible evidence reader when disabling new capture. Retain the complete encrypted document and avoid projecting sources onto an older schema. There is no backfill.

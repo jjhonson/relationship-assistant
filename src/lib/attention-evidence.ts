@@ -1,4 +1,4 @@
-import { datedSourceTopics } from "./message-exchange";
+import { sourceObservations } from "./source-observations";
 import { promiseOwnerLabel } from "./commitment-evidence";
 import type { RelationshipRecord } from "./relationship-record";
 import { homeInteractionDate, type HomeOpportunity } from "./home-view";
@@ -30,9 +30,10 @@ export function homeAttentionSources(item: HomeOpportunity) {
 export function inspectSavedEvidence(record: RelationshipRecord, id: string, claimId?:string) {
   const source = record.sources.find(item => item.id === id);
   if (!source) return null;
+  const observations = sourceObservations(record, source);
   const details: {label:string;value:string;claimId?:string}[] = [
     ...(source.messageExchange?.localTime ? [{label:"Copied local time · zone unspecified",value:source.messageExchange.localTime.join(" – ")}] : []),
-    ...(datedSourceTopics(source)).map((t,i)=>({label:"Topic discussed · "+t.topic,value:t.state,claimId:"thread:"+source.id+":"+i})),
+    ...observations.topics.map((t,i)=>({label:source.pastedObservations ? t.topic : "Topic discussed · "+t.topic,value:t.state,claimId:"thread:"+source.id+":"+i})),
     ...(source.granola?.observations?.promises ?? []).map(p=>({label:"Promise reported at this meeting · "+promiseOwnerLabel(p.owner,record.personLabel),value:p.commitment})),
     ...(source.ownerObservations ?? []).map(item=>({label:"Your "+item.kind.toLowerCase()+(item.correctedAt ? " · Corrected "+item.correctedAt.slice(0,10) : ""),value:item.value})),
     ...record.openLoops.filter(loop => loop.sourceIds.includes(id)).map(loop => ({
@@ -44,10 +45,12 @@ export function inspectSavedEvidence(record: RelationshipRecord, id: string, cla
     ...(record.actionableMemoryFeedback??[]).filter(item=>item.completionEvidence?.sourceId===id).map(item=>({
       label:"Fulfillment evidence · Saved interpretation",value:item.originalText,
     })),
-    ...record.activeThreads.filter(item => item.sourceIds.includes(id) && item.lastObservedAt === source.observedAt)
+    ...observations.threads
       .map(item => ({label:item.topic, value:item.state,claimId:"thread:"+item.id})),
-    ...record.durableFacts.filter(item => item.sourceIds.includes(id) && item.lastObservedAt === source.observedAt)
+    ...observations.facts
       .map(item => ({label:item.label, value:item.value,claimId:"fact:"+item.id})),
+    ...observations.snapshotFacts.map((f,i) => ({label:f.label,value:f.value,claimId:"fact:"+source.id+":"+i})),
+    ...(observations.unavailable ? [{label:"Historical detail",value:"The original detail for part of this conversation is unavailable."}] : []),
     ...(source.gmailImport?.deferredFacts ?? []).map(item => ({label:"Deferred observation · " + item.label,value:item.value})),
   ];
   const unique = [...new Map(details.map(item => [JSON.stringify([item.label,item.value]),item])).values()];

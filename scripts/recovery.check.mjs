@@ -47,6 +47,19 @@ test("rejects unsafe or misplaced source references before backup", () => {
   assert.throws(() => validateStore(doc), /source reference/);
 });
 
+test("rejects malformed or unbounded source snapshots and accepts older receipts without them", () => {
+  const doc = structuredClone(fixture);
+  const source = doc.relationships[0].sources.find(s => s.pastedObservations);
+  const snapshot = source.pastedObservations;
+  for (const bad of [{...snapshot, raw:"unwanted"}, {...snapshot,topics:Array(21).fill(snapshot.topics[0])},
+    {...snapshot,facts:[{...snapshot.facts[0],value:"x".repeat(501)}]}]) {
+    source.pastedObservations = bad;
+    assert.throws(() => validateStore(doc), /Invalid pasted observations/);
+  }
+  delete source.pastedObservations;
+  validateStore(doc);
+});
+
 test("hash comparison is independent of object key order but respects array order", () => {
   const reordered = JSON.parse(JSON.stringify(fixture));
   const first = reordered.relationships[0];

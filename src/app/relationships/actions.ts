@@ -389,6 +389,16 @@ async function learnConversation(record: RelationshipRecord, formData: FormData,
     source.messageExchange = {localTime:message.localTime,topics:result.extraction.activeThreads.map(({topic,state})=>({topic,state}))};
     // A model-issued ID cannot turn this independent report into a correction.
     for (const fact of result.extraction.durableFacts) fact.existingFactId = "";
+  } else {
+    // Keep complete, short derived observations only. Never store the paste,
+    // the model response, or a truncated claim with a different meaning.
+    const short = (s: string) => typeof s === "string" && !!s.trim() && s.length <= 500;
+    source.pastedObservations = {
+      topics: result.extraction.activeThreads.filter(t => short(t.topic) && short(t.state)).slice(0,20)
+        .map(({topic,state}) => ({topic,state})),
+      facts: result.extraction.durableFacts.filter(f => short(f.label) && short(f.value)).slice(0,20)
+        .map(({category,label,value}) => ({category,label,value})),
+    };
   }
   const saved=await saveInferredConversation(id, result.extraction, source, requestId, createNew ? record : undefined,
     {expectedLabel:record.personLabel,alternateName:alternative ? frame.name : undefined,otherSpeakerDigests,overlapIds:message?.overlapIds})
