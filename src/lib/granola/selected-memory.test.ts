@@ -1,0 +1,177 @@
+import { afterEach, beforeEach, expect, it, vi } from "vitest";
+import { chmod, mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { selectedBudget, selectedModel, personalImportSettings } from "../../../scripts/granola-pilot-grant.mjs";
+import { fixtureModelPost } from "../../../fixtures/selected-conversation";
+import { selectedPreviewRecords } from "../../../fixtures/selected-preview-records";
+import { fixtureOwner, selectedFixtureTransport } from "./fixture";
+import { privateModelPost } from "./model-transport";
+import { privateGranolaGet } from "./transport";
+import { startGranola,listGranola,selectGranola,saveGranola,cancelGranola,confirmGranolaPerson,checkGranolaEncounter,searchGranolaPeople } from "../../app/home/granola/actions";
+import { prepareConversation } from "../dialogue-recall";
+import { relationshipMemory, relationshipContactFields } from "../relationship-overview";
+import { inspectSavedEvidence } from "../attention-evidence";
+import { correctOwnerObservation, reviewGranolaRemoval, removeGranolaSource, commitGranolaImport } from "../relationship-store";
+import { extractAttributedTurns } from "../meeting-observations";
+
+const browser=vi.hoisted(()=>({cookies:new Map<string,string>(),origin:"http://localhost:3001"}));
+vi.mock("next/headers",()=>({headers:async()=>new Headers({host:"localhost:3001",origin:browser.origin}),
+  cookies:async()=>({get:(k:string)=>({value:browser.cookies.get(k)}),set:(k:string,v:string)=>browser.cookies.set(k,v)})}));
+vi.mock("next/cache",()=>({revalidatePath:vi.fn()}));
+vi.mock("./transport",()=>({privateGranolaGet:vi.fn()}));
+vi.mock("./model-transport",()=>({privateModelPost:vi.fn()}));
+vi.mock("./pilot-connection",async original=>({...await original<typeof import("./pilot-connection")>(),pacePilotGet:async()=>{}}));
+const provider=vi.mocked(privateGranolaGet), model=vi.mocked(privateModelPost);
+const policy={
+  RA_PERSONAL_GRANOLA_IMPORT:"selected-memory",RA_PERSONAL_GRANOLA_MODEL:selectedModel,RA_PERSONAL_GRANOLA_BUDGET:selectedBudget,
+  RA_PERSONAL_GRANOLA_WRITE:"selected-derived-memory",RA_PERSONAL_GRANOLA_MODEL_KEY:"fictional-model-only",
+  RA_PERSONAL_GRANOLA_OWNER:fixtureOwner,RA_PERSONAL_GRANOLA_KEY:"fictional-notes-only",RA_PERSONAL_GRANOLA_CONNECTION_ID:"fictional-notes",
+  RA_PERSONAL_DB_OWNER_ID:"22222222-2222-4222-8222-222222222222",RA_PERSONAL_SUPABASE_URL:"https://fictional.supabase.co"
+};
+const protectedFile=".data/personal.env",old=process.cwd();
+const protectedText=Object.entries(policy).map(([k,v])=>k+"="+v).join("\n");
+const fixtureDocument=()=>({version:1,raDatasetPurpose:"personal",relationships:selectedPreviewRecords(),captures:[],moments:[],connectionJourneys:[]});
+let document:ReturnType<typeof fixtureDocument>,dir:string,revision:number,writes:number;
+let onWrite:(()=>Response|undefined)|undefined;
+beforeEach(async()=>{
+  dir=await mkdtemp(join(tmpdir(),"ra-selected-"));process.chdir(dir);
+  await mkdir(".data",{mode:0o700});await writeFile(protectedFile,protectedText,{mode:0o600});
+  for (const [k,v] of Object.entries({...policy,VITEST:"",NODE_ENV:"production",RA_STORAGE_BACKEND:"supabase",RA_DATASET_MODE:"personal",
+    CODESPACES:"true",RA_PERSONAL_DATA_ENABLED:"yes",NEXT_TELEMETRY_DISABLED:"1",RA_PERSONAL_SUPABASE_SECRET_KEY:"sb_secret_fixture",
+    RA_DB_OWNER_ID:"11111111-1111-4111-8111-111111111111",OPENAI_API_KEY:"unrelated-manual-fixture"})) vi.stubEnv(k,v);
+  document=fixtureDocument();revision=1;writes=0;onWrite=undefined;
+  browser.cookies.clear();browser.origin="http://localhost:3001";
+  provider.mockReset().mockImplementation(selectedFixtureTransport);
+  model.mockReset().mockImplementation(async(_epoch,body)=>fixtureModelPost(body));
+  vi.spyOn(globalThis,"fetch").mockImplementation(async(url,init)=>{
+    const target=new URL(String(url));
+    if (target.origin!==policy.RA_PERSONAL_SUPABASE_URL || init?.method!=="POST") throw Error("Unexpected fixture request");
+    const body=JSON.parse(String(init.body));
+    expect(body.p_owner_id).toBe(policy.RA_PERSONAL_DB_OWNER_ID);
+    if (target.pathname.endsWith("/ra_store_read")) return Response.json({document,revision});
+    if (!target.pathname.endsWith("/ra_store_write")) throw Error("Unexpected fixture RPC");
+    writes++;
+    const interrupted=onWrite?.();
+    if (interrupted) return interrupted;
+    expect(body.p_expected_revision).toBe(revision);expect(body.p_document.raDatasetPurpose).toBe("personal");
+    document=body.p_document;return Response.json(++revision);
+  });
+});
+afterEach(async()=>{vi.restoreAllMocks();vi.unstubAllEnvs();process.chdir(old);await rm(dir,{recursive:true,force:true});});
+async function listed(before="") {
+  const opened=await startGranola();if (!opened.ok) throw Error(opened.message);
+  const list=await listGranola(before,undefined,opened.challenge);if (list.kind!=="list") throw Error(JSON.stringify(list));
+  return list.items;
+}
+async function offered() {
+  const review=await selectGranola((await listed())[0].handle);
+  if (review.kind!=="permission") throw Error(JSON.stringify(review));
+  expect(review).toMatchObject({model:selectedModel,fixture:false,day:"2026-11-20",count:8});
+  return review;
+}
+
+it("uses the protected personal action, validates model output, rebases a CAS conflict and replays the receipt",async()=>{
+  const offer=await offered();
+  expect(model).not.toHaveBeenCalled();expect(writes).toBe(0);
+  // A third-party/other-worker change to the dataset revision can be rebased.
+  onWrite=()=>{onWrite=undefined;revision++;return Response.json({code:"40001"},{status:409});};
+  const answers=await Promise.all([1,2].map(()=>saveGranola(offer.handle,offer.day,true,true)));
+  expect(answers.map(r=>r.kind)).toEqual(["saved","saved"]);
+  expect(writes).toBe(2);expect(model).toHaveBeenCalledTimes(1);
+  const [person,kit]=document.relationships;
+  const source=person.sources.find(s=>s.granola)!;
+  expect(source.granola?.observations?.threads).toEqual([{topic:"the listening booth",state:"On hold pending a quiet space"}]);
+  expect(person.openLoops).toHaveLength(0);
+  expect(person.actionableMemoryFeedback).toContainEqual(expect.objectContaining({originalText:"send the field guide",completionEvidence:expect.objectContaining({sourceId:source.id})}));
+  const rendered=prepareConversation(person,[],offer.day);
+  expect(rendered.message).toContain("Where do things stand with the listening booth?");
+  expect(rendered.message).toContain("On hold pending a quiet space");
+  expect(rendered.evidence.some(e=>e.sources.some(s=>s.id===source.id))).toBe(true);
+  const memory=relationshipMemory(person,offer.day);
+  expect(memory).toContainEqual(expect.objectContaining({section:"Earlier chapters",sourceId:"pasted:workshop",value:expect.stringContaining("Might open")}));
+  expect(memory).toContainEqual(expect.objectContaining({section:"Shared history",value:"Met recording the ferry interviews"}));
+  expect(relationshipContactFields(person,offer.day).find(f=>f.label==="Location")?.primary?.value).toBe("Elm Bay");
+  expect(inspectSavedEvidence(person,source.id)?.details.map(d=>d.value)).toContain("Sunday harbor recordings with their daughter");
+  expect(prepareConversation(kit,[],offer.day).message).toContain("don’t have a specific topic");
+  expect(JSON.stringify(document)).not.toMatch(/medical invoice|neighbor said|enroll the visitor|fictional-model-only|I enjoy field recording\.|"output_text"/);
+  const items=await listed();
+  expect((await selectGranola(items[0].handle)).kind).toBe("saved");
+  expect((await selectGranola(items[1].handle)).kind).toBe("overlap");expect(model).toHaveBeenCalledTimes(1);
+  await correctOwnerObservation(person.id,source.id,source.ownerObservations![0],"I am building a listening cart.");
+  const removal=await reviewGranolaRemoval(person.id,source.id);
+  await removeGranolaSource(person.id,source.id,removal.version,()=>{});
+  const after=document.relationships[0];
+  expect(after.sources.some(s=>s.id===source.id)).toBe(false);
+  expect(after.sources.flatMap(s=>s.ownerObservations??[])).toContainEqual(expect.objectContaining({value:"a listening cart",correctedAt:expect.any(String)}));
+  expect(after.durableFacts.some(f=>f.value==="field recording")).toBe(false);
+  expect(after.openLoops).toHaveLength(0);
+  expect(relationshipMemory(after,offer.day)).toContainEqual(expect.objectContaining({section:"Looking ahead",sourceId:"pasted:workshop"}));
+});
+
+it("requires a checked date, speaker decision, reviewed handle and explicit permission on sparse input",async()=>{
+  const item=(await listed("2025-05-01"))[0],choice=await selectGranola(item.handle);
+  if (choice.kind!=="choice") throw Error(JSON.stringify(choice));
+  const matches=await searchGranolaPeople(choice.handle,"Kit");if (!matches.ok) throw Error(matches.message);
+  const person=matches.items[0],review=await confirmGranolaPerson(choice.handle,person.id,person.revision);
+  if (review.kind!=="review") throw Error(JSON.stringify(review));
+  expect((await saveGranola(review.handle,"2025-04-02",true,true)).kind).toBe("error");
+  expect((await checkGranolaEncounter(review.handle,"2025-04-02",false)).kind).toBe("error");
+  const offer=await checkGranolaEncounter(review.handle,"2025-04-02",true);
+  if (offer.kind!=="permission") throw Error(JSON.stringify(offer));
+  expect((await saveGranola(offer.handle,"2025-04-03",true,true)).kind).toBe("error");
+  expect((await saveGranola(offer.handle,offer.day,true,false)).kind).toBe("error");
+  expect(writes).toBe(0);expect(model).not.toHaveBeenCalled();
+  expect(await saveGranola(offer.handle,offer.day,true,true)).toMatchObject({kind:"saved",takeaways:[]});
+  expect(model).toHaveBeenCalledTimes(1);expect(document.relationships[1].durableFacts).toHaveLength(0);
+});
+it.each(["model","budget","write","wrong file owner binding","ordinary key alone","read only","permissions","fictional mode","wrong origin","wrong cookie","expired","disconnect","changed text","provider failure","lock"])("rejects %s before making a model request or write",async problem=>{
+  const offer=await offered();
+  if (problem==="model") vi.stubEnv("RA_PERSONAL_GRANOLA_MODEL","unapproved");
+  if (problem==="budget") await writeFile(protectedFile,protectedText.replace(selectedBudget,"unbounded"));
+  if (problem==="write") vi.stubEnv("RA_PERSONAL_GRANOLA_WRITE",undefined);
+  if (problem==="wrong file owner binding") await writeFile(protectedFile,protectedText.replace(policy.RA_PERSONAL_DB_OWNER_ID,"wrong"));
+  if (problem==="ordinary key alone") vi.stubEnv("RA_PERSONAL_GRANOLA_MODEL_KEY",undefined);
+  if (problem==="read only") vi.stubEnv("RA_PERSONAL_GRANOLA_IMPORT","selected-review");
+  if (problem==="permissions") await chmod(protectedFile,0o644);
+  if (problem==="fictional mode") vi.stubEnv("RA_DATASET_MODE","fictional");
+  if (problem==="wrong origin") browser.origin="http://elsewhere.test";
+  if (problem==="wrong cookie") browser.cookies.clear();
+  if (problem==="expired") vi.spyOn(Date,"now").mockReturnValue(Date.now()+601_000);
+  if (problem==="disconnect") await cancelGranola();
+  if (problem==="lock") await writeFile(".data/selected-memory.lock","");
+  if (problem==="provider failure") provider.mockResolvedValue(new Response(null,{status:403}));
+  if (problem==="changed text") provider.mockImplementation(async(u,i)=>{
+    const data=await(await selectedFixtureTransport(u,i)).json();
+    if (data.transcript) data.transcript[0].text="Revised dialogue.";return Response.json(data);
+  });
+  expect((await saveGranola(offer.handle,offer.day,true,true)).kind).toBe("error");expect(writes).toBe(0);expect(model).not.toHaveBeenCalled();
+});
+it.each(["disconnect","withdraw write permission","changed transcript","model refusal","target change","failed write","CAS target change"])("rechecks %s after transfer and refuses to charge the same review again",async problem=>{
+  const offer=await offered();
+  model.mockImplementationOnce(async(_epoch,body)=>{
+    if (problem==="disconnect") await cancelGranola();
+    if (problem==="withdraw write permission") await writeFile(protectedFile,"# revoked");
+    if (problem==="changed transcript") provider.mockImplementation(async(u,i)=>{
+      const data=await(await selectedFixtureTransport(u,i)).json();
+      if (data.transcript) data.transcript[0].text="A different story.";return Response.json(data);
+    });
+    if (problem==="target change") document.relationships[0].personLabel="Changed";
+    if (problem==="model refusal") return Response.json({status:"incomplete"});
+    if (problem==="failed write") onWrite=()=>new Response(null,{status:503});
+    if (problem==="CAS target change") onWrite=()=>{
+      onWrite=undefined;document.relationships[0].personLabel="Changed";return Response.json({code:"40001"},{status:409});
+    };
+    return fixtureModelPost(body);
+  });
+  for (let n=0;n<2;n++) expect((await saveGranola(offer.handle,offer.day,true,true)).kind).toBe("error");
+  expect(model).toHaveBeenCalledTimes(1);expect(writes).toBe(["failed write","CAS target change"].includes(problem)?1:0);
+  expect(document.relationships[0].sources.some(s=>s.granola)).toBe(false);
+});
+it("refuses a store write using the protected settings and an invented capability",async()=>{
+  const {scope}=personalImportSettings();
+  const input={scope,noteId:"not_fictional00001",version:"version",personId:document.relationships[0].id,email:"",digest:"digest",day:"2026-11-20"};
+  for (const permit of [undefined,{}]) await expect(commitGranolaImport(input,{id:"x",source:"transcript",label:"x",observedAt:input.day},
+    extractAttributedTurns("").extraction,input.day,"rev",()=>{},async()=>{},permit)).rejects.toThrow();
+  expect(writes).toBe(0);expect(model).not.toHaveBeenCalled();
+});

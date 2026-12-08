@@ -10,10 +10,11 @@ revision=${1:?Supply the full release commit from the release PR}
   echo "Use the preview launcher from the specified commit." >&2; exit 1;
 }
 preview_mode=${2:-full}
-[[ "$preview_mode" == full || "$preview_mode" == granola-read-only || "$preview_mode" == granola-personal-import ]] || exit 1
+[[ "$preview_mode" == full || "$preview_mode" == granola-read-only || "$preview_mode" == granola-personal-import || "$preview_mode" == conversation-memory ]] || exit 1
 fixture_args=()
 if [[ "$preview_mode" == granola-read-only ]]; then fixture_args+=(RA_GRANOLA_PILOT_FIXTURE=yes); fi
 if [[ "$preview_mode" == granola-personal-import ]]; then fixture_args+=(RA_GRANOLA_IMPORT_FIXTURE=selected-import); fi
+if [[ "$preview_mode" == conversation-memory ]]; then fixture_args+=(RA_GRANOLA_IMPORT_FIXTURE=selected-memory); fi
 preview_dir="$(mktemp -d "${TMPDIR:-/tmp}/ra-release.XXXXXXXX")"
 trap 'rm -rf -- "$preview_dir"' EXIT
 trap 'exit 129' HUP

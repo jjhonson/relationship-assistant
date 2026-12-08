@@ -80,7 +80,9 @@ export function prepareConversation(person: RelationshipRecord, captures: Captur
   const developments = observations.filter(item => item.sourceId && item.section === "Looking ahead");
   const events = [...developments,...observations.filter(item=>item.sourceId && item.category==="Thread" && item.section==="Earlier chapters")];
   const question = events.map(item => planFollowUp(item.label,item.value,sources.get(item.sourceId ?? "")?.assumedMeetingYear ? "" : item.date,today)).find(Boolean);
-  if (question) lines.push("You could ask, “" + wording(question) + "”");
+  const latestTopic=sources.get(last?.sourceId ?? "")?.granola?.observations?.threads[0]?.topic;
+  if (latestTopic) lines.push("You could ask, “Where do things stand with " + wording(latestTopic) + "?”");
+  else if (question) lines.push("You could ask, “" + wording(question) + "”");
   else if (developments[0]) lines.push("You could ask, “How are things going with " + wording(developments[0].label) + "?”");
   if (!last && !promises.length && !topics.length) lines.push("I don’t have a specific topic or open promise to bring into your conversation with " + person.personLabel + " yet.");
   return localAnswer(lines.join("\n\n"), evidence);

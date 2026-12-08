@@ -339,6 +339,23 @@ export function relationshipMemory(record: RelationshipRecord, today: string) {
   for (const thread of record.activeThreads) {
     add("thread:" + thread.id, thread.topic, thread.state, thread.lastObservedAt, thread.sourceIds, resolvedDevelopment(thread.state) ? "Earlier chapters" : "Looking ahead", "Thread");
   }
+  // Receipt topics remain dated observations. When the exact same topic has
+  // later evidence, show its older state in history without mutating the thread.
+  const newestTopic=new Map<string,string>();
+  for (const source of record.sources) {
+    for (const [index,topic] of (source.granola?.observations?.threads ?? []).entries()) {
+      add("thread:"+source.id+":"+index,topic.topic,topic.state,source.observedAt,[source.id],
+        resolvedDevelopment(topic.state) ? "Earlier chapters" : "Looking ahead","Thread");
+      if (validPastDate(source.observedAt,today)) newestTopic.set(normalized(topic.topic),"");
+    }
+  }
+  for (const row of rows) {
+    const key=normalized(row.label),latest=newestTopic.get(key);
+    if (row.category==="Thread" && latest!==undefined && row.date>latest) newestTopic.set(key,row.date);
+  }
+  for (const row of rows) {
+    if (row.category==="Thread" && row.date<(newestTopic.get(normalized(row.label)) ?? "")) row.section="Earlier chapters";
+  }
   return rows.sort((a,b) => b.date.localeCompare(a.date));
 }
 

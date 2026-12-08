@@ -10,7 +10,9 @@ const notes = [
   ["not_fictional00003","Spring studio visit","2025-04-02","2025-04-03"],
   ["not_fictional00004","Shared workspace note","2026-11-12","2026-11-13"],
 ] as const;
-export const fixtureTransport:typeof fetch = async (request,init) => {
+export const fixtureTransport:typeof fetch = (request,init)=>readFixture(request,init,process.env.RA_GRANOLA_IMPORT_FIXTURE==="selected-memory");
+export const selectedFixtureTransport:typeof fetch = (request,init)=>readFixture(request,init,true);
+async function readFixture(request:Parameters<typeof fetch>[0],init:RequestInit|undefined,memory:boolean) {
   const url=new URL(String(request));
   if (url.origin!=="https://public-api.granola.ai" || init?.method!=="GET") throw Error("Unexpected fixture request");
   const metadata = notes.map(([id,title,day,created],i)=>({id,title,object:"note",owner:i===3 ? other : owner,
@@ -25,15 +27,18 @@ export const fixtureTransport:typeof fetch = async (request,init) => {
   }
   const note=metadata.find(n=>n.id===parts[0]);
   if (!note) return new Response(null,{status:404});
-  const incomplete=process.env.RA_GRANOLA_IMPORT_FIXTURE==="selected-import" && note.id==="not_fictional00003";
+  const incomplete=(memory || process.env.RA_GRANOLA_IMPORT_FIXTURE==="selected-import") && note.id==="not_fictional00003";
   if (parts.length===1) return Response.json({...note,...(incomplete ? {} : {attendees:[owner,other],calendar_event:{scheduled_start_time:note.day+"T17:00:00Z"}}),
     web_url:"https://notes.granola.ai/d/00000000-0000-4000-8000-000000000001"});
   if (parts.join("/")!==note.id+"/transcript") return new Response(null,{status:404});
-  const utterances=[
+  const utterances:ReadonlyArray<readonly [typeof owner,string]>=[
     [other,"I enjoy making lanterns."],[owner,"I plan to visit the workshop."],
     [other,"I led a community exhibit."],[owner,"I will send the catalog."],
   ] as const;
-  const turns=utterances.map(([who,text],i)=>({speaker:{source:who===owner?"microphone":"speaker",attribution:who===owner?"me":"them",
+  const corpus=memory ? await import("../../../fixtures/selected-conversation") : null;
+  const dialogue=corpus ? (incomplete ? corpus.sparse : note.id===fixtureNote ? corpus.workshop : corpus.earlier)
+    .map(t=>[t.actor==="me" ? owner : incomplete ? {name:"Kit Finch",email:""} : other,t.text] as const) : utterances;
+  const turns=dialogue.map(([who,text],i)=>({speaker:{source:who===owner?"microphone":"speaker",attribution:who===owner?"me":"them",
     name:who.name,diarization_label:who===owner?"A":"B"},text,start_time:note.day+"T17:0"+i+":00Z",end_time:note.day+"T17:0"+i+":08Z"}));
   const from=url.searchParams.get("from_time");
   const offset=url.searchParams.get("cursor");
@@ -41,4 +46,4 @@ export const fixtureTransport:typeof fetch = async (request,init) => {
   const page=start<0 ? [] : turns.slice(start,start+2);
   const more=start>=0 && start+2<turns.length;
   return Response.json({transcript:incomplete ? page.map(t=>({text:t.text,speaker:t.speaker})) : page,hasMore:more,cursor:more?String(start+2):null});
-};
+}

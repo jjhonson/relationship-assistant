@@ -34,7 +34,7 @@ export default function PersonalPortrait({groups, record, today, captureIds}: {g
             <p>Saved interpretation · {evidence.label} · {homeInteractionDate(evidence.day)}{evidence.assumedYear && " (year inferred)"}</p>
             {evidence.captureId && captureIds.has(evidence.captureId) ? <Link href={"/captures/"+encodeURIComponent(evidence.captureId)} className="underline">View saved memory</Link> :
               <p>The original passage is not stored here.</p>}
-            {evidence.canLink && <Link className="underline" href={savedEvidenceHref(record.id,evidence.id,item.id)}>Source details and reference</Link>}
+            {(evidence.canLink || record.sources.some(source=>source.id===evidence.id && source.granola)) && <Link className="underline" href={savedEvidenceHref(record.id,evidence.id,item.id)}>Source details and reference</Link>}
             {!!other?.length && <details><summary>Other context from this source</summary>
               <ul>{other.map(row => <li key={row.label+"\n"+row.value}>{row.label} · {row.value}</li>)}</ul>
             </details>}
