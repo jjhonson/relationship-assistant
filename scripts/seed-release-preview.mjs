@@ -12,6 +12,10 @@ try {
   const relationships = process.env.RA_GRANOLA_IMPORT_FIXTURE==="selected-memory" ?
     (await vite.ssrLoadModule("/fixtures/selected-preview-records.ts")).selectedPreviewRecords() : releasePreviewRecords();
   const document = { version: 1, raDatasetPurpose: "fictional", relationships, captures: [], moments: [], connectionJourneys: [] };
+  if (process.env.RA_RELATIONSHIP_DEPTH_FIXTURE === "yes") {
+    const {relationshipDepthFixture} = await vite.ssrLoadModule("/fixtures/relationship-depth.ts");
+    Object.assign(document,relationshipDepthFixture());
+  }
   await writeFile(".data/relationships.json", JSON.stringify(document), { mode: 0o600, flag: "wx" });
 } finally {
   await vite.close();

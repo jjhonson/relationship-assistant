@@ -10,23 +10,31 @@ revision=${1:?Supply the full release commit from the release PR}
   echo "Use the preview launcher from the specified commit." >&2; exit 1;
 }
 preview_mode=${2:-full}
-[[ "$preview_mode" == full || "$preview_mode" == granola-read-only || "$preview_mode" == granola-personal-import || "$preview_mode" == conversation-memory ]] || exit 1
+[[ "$preview_mode" == full || "$preview_mode" == granola-read-only || "$preview_mode" == granola-personal-import || "$preview_mode" == conversation-memory || "$preview_mode" == relationship-depth ]] || exit 1
 fixture_args=()
 if [[ "$preview_mode" == granola-read-only ]]; then fixture_args+=(RA_GRANOLA_PILOT_FIXTURE=yes); fi
 if [[ "$preview_mode" == granola-personal-import ]]; then fixture_args+=(RA_GRANOLA_IMPORT_FIXTURE=selected-import); fi
-if [[ "$preview_mode" == conversation-memory ]]; then fixture_args+=(RA_GRANOLA_IMPORT_FIXTURE=selected-memory); fi
+if [[ "$preview_mode" == relationship-depth ]]; then fixture_args+=(RA_RELATIONSHIP_DEPTH_FIXTURE=yes); fi
+if [[ "$preview_mode" == conversation-memory || "$preview_mode" == relationship-depth ]]; then fixture_args+=(RA_GRANOLA_IMPORT_FIXTURE=selected-memory); fi
 preview_dir="$(mktemp -d "${TMPDIR:-/tmp}/ra-release.XXXXXXXX")"
-trap 'rm -rf -- "$preview_dir"' EXIT
+preview_pid=
+cleanup() {
+  if [[ -n "$preview_pid" ]]; then
+    kill -TERM "$preview_pid" 2>/dev/null || true
+    wait "$preview_pid" 2>/dev/null || true
+  fi
+  rm -rf -- "$preview_dir"
+}
+trap cleanup EXIT
 trap 'exit 129' HUP
 trap 'exit 130' INT
 trap 'exit 143' TERM
 mkdir -m 700 "$preview_dir"/{app,home,tmp}
 git archive "$revision" | tar -x -C "$preview_dir/app"
 cd "$preview_dir/app"
-isolated() {
-  env -i "PATH=$PATH" "HOME=$preview_dir/home" "TMPDIR=$preview_dir/tmp" "XDG_CONFIG_HOME=$preview_dir/home/config" \
-    NEXT_TELEMETRY_DISABLED=1 RA_DATASET_MODE=fictional RA_STORAGE_BACKEND=json RA_RELEASE_PREVIEW=fictional ${fixture_args[@]+"${fixture_args[@]}"} "$@"
-}
+preview_env=(env -i "HOME=$preview_dir/home" "TMPDIR=$preview_dir/tmp" "XDG_CONFIG_HOME=$preview_dir/home/config" \
+    NEXT_TELEMETRY_DISABLED=1 RA_DATASET_MODE=fictional RA_STORAGE_BACKEND=json RA_RELEASE_PREVIEW=fictional ${fixture_args[@]+"${fixture_args[@]}"})
+isolated() { "${preview_env[@]}" "PATH=$PATH" "$@"; }
 # Keep the host's network transport only for downloads from the public registry.
 transport=()
 for name in HTTPS_PROXY HTTP_PROXY NO_PROXY https_proxy http_proxy no_proxy NODE_EXTRA_CA_CERTS SSL_CERT_FILE; do
@@ -47,9 +55,12 @@ isolated node -e 'const s=require("node:net").createServer(); s.once("error",()=
 private_npm ci
 isolated node scripts/seed-release-preview.mjs
 echo "Fictional release $revision"
+preview_path=/relationships
+if [[ "$preview_mode" != full ]]; then preview_path=/; fi
 if [[ -z "${RA_PREVIEW_OVER_SSH:-}" ]]; then
-  preview_path=/relationships
-  if [[ "$preview_mode" != full ]]; then preview_path=/; fi
-  echo "When ready, open http://127.0.0.1:3002$preview_path in a private browser window. Control+C closes the preview."
+  echo "After the readiness check, open http://127.0.0.1:3002$preview_path in a private window. Control+C closes the preview."
 fi
-isolated node node_modules/next/dist/bin/next dev --hostname 127.0.0.1 --port 3002
+"${preview_env[@]}" "PATH=$PATH" node scripts/serve-release-preview.mjs "$preview_path" &
+preview_pid=$!
+wait "$preview_pid"
+preview_pid=
