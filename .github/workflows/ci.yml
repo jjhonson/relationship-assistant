@@ -32,6 +32,8 @@ jobs:
         run: npm ci
       - name: Lint
         run: npm run lint
+      - name: Check runtime dependency boundaries
+        run: npm run architecture:check
       - name: Run tests
         run: npm test -- --no-file-parallelism
       - name: Test geography reference compiler offline
