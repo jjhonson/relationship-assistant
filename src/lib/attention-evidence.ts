@@ -1,3 +1,4 @@
+import { datedSourceTopics } from "./message-exchange";
 import { promiseOwnerLabel } from "./commitment-evidence";
 import type { RelationshipRecord } from "./relationship-record";
 import { homeInteractionDate, type HomeOpportunity } from "./home-view";
@@ -30,7 +31,8 @@ export function inspectSavedEvidence(record: RelationshipRecord, id: string, cla
   const source = record.sources.find(item => item.id === id);
   if (!source) return null;
   const details: {label:string;value:string;claimId?:string}[] = [
-    ...(source.granola?.observations?.threads ?? []).map((t,i)=>({label:"Topic discussed · "+t.topic,value:t.state,claimId:"thread:"+source.id+":"+i})),
+    ...(source.messageExchange?.localTime ? [{label:"Copied local time · zone unspecified",value:source.messageExchange.localTime.join(" – ")}] : []),
+    ...(datedSourceTopics(source)).map((t,i)=>({label:"Topic discussed · "+t.topic,value:t.state,claimId:"thread:"+source.id+":"+i})),
     ...(source.granola?.observations?.promises ?? []).map(p=>({label:"Promise reported at this meeting · "+promiseOwnerLabel(p.owner,record.personLabel),value:p.commitment})),
     ...(source.ownerObservations ?? []).map(item=>({label:"Your "+item.kind.toLowerCase()+(item.correctedAt ? " · Corrected "+item.correctedAt.slice(0,10) : ""),value:item.value})),
     ...record.openLoops.filter(loop => loop.sourceIds.includes(id)).map(loop => ({

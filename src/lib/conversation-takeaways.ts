@@ -1,3 +1,4 @@
+import { datedSourceTopics } from "./message-exchange";
 import { datedPlanWording } from "./conversation-plans";
 import { extractionFragment } from "./portrait-selection";
 import { relationshipVoice } from "./relationship-wording";
@@ -23,7 +24,7 @@ export function conversationTakeaways(record: RelationshipRecord, source: Relati
         before?.openLoops.some(old => old.owner === loop.owner && old.commitment === loop.commitment && old.status === loop.status)) return [];
     return [{label: actor === "user" ? "Your promise" : record.personLabel + "’s promise", value: loop.commitment}];
   });
-  for (const t of source.granola?.observations?.threads ?? []) threads.push({label:t.topic,value:t.state});
+  for (const t of datedSourceTopics(source)) threads.push({label:t.topic,value:t.state});
   for (const p of source.granola?.observations?.promises ?? []) promises.push({
     label:promiseActor(p.owner,record.personLabel) === "user" ? "Your promise" : record.personLabel + "’s promise",value:p.commitment});
   const fulfilled = (record.actionableMemoryFeedback ?? []).filter(f => f.completionEvidence?.sourceId === source.id)

@@ -22,6 +22,7 @@ import { type Starter, starterFor, personalNote, addPattern, prepPattern, integr
 import { reportsRoleAcceptance } from "@/lib/meeting-observations";
 import { dialogueInputLabel } from "@/lib/dialogue-input-label";
 import { extractAttributedTurns } from "@/lib/meeting-observations";
+import { looksLikeMessageExchange, messageChannels } from "@/lib/message-exchange";
 import { attributedMeeting, hasAssignableExport, exportAssignment, framedMeeting, framedDay, isPersonName } from "@/lib/framed-meeting";
 
 type Clarify = Extract<HomeCapturePlan, { state: "clarify" }>;
@@ -109,7 +110,7 @@ export default function HomeCapture({
   const submissionRef = useRef<string | null>(null);
   const attachmentRef = useRef<HTMLInputElement>(null);
   const localFrame = framedMeeting(text) ?? exportAssignment(text,contextPersonLabel || undefined,undefined,true);
-  const canResolveMeeting = !!localFrame || hasAssignableExport(text);
+  const canResolveMeeting = looksLikeMessageExchange(text) || !!localFrame || hasAssignableExport(text);
   const granolaRequest = !originPersonId && !moments && !photo && !importedTextFile && !clarification &&
     !contactReview && /^import (?:a |my )?granola (?:conversation|meeting)[.!]?$/i.test(text.trim());
   const localTurn = networkQuestionAvailable && !photo && (!importedTextFile || canResolveMeeting || !!clarification) && (moments || !!dialogue.awaiting || !!dialogue.household || (!!contextRelationshipId && (!!householdStatement(text) || !!localContactProposal(text,contextPersonLabel) || !!contactReview)) || !!dialogue.network ||
@@ -317,7 +318,8 @@ export default function HomeCapture({
     setReply(null);
     function userLabel(question = false, privateNote = false, contextualReply = false) {
       if (clarification) return {
-        speaker:"Assigned the speaker labels", date:"Confirmed the meeting date",
+        speaker:"Assigned the speaker labels", date:"Confirmed the conversation date",
+        channel:"Selected the message source", overlap:"Confirmed a separate exchange",
         person:"Confirmed the participant", kind:"Confirmed the material type",
       }[clarification.field];
       return dialogueInputLabel(text, {
@@ -489,8 +491,8 @@ export default function HomeCapture({
                     {people.filter(person => person.id === choices.relationshipId || person.label.toLowerCase().includes(personSearch.trim().toLowerCase()))
                       .sort((a,b)=>a.label.localeCompare(b.label)).slice(0,20).map((person) =>
                       <option key={person.id} value={person.id}>{person.label}</option>)}
-                    <option value="__new__">{clarification.kind === "conversation"
-                      ? "Someone new" : "Someone new (review the new record afterward)"}</option>
+                    {choices.reviewedConversationSource !== "messages" && <option value="__new__">{clarification.kind === "conversation"
+                      ? "Someone new" : "Someone new (review the new record afterward)"}</option>}
                   </select>
                 </label>
                 {clarification.kind === "conversation" && choices.relationshipId === "__new__" && (
@@ -535,6 +537,13 @@ export default function HomeCapture({
           className="ra-composer-input w-full resize-y px-2 py-2 text-base leading-relaxed disabled:opacity-70"
         />
 
+        {!photo && !moments && (clarification?.field === "channel" || !clarification && text.includes("\n") && !localFrame && !knownMeeting && !/^(WhatsApp|iMessage|SMS|Messages)\b/i.test(text.trimStart())) &&
+          <label className="mx-2 block text-sm">Copied message source
+            <select value="" className="ml-2 rounded border p-1" onChange={e=>{if(e.target.value) changeText(e.target.value+"\n"+text);}}>
+              <option value="">Select if this is a message exchange</option>
+              {messageChannels.map(channel=><option key={channel}>{channel}</option>)}
+            </select>
+          </label>}
         {!photo && text.length > 80_000 && (
           <p role="status" className="mx-3 mb-3 text-xs text-stone-600">
             {text.length.toLocaleString()} characters; the current limit is 80,000. Your text has not been shortened.
@@ -595,12 +604,12 @@ export default function HomeCapture({
             </button>
 
           <button type="submit" disabled={saving || importing || !canSubmit}
-            aria-label={contactReview?"Apply contact changes":clarification?"Continue":"Submit request"}
+            aria-label={contactReview?"Apply contact changes":clarification?.field==="overlap"?"Save separately":clarification?"Continue":"Submit request"}
             aria-busy={saving || importing}
             title={!canSubmit ? unavailableMessage : undefined}
             aria-describedby={!canSubmit && (text.trim() || photo) ? inputId+"-availability" : undefined}
             className="ra-primary-button px-4 py-2.5 text-sm font-medium disabled:cursor-not-allowed disabled:opacity-50">
-            {importing ? "Reading…" : saving ? "Working…" : contactReview?"Apply changes":clarification ? "Continue" : null}
+            {importing ? "Reading…" : saving ? "Working…" : contactReview?"Apply changes":clarification?.field==="overlap"?"Save separately":clarification ? "Continue" : null}
             {!saving && !importing && !clarification&&!contactReview
               ? <span aria-hidden="true" className="text-lg leading-none">↑</span>
               : <span aria-hidden="true" className="ml-2">→</span>}

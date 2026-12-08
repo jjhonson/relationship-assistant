@@ -136,6 +136,17 @@ function validateGranola(person,source,seen) {
 function validateRelationship(person,granolaReceipts) {
   for (const source of requiredList(person, "sources")) {
     textFields(source, ["id", "source", "observedAt", "label"]);
+    if (Object.hasOwn(source,"messageExchange")) {
+      const m = source.messageExchange;
+      const clock = value => typeof value === "string" && /^(?:[01]\d|2[0-3]):[0-5]\d$/.test(value);
+      if (source.source !== "manual" || !source.id.startsWith("pasted:") || !granolaHash(source.submissionDigest) ||
+          !canonicalInstant(source.observedAt + "T00:00:00.000Z") || !keysOnly(m,["localTime","topics"]) ||
+          (m.localTime !== null && !(Array.isArray(m.localTime) && m.localTime.length === 2 &&
+            m.localTime.every(clock) && m.localTime[0] <= m.localTime[1])) ||
+          !Array.isArray(m.topics) || m.topics.length > 20 || m.topics.some(t=>!keysOnly(t,["topic","state"]) ||
+            ![t.topic,t.state].every(v=>typeof v === "string" && v.trim() && v.length <= 500)))
+        throw new Error("Invalid pasted message receipt.");
+    }
     if (source.id.startsWith("granola:") || Object.hasOwn(source,"granola")) validateGranola(person,source,granolaReceipts);
     if (Object.hasOwn(source, "referenceUrl") && (!(source.source === "transcript" ||
         (source.source === "manual" && source.id.startsWith("pasted:"))) || !validSourceReference(source.referenceUrl))) {

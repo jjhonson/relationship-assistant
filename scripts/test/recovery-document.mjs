@@ -31,6 +31,8 @@ export const fixture = {
           digest:"b".repeat(64),speakerReview:"named-pair",range:null,url:"https://notes.granola.ai/d/not_fictional00001",
           observations:{metadata:"e".repeat(64),threads:[{topic:"Studio",state:"Looking for space"}],promises:[]},
           spans:[{claim,turn:"c".repeat(64),factId:granolaId+":fact:0",from:instant,to:day+"T17:00:08.000Z"}]} },
+      { id:"pasted:eeeeeeee-3333-4333-8333-333333333333", source:"manual", label:"Manually pasted SMS exchange", observedAt:day,
+        submissionDigest:"e".repeat(64), messageExchange:{localTime:null,topics:[{topic:"December 5K",state:"Postponed until spring"}]} },
     ],
     durableFacts: [{ ...fact, id: "fact:running", sourceIds: [sourceId], firstObservedAt: day, lastObservedAt: day,
       completionEvidence: { extension: ["third", "first"] } },

@@ -39,6 +39,7 @@ type ReviewedInput = {
   submissionDigest?: string;
   returnToRelationship?: boolean;
   ownerSpeaker?: string;
+  reviewedOverlap?: string;
   matchedFrameId?: string;
 };
 
@@ -64,6 +65,7 @@ export async function saveReviewedPersonCapture(relationshipId: string, input: R
     form.set("interactionDate", input.interactionDate);
     form.set("transcript", input.text);
     if (input.matchedFrameId) form.set("matchedFrameId",input.matchedFrameId);
+    if (input.reviewedOverlap) form.set("reviewedOverlap",input.reviewedOverlap);
     if (input.ownerSpeaker) form.set("ownerSpeaker",input.ownerSpeaker);
     if (input.submissionId) form.set("submissionId", input.submissionId);
     // Existing safe inference path retains only structured memory and sourced metadata.

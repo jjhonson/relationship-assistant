@@ -1,3 +1,4 @@
+import { looksLikeMessageExchange } from "./message-exchange";
 import { hasMeetingIntroduction } from "./framed-meeting";
 /**
  * First-step interpretation only. Deliberately never persists pasted content.
@@ -171,6 +172,7 @@ export function meetingExportInterpretation(value:string,today:string):CaptureIn
 
 export function looksLikePastedConversation(value: string): boolean {
   const text = value.trim();
+  if (looksLikeMessageExchange(text)) return true;
   if((text.includes("\n") && hasMeetingIntroduction(text)) || introducedEmail(text)||parseMeetingExport(text))return true;
   const intro = text.slice(0, 600);
   const pastedCue = /\b(?:here(?:'s| is)|pasting|pasted|copied|copy of|below is)\b[\s\S]{0,120}\b(?:transcript|email thread|chat(?:\s+log|\s+thread|\s+transcript)?|message thread|conversation)\b/i.test(intro);

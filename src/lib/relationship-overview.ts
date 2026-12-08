@@ -1,3 +1,4 @@
+import { datedSourceTopics } from "./message-exchange";
 import { resolvedDevelopment, selectPortrait } from "./portrait-selection";
 import { currentFamilyFacts } from "./household-clarification";
 import type { CityLookup } from "./geonames-lookup";
@@ -343,7 +344,7 @@ export function relationshipMemory(record: RelationshipRecord, today: string) {
   // later evidence, show its older state in history without mutating the thread.
   const newestTopic=new Map<string,string>();
   for (const source of record.sources) {
-    for (const [index,topic] of (source.granola?.observations?.threads ?? []).entries()) {
+    for (const [index,topic] of (datedSourceTopics(source)).entries()) {
       add("thread:"+source.id+":"+index,topic.topic,topic.state,source.observedAt,[source.id],
         resolvedDevelopment(topic.state) ? "Earlier chapters" : "Looking ahead","Thread");
       if (validPastDate(source.observedAt,today)) newestTopic.set(normalized(topic.topic),"");
@@ -375,6 +376,7 @@ export function relationshipInteractionHistory(record: RelationshipRecord, captu
     // A merged fact may have changed since an older conversation. Only show
     // current extracted context whose latest observation matches this source.
     const topics = [
+      ...datedSourceTopics(source).map(t=>t.topic),
       ...record.activeThreads.filter((t) => t.sourceIds.includes(source.id) &&
         t.lastObservedAt === source.observedAt).map((t) => t.topic),
       ...record.durableFacts.filter((f) => f.sourceIds.includes(source.id) &&
