@@ -78,6 +78,8 @@ with sync_playwright() as playwright:
         expect(page.get_by_text("Saved conversation with Rowan Vale")).to_be_visible()
         expect(page.get_by_text("Might try the library room in January if available", exact=False)).to_be_visible()
         page.get_by_role("link", name="View saved source").click()
+        page.wait_for_url(lambda url: "/relationships/" in url and "evidence=" in url)
+        expect(page.get_by_role("heading", name="Saved evidence")).to_be_visible()
         expect(page.get_by_text("bring the folding map", exact=False).first).to_be_visible()
         full_evidence = page.url
         page.goto(origin)
