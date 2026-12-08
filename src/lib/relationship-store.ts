@@ -1,5 +1,6 @@
 import "server-only";
 import { relationshipMemoryVersion } from "./relationship-memory-version";
+import { checkWritePermission } from "./granola/write-permission";
 import { pilotRequested } from "./granola/mode";
 import { planGranolaRemoval } from "./granola/removal";
 import { retainGranolaObservations } from "./granola/observations";
@@ -654,9 +655,10 @@ export async function inspectGranolaImport(input:ImportIdentity,today:string) {
 }
 
 export async function commitGranolaImport(input:ImportIdentity, source:RelationshipSource, extraction:InteractionExtraction,
-    today:string, expectedRecordVersion:string, checkAuthorization:()=>void, verifyProvider:()=>Promise<unknown>) {
+    today:string, expectedRecordVersion:string, checkAuthorization:()=>void, verifyProvider:()=>Promise<unknown>, permission?:object) {
   const guard=()=>{
-    if (process.env.RA_DATASET_MODE==="personal" || pilotRequested()) throw new GranolaError("Granola memory writes are disabled in this profile.");
+    if (pilotRequested() || (process.env.RA_DATASET_MODE==="personal" && !permission)) throw new GranolaError("Granola memory writes are disabled in this profile.");
+    if (permission) checkWritePermission(permission,input,expectedRecordVersion);
     checkAuthorization();
   };
   guard();

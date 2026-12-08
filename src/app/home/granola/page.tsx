@@ -11,7 +11,7 @@ export default function GranolaPage() {
     return fixture===undefined ? <section className="p-4"><h1>Granola read-only pilot</h1><p>The private pilot configuration is unavailable.</p></section> :
       <GranolaPilot fixture={fixture}/>;
   }
-  let available=false, fictional=false;
-  try {fictional=granolaConnection().fictional;available=true;} catch { /* Disabled profiles can inspect status only. */ }
-  return <GranolaImport available={available} fictional={fictional}/>;
+  let available=false, fictional=false,modeled=false;
+  try {const config=granolaConnection();fictional=config.fictional;modeled=!!config.model;available=true;} catch { /* Disabled profiles can inspect status only. */ }
+  return <GranolaImport available={available} fictional={fictional} modeled={modeled}/>;
 }

@@ -4,6 +4,8 @@ import { randomUUID } from "node:crypto";
 import { revalidatePath } from "next/cache";
 import { captureLocalDay } from "@/lib/capture-calendar";
 import { conversationTakeaways } from "@/lib/conversation-takeaways";
+import { interpretSelectedConversation } from "@/lib/selected-conversation";
+import { withSelectedPermission } from "@/lib/granola/write-permission";
 import { extractAttributedTurns } from "@/lib/meeting-observations";
 import { listRelationships,inspectGranolaImport,commitGranolaImport } from "@/lib/relationship-store";
 import {relationshipMemoryVersion} from "@/lib/relationship-memory-version";
@@ -20,9 +22,10 @@ export type GranolaView =
   | {kind:"choice";handle:string;suggested:string;until:number}
   | {kind:"checked";message:string}
   | {kind:"review";handle:string;until:number;person:string;title:string;day:string;scheduledDay:string;timedDay:string;needsSpeaker:boolean;ownerLabel:string;otherLabel:string;range:{from:string;to:string}|null;partial:boolean;count:number}
+  | {kind:"permission";handle:string;day:string;person:string;model:string;title:string;count:number;partial:boolean;until:number;fixture:boolean}
   | {kind:"large";handle:string;suggestedStart:string}
   | {kind:"overlap";message:string}
-  | {kind:"saved";href:string;person:string;takeaways:{label:string;value:string}[]}
+  | {kind:"saved";day:string;href:string;person:string;takeaways:{label:string;value:string}[]}
   | {kind:"error";message:string};
 async function attempt(fn:()=>Promise<GranolaView>, uncertain=false):Promise<GranolaView> {
   try {return await fn();} catch(error) {
@@ -31,7 +34,7 @@ async function attempt(fn:()=>Promise<GranolaView>, uncertain=false):Promise<Gra
   }
 }
 function saved(person:RelationshipRecord,source:RelationshipSource):GranolaView {
-  return {kind:"saved",person:person.personLabel,href:savedEvidenceHref(person.id,source.id),takeaways:conversationTakeaways(person,source)};
+  return {kind:"saved",day:source.observedAt,person:person.personLabel,href:savedEvidenceHref(person.id,source.id),takeaways:conversationTakeaways(person,source)};
 }
 export async function startGranola() {
   try {return {ok:true as const,...await openSession()};}
@@ -105,16 +108,26 @@ export async function selectGranola(handle:string, from?:string) {
   });
 }
 type Session=Awaited<ReturnType<typeof granolaSession>>;
+type TargetReview=Review & {kind:"review";personId:string;expectedVersion:string;expectedLabel:string};
+function offerPermission(session:Session,review:TargetReview,day:string,speaker:boolean):GranolaView {
+  const model=session.model;
+  if (!model || !session.send) throw new GranolaError("Selected interpretation is unavailable.");
+  const handle=session.put({...review,offer:{day,speaker,model}});
+  return {kind:"permission",handle,day,person:review.expectedLabel,model,title:review.title,count:review.count,
+    partial:!!review.pick.window,until:review.until,fixture:session.fictional};
+}
 async function prepareReview(session:Session,review:Review,person:RelationshipRecord,today:string,current:()=>void):Promise<GranolaView> {
+  const target:TargetReview={...review,kind:"review",personId:person.id,expectedLabel:person.personLabel,expectedVersion:relationshipMemoryVersion(person)};
   if (review.supportedDay && !review.needsSpeaker) {
     const prior=await inspectGranolaImport({scope:session.scope,noteId:review.pick.id,version:review.pick.version,
       personId:person.id,...review.identity,metadata:review.metadata,legacyMetadata:review.legacyMetadata,day:review.supportedDay,digest:digest([review.digest,person.id,review.supportedDay,"named-pair"])},today);
     current();
     if (prior.kind==="saved") return saved(prior.person,prior.source);
     if (prior.kind==="overlap") return {kind:"overlap",message:prior.label};
+    if (session.model) return offerPermission(session,target,review.supportedDay,false);
   }
   current();
-  const handle=session.put({...review,kind:"review",personId:person.id,expectedLabel:person.personLabel,expectedVersion:relationshipMemoryVersion(person)});
+  const handle=session.put(target);
   return {kind:"review",handle,title:review.title,person:person.personLabel,day:review.supportedDay,needsSpeaker:review.needsSpeaker,
     ownerLabel:review.ownerLabel,otherLabel:review.otherLabel,scheduledDay:review.scheduledDay,timedDay:review.timedDay,
     range:review.pick.window,partial:!!review.pick.window,count:review.count,until:review.until};
@@ -166,9 +179,12 @@ export async function saveGranola(handle:string, chosenDay:string, confirmSpeake
 }
 async function finishReview(handle:string,chosenDay:string,confirmSpeaker:boolean,save:boolean) {
   return attempt(async()=>{
-    const session=await granolaSession(), review=session.take(handle);
-    if (save && !session.fictional) throw new GranolaError("Personal interpretation and save await separate approval.");
-    if (review.kind!=="review" || (review.needsSpeaker && confirmSpeaker!==true)) throw new GranolaError("Confirm the speakers before continuing.");
+    const session=await granolaSession(), item=session.take(handle);
+    if (save && !session.fictional && !session.model) throw new GranolaError("Personal interpretation and save await separate approval.");
+    if (item.kind!=="review" || (item.needsSpeaker && confirmSpeaker!==true)) throw new GranolaError("Confirm the speakers before continuing.");
+    const review=item;
+    if (save && session.model && (!review.offer || review.offer.day!==chosenDay || review.offer.model!==session.model ||
+        (review.needsSpeaker && !review.offer.speaker))) throw new GranolaError("Check the encounter before granting permission.");
     const today=captureLocalDay(new Date().toISOString(),session.zone);
     const day=reviewedDay(review.supportedDay,chosenDay,today,review.days);
     const {id,version,window}=review.pick;
@@ -192,16 +208,34 @@ async function finishReview(handle:string,chosenDay:string,confirmSpeaker:boolea
     if (prior.kind==="saved") return saved(prior.person,prior.source);
     if (prior.kind==="overlap") return {kind:"overlap",message:prior.label};
     if (relationshipMemoryVersion(prior.person)!==review.expectedVersion) throw new GranolaError("The saved relationship changed. Open the meeting again.");
-    if (!save) return {kind:"checked",message:"No earlier encounter found for this person and day."};
-    const result=await session.commitOnce(handle,input.digest,async()=>{
+    if (!save) return session.model ? offerPermission(session,review,day,confirmSpeaker) :
+      {kind:"checked",message:"No earlier encounter found for this person and day."};
+    async function readReviewedTurns() {
       const turns=await session.reader.transcript(id,window);
       const fresh=await verifyMetadata();
-      let checked;
       try {
-        checked=reviewTurns(fresh,turns,session.zone,window);
+        const checked=reviewTurns(fresh,turns,session.zone,window);
         if (checked.digest!==review.digest) throw new GranolaError("The reviewed source changed. Open a fresh review.");
+        return {checked,turns};
       } catch(error) {session.forget(handle);throw error;}
-      const local=extractAttributedTurns(checked.text);
+    }
+    async function interpretAndCommit(permission?:object) {
+      // A different session may have finished between the first inspection and
+      // the exclusive model lease. Recheck before disclosing or spending.
+      if (permission) {
+        const latest=await inspectGranolaImport(input,today);
+        checkReview();
+        if (latest.kind==="saved") return {person:latest.person,source:latest.source};
+        if (latest.kind==="overlap" || relationshipMemoryVersion(latest.person)!==review.expectedVersion)
+          throw new GranolaError("The earlier encounter or relationship changed. Review it again.");
+      }
+      const {turns,checked}=await readReviewedTurns();
+      checkReview();
+      const local=permission && session.send ? await interpretSelectedConversation(day,
+        turns.map(t=>({actor:t.role==="me"?"me":"them",text:t.text})),prior.person.personLabel,session.send,session.signal)
+        .catch(()=>{throw new GranolaError("Interpretation did not complete within the approved limits. Nothing was saved. Review the meeting or a shorter passage before trying again.");}) :
+        extractAttributedTurns(checked.text);
+      checkReview();
       const {extraction}=local;
       const candidates=(window || !review.supportedDay ? [] : commitmentCompletionCandidates(prior.person,day)).map(({token,loop,latestPromiseDay,historyItem})=>({
         token,commitment:loop.commitment,owner:loop.owner,latestPromiseDay,withdrawn:!!historyItem}));
@@ -211,8 +245,20 @@ async function finishReview(handle:string,chosenDay:string,confirmSpeaker:boolea
           ...(review.supportedDay ? {} : {encounterDateReview:"owner-confirmed" as const}),
           ...(review.identity.confirmedName===undefined ? {} : {correspondentReview:"owner-confirmed" as const}),
           observations:{metadata:review.metadata,threads:[],promises:[]},speakerReview,importedAt:new Date().toISOString(),url:note.url,spans:review.identity.confirmedName!==undefined ? [] : evidenceSpans(turns,extraction.durableFacts)}};
-      const committed=await commitGranolaImport(input,source,extraction,today,review.expectedVersion,checkReview,verifyMetadata);
+      const committed=await commitGranolaImport(input,source,extraction,today,review.expectedVersion,checkReview,
+        permission ? readReviewedTurns : verifyMetadata,permission);
       return committed;
+    }
+    const result=await session.commitOnce(handle,input.digest,async()=>{
+      if (!session.model) return interpretAndCommit();
+      if (!session.send) throw new GranolaError("No approved interpreter is available.");
+      try {
+        return await withSelectedPermission(input,review.expectedVersion,session.epoch,!session.fictional,checkReview,interpretAndCommit);
+      } catch(error) {
+        // Never replay an uncertain charge or write from the same offer.
+        session.forget(handle);
+        throw error;
+      }
     });
     revalidatePath("/","layout");
     const current=await inspectGranolaImport(input,today);

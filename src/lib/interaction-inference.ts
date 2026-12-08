@@ -244,16 +244,37 @@ export async function inferInteractionWithOpenAI(
   }
 }
 
+type StructuredRequest = {
+  instructions: string;
+  input: string;
+  schemaName: string;
+  schema: object;
+  maxOutputTokens?: number;
+};
+
+export function structuredResponseBody(request: StructuredRequest, model: string, reasoning: boolean) {
+  return JSON.stringify({
+    model,
+    store: false,
+    ...(reasoning ? { reasoning: { effort: "medium" } } : {}),
+    ...(request.maxOutputTokens === undefined ? {} : { max_output_tokens: request.maxOutputTokens }),
+    instructions: request.instructions,
+    input: request.input,
+    text: {
+      format: {
+        type: "json_schema",
+        name: request.schemaName,
+        strict: true,
+        schema: request.schema,
+      },
+    },
+  });
+}
+
 /** Shared structured-response transport. Caller owns input minimization and
  * semantic validation. No raw request/response logging or provider storage. */
 export async function requestInteractionStructuredOutput(
-  request: {
-    instructions: string;
-    input: string;
-    schemaName: string;
-    schema: object;
-    maxOutputTokens?: number;
-  },
+  request: StructuredRequest,
   options: { apiKey: string; model?: string; fetchImpl?: typeof fetch },
 ) {
   if (!options.apiKey) throw new Error("OPENAI_API_KEY is required.");
@@ -265,22 +286,7 @@ export async function requestInteractionStructuredOutput(
       "Content-Type": "application/json",
       Authorization: "Bearer " + options.apiKey,
     },
-    body: JSON.stringify({
-      model,
-      store: false,
-      reasoning: { effort: "medium" },
-      ...(request.maxOutputTokens === undefined ? {} : { max_output_tokens: request.maxOutputTokens }),
-      instructions: request.instructions,
-      input: request.input,
-      text: {
-        format: {
-          type: "json_schema",
-          name: request.schemaName,
-          strict: true,
-          schema: request.schema,
-        },
-      },
-    }),
+    body: structuredResponseBody(request,model,true),
   }));
   return {
     text: extractOutputText(payload),

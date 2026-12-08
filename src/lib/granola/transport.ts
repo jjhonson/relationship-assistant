@@ -6,7 +6,7 @@ import { Readable } from "node:stream";
 // The fixed GET transport avoids Next's fetch cache and its per-URL tracing.
 // The reader owns timeouts, byte limits and error sanitization. No redirects.
 export const privateGranolaGet:typeof fetch = (input,init) => {
-  const selected=process.env.RA_PERSONAL_GRANOLA_IMPORT==="selected-review";
+  const selected=!!process.env.RA_PERSONAL_GRANOLA_IMPORT;
   const {key}=selected ? personalImportSettings() : personalPilotSettings();
   if (new Headers(init?.headers).get("authorization")!=="Bearer "+key)
     throw Error("Personal transport unavailable in this profile.");
