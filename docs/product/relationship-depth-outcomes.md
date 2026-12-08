@@ -6,11 +6,12 @@ Use Node 24 in a private clone of the candidate. Supply the full reviewed commit
 bash scripts/preview-release.sh "$REV" relationship-depth
 ```
 
-With the preview running, these two scripts use an installed Chromium and Python Playwright. Run them in this order on a fresh seed. Both exercise 1280 and 390 CSS pixels.
+With the preview running, these three scripts use an installed Chromium and Python Playwright. Run them in this order on a fresh seed. Both exercise 1280 and 390 CSS pixels.
 
 ```sh
 python3 -B scripts/selected-memory-acceptance.py
 python3 -B scripts/relationship-depth-acceptance.py
+python3 -B scripts/historical-evidence-acceptance.py
 ```
 
 | Fictional evidence | Expected result |
