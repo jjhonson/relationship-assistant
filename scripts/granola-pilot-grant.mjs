@@ -15,7 +15,7 @@ export function personalPilotSettings(env=process.env) {
 // This snapshot and its request budget are a proposal until explicitly enabled
 // in the owner-only file. Never inherit the manual capture model or API key.
 export const selectedModel = "gpt-4.1-mini-2025-04-14";
-export const selectedBudget = "1-request/8192-input/1024-output";
+export const selectedBudget = "whole-v2/omit-contact-turns/1-request/32768-input/2048-output";
 
 export function personalImportSettings(env=process.env) {
   const memory=env.RA_PERSONAL_GRANOLA_IMPORT==="selected-memory";

@@ -1,14 +1,14 @@
 import "server-only";
 import { request } from "node:https";
 import { Readable } from "node:stream";
-import { selectedRequest } from "../selected-conversation";
+import { selectedLimits, selectedRequest } from "../selected-conversation";
 import { personalImportSettings, selectedModel } from "../../../scripts/granola-pilot-grant.mjs";
 
 // Bypass framework fetch caching/tracing. The caller supplies only the fixed
 // structured payload. Neither a provider nor the browser can select the host.
 export function privateModelPost(epoch:string,body:string,signal:AbortSignal):Promise<Response> {
   const config=personalImportSettings();
-  if (config.epoch!==epoch || config.model!==selectedModel || Buffer.byteLength(body)>7168) throw Error("Selected transfer unavailable.");
+  if (config.epoch!==epoch || config.model!==selectedModel || Buffer.byteLength(body)>selectedLimits.bytes) throw Error("Selected transfer unavailable.");
   const {day,turns}=JSON.parse(JSON.parse(body).input);
   if (body!==selectedRequest(day,turns)) throw Error("Selected request does not match the approved configuration.");
   signal.throwIfAborted();

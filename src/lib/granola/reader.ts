@@ -61,15 +61,16 @@ export class TooLarge extends GranolaError {}
 const choosePassage = () => new TooLarge("This meeting exceeds the import limit. Choose a timed five-minute passage.");
 export class GranolaReader {
   constructor(private readonly owner: string, private readonly key: string, private readonly transport: typeof fetch, private readonly signal?:AbortSignal, private readonly check?:()=>void, private readonly pace?:(signal:AbortSignal)=>Promise<void>, private readonly ownerAliases:readonly string[] = []) {}
-  withSignal(signal:AbortSignal, check?:()=>void, pace?:(signal:AbortSignal)=>Promise<void>) { return new GranolaReader(this.owner,this.key,this.transport,signal,check,pace,this.ownerAliases); }
-  private async get(path: string, query: URLSearchParams) {
+  withSignal(signal:AbortSignal, check=this.check, pace=this.pace) { return new GranolaReader(this.owner,this.key,this.transport,signal,check,pace,this.ownerAliases); }
+  private async get(path: string, query: URLSearchParams, deadline?:AbortSignal) {
     this.check?.();
     const controller = new AbortController();
     const timer = setTimeout(()=>controller.abort(),8000);
     try {
       const url = new URL("https://public-api.granola.ai/v1/notes"+path);
       url.search = query.toString();
-      const signal=this.signal ? AbortSignal.any([this.signal,controller.signal]) : controller.signal;
+      const signal=AbortSignal.any([controller.signal,...(this.signal?[this.signal]:[]),...(deadline?[deadline]:[])]);
+      signal.throwIfAborted();
       if (this.pace) await this.pace(signal);
       this.check?.();
       const res = await this.transport(url, {method:"GET",headers:{Authorization:"Bearer "+this.key},cache:"no-store",redirect:"error",signal});
@@ -81,20 +82,26 @@ export class GranolaReader {
       }
       const reader = res.body?.getReader();
       if (!reader) return invalid();
-      const chunks: Uint8Array[] = [];
-      let size = 0;
-      for (;;) {
-        const part = await reader.read();
-        if (part.done) break;
-        size += part.value.byteLength;
-        if (size > 512_000) { await reader.cancel(); if (path.endsWith("/transcript")) throw choosePassage(); return invalid(); }
-        chunks.push(part.value);
-      }
-      this.check?.();
-      return object(JSON.parse(new TextDecoder("utf-8",{fatal:true}).decode(Buffer.concat(chunks))));
+      const abort=()=>{void reader.cancel().catch(()=>{});};
+      signal.addEventListener("abort",abort,{once:true});
+      try {
+        const chunks: Uint8Array[] = [];
+        let size = 0;
+        for (;;) {
+          signal.throwIfAborted();
+          const part = await reader.read();
+          signal.throwIfAborted();
+          if (part.done) break;
+          size += part.value.byteLength;
+          if (size > 512_000) { await reader.cancel(); if (path.endsWith("/transcript")) throw choosePassage(); return invalid(); }
+          chunks.push(part.value);
+        }
+        this.check?.();
+        return object(JSON.parse(new TextDecoder("utf-8",{fatal:true}).decode(Buffer.concat(chunks))));
+      } finally {signal.removeEventListener("abort",abort);reader.releaseLock();}
     } catch (error) {
       if (error instanceof GranolaError) throw error;
-      throw new GranolaError(controller.signal.aborted ? "Granola timed out. Try again later." : "Granola could not return a valid response.");
+      throw new GranolaError(controller.signal.aborted || deadline?.aborted ? "Granola timed out. Try again later." : "Granola could not return a valid response.");
     } finally { clearTimeout(timer); }
   }
   async list(before: string, cursors: string[] = []) {
@@ -128,16 +135,18 @@ export class GranolaReader {
     const url = validGranolaLink(item.web_url) ? item.web_url : null;
     return {...meta,other,attendance,scheduled,url};
   }
-  async transcript(id: string, window: Window | null) {
+  async transcript(id: string, window: Window | null, selectedMemory=false) {
     const path = "/"+noteId(id)+"/transcript";
     if (window && (instant(window.to) <= instant(window.from) || Date.parse(window.to)-Date.parse(window.from)>300_000)) return invalid();
     const seen = new Set<string>(), pageDigests = new Set<string>(), turns: Turn[] = [];
     let cursor: string | null = null, size = 0, previous = "";
-    for (let i=0; i<8; i++) {
+    const pages=selectedMemory ? 10 : 8;
+    const deadline=selectedMemory ? AbortSignal.timeout(45_000) : undefined;
+    for (let i=0; i<pages; i++) {
       const query = new URLSearchParams({page_size:"50"});
       if (cursor) query.set("cursor",cursor);
       else if (window) query.set("from_time",window.from);
-      const page = await this.get(path,query);
+      const page = await this.get(path,query,deadline);
       if (!Array.isArray(page.transcript) || page.transcript.length>50 || (!page.transcript.length && page.hasMore)) return invalid();
       cursor = next(page,seen);
       let ended = false;

@@ -11,10 +11,11 @@ import type {Correspondent} from "./receipts";
 type Pick = {kind:"note"; id:string; version:string; header:string; window:Window|null};
 export type Review = {
   pick:Pick; digest:string; metadata:string; legacyMetadata:string; supportedDay:string; days:string[]; needsSpeaker:boolean; until:number;
+  payload?:{day:string;binding:string;omitted:number};
   modelLimit?:{reason:"size"|"private";start:string}; identity:Correspondent; title:string; scheduledDay:string; timedDay:string; ownerLabel:string; otherLabel:string; count:number;
 };
 type Selection = Pick | {kind:"page";before:string;cursors:string[]} | {kind:"passage";pick:Pick} |
-  (Review & ({kind:"choice"} | {kind:"review";personId:string;expectedVersion:string;expectedLabel:string;offer?:{day:string;speaker:boolean;model:string}}));
+  (Review & ({kind:"choice"} | {kind:"review";personId:string;expectedVersion:string;expectedLabel:string;offer?:{day:string;speaker:boolean;model:string;budget:string;binding:string}}));
 type Saved = {person:RelationshipRecord;source:RelationshipSource};
 type Session = {scope:string; generation:number; pending?:{token:string;digest:string;result:Promise<Saved>};
   challenge:string; epoch:string; until:number; items:Map<string,Selection>; stop:AbortController; timer:NodeJS.Timeout};

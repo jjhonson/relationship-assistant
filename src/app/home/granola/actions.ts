@@ -4,8 +4,9 @@ import { randomUUID } from "node:crypto";
 import { revalidatePath } from "next/cache";
 import { captureLocalDay } from "@/lib/capture-calendar";
 import { conversationTakeaways } from "@/lib/conversation-takeaways";
-import { interpretSelectedConversation, selectedRequest, SelectionLimit, type SelectedTurn } from "@/lib/selected-conversation";
-import { withSelectedPermission } from "@/lib/granola/write-permission";
+import { interpretPreparedSelection, prepareSelectedRequest, SelectionLimit, type SelectedTurn } from "@/lib/selected-conversation";
+import {selectedBudget} from "../../../../scripts/granola-pilot-grant.mjs";
+import { authorizeSelectedTransfer, checkSelectedPayload, withSelectedPermission } from "@/lib/granola/write-permission";
 import { extractAttributedTurns } from "@/lib/meeting-observations";
 import { listRelationships,inspectGranolaImport,commitGranolaImport } from "@/lib/relationship-store";
 import {relationshipMemoryVersion} from "@/lib/relationship-memory-version";
@@ -22,10 +23,10 @@ export type GranolaView =
   | {kind:"choice";handle:string;suggested:string;until:number}
   | {kind:"checked";message:string}
   | {kind:"review";handle:string;until:number;person:string;title:string;day:string;scheduledDay:string;timedDay:string;needsSpeaker:boolean;ownerLabel:string;otherLabel:string;range:{from:string;to:string}|null;partial:boolean;count:number}
-  | {kind:"permission";handle:string;day:string;person:string;model:string;title:string;count:number;range:Review["pick"]["window"];until:number;fixture:boolean}
+  | {kind:"permission";handle:string;day:string;person:string;model:string;title:string;count:number;omitted:number;range:Review["pick"]["window"];until:number;fixture:boolean}
   | {kind:"large";handle:string;suggestedStart:string;modelLimit?:"size"|"private"}
   | {kind:"overlap";message:string}
-  | {kind:"saved";day:string;href:string;person:string;takeaways:{label:string;value:string}[]}
+  | {kind:"saved";range:Review["pick"]["window"];day:string;href:string;person:string;takeaways:{label:string;value:string}[]}
   | {kind:"error";message:string};
 async function attempt(fn:()=>Promise<GranolaView>, uncertain=false):Promise<GranolaView> {
   try {return await fn();} catch(error) {
@@ -34,7 +35,7 @@ async function attempt(fn:()=>Promise<GranolaView>, uncertain=false):Promise<Gra
   }
 }
 function saved(person:RelationshipRecord,source:RelationshipSource):GranolaView {
-  return {kind:"saved",day:source.observedAt,person:person.personLabel,href:savedEvidenceHref(person.id,source.id),takeaways:conversationTakeaways(person,source)};
+  return {kind:"saved",range:source.granola?.range ?? null,day:source.observedAt,person:person.personLabel,href:savedEvidenceHref(person.id,source.id),takeaways:conversationTakeaways(person,source)};
 }
 export async function startGranola() {
   try {return {ok:true as const,...await openSession()};}
@@ -82,7 +83,7 @@ export async function selectGranola(handle:string, from?:string) {
     const matches=people.filter(p=>matchesAttendee(p,note.other.email,today));
     if (matches.length>1) throw new GranolaError("A unique confirmed email match is required. Resolve the conflicting saved addresses.");
     try {
-      const turns=await selection.reader.transcript(item.id,window);
+      const turns=await selection.reader.transcript(item.id,window,!!session.model);
       const reviewed=reviewTurns(note,turns,session.zone,window);
       if (reviewed.day>today) throw new GranolaError("The transcript gives a future encounter date. Import withheld.");
       if (matches.length && reviewed.otherName) {
@@ -99,7 +100,10 @@ export async function selectGranola(handle:string, from?:string) {
       if (session.model) {
         // Preflight locally so even a source below the reader's larger limit
         // can be narrowed. A duplicate can still open its old receipt.
-        try {selectedRequest(reviewed.day || today,selectedTurns(turns));}
+        try {
+          const day=reviewed.day || today,{binding,omitted}=prepareSelectedRequest(day,selectedTurns(turns));
+          review.payload={day,binding,omitted};
+        }
         catch(error) {
           if (!(error instanceof SelectionLimit)) throw error;
           review.modelLimit={reason:error.reason,start:turns.find(t=>t.start)?.start?.slice(0,16) ?? ""};
@@ -126,9 +130,11 @@ function offerPermission(session:Session,review:TargetReview,day:string,speaker:
   if (!model || !session.send) throw new GranolaError("Selected interpretation is unavailable.");
   if (review.modelLimit) return {kind:"large",handle:session.put({kind:"passage",pick:review.pick}),
     suggestedStart:review.modelLimit.start,modelLimit:review.modelLimit.reason};
-  const handle=session.put({...review,offer:{day,speaker,model}});
+  if (review.payload?.day!==day) throw new GranolaError("Review the selected meeting again.");
+  const {binding,omitted}=review.payload;
+  const handle=session.put({...review,offer:{day,speaker,model,budget:selectedBudget,binding}});
   return {kind:"permission",handle,day,person:review.expectedLabel,model,title:review.title,count:review.count,
-    range:review.pick.window,until:review.until,fixture:session.fictional};
+    omitted,range:review.pick.window,until:review.until,fixture:session.fictional};
 }
 async function prepareReview(session:Session,review:Review,person:RelationshipRecord,today:string,current:()=>void):Promise<GranolaView> {
   const target:TargetReview={...review,kind:"review",personId:person.id,expectedLabel:person.personLabel,expectedVersion:relationshipMemoryVersion(person)};
@@ -176,7 +182,7 @@ export async function previewGranolaSpeakers(handle:string) {
     const session=await granolaSession(), review=session.take(handle);
     if (review.kind!=="review" || !review.needsSpeaker) throw new GranolaError("Open a current speaker review.");
     const {id,version,window}=review.pick;
-    const turns=await session.reader.transcript(id,window);
+    const turns=await session.reader.transcript(id,window,!!session.model);
     const note=await session.reader.note(id,version);
     if (session.take(handle)!==review || reviewMetadata(note)!==review.metadata || reviewTurns(note,turns,session.zone,window).digest!==review.digest)
       throw new GranolaError("Meeting details changed. Review the selection again.");
@@ -224,19 +230,28 @@ async function finishReview(handle:string,chosenDay:string,confirmSpeaker:boolea
     if (prior.kind==="saved") return saved(prior.person,prior.source);
     if (prior.kind==="overlap") return {kind:"overlap",message:prior.label};
     if (relationshipMemoryVersion(prior.person)!==review.expectedVersion) throw new GranolaError("The saved relationship changed. Open the meeting again.");
-    if (!save) return session.model ? offerPermission(session,review,day,confirmSpeaker) :
-      {kind:"checked",message:"No earlier encounter found for this person and day."};
-    async function readReviewedTurns() {
-      const turns=await session.reader.transcript(id,window);
+    async function readReviewedTurns(permission?:object) {
+      const turns=await session.reader.withSignal(session.signal,checkReview).transcript(id,window,!!session.model);
       const fresh=await verifyMetadata();
       try {
         const checked=reviewTurns(fresh,turns,session.zone,window);
         if (checked.digest!==review.digest) throw new GranolaError("The reviewed source changed. Open a fresh review.");
-        return {checked,turns};
+        const prepared=session.model && !review.modelLimit ? prepareSelectedRequest(day,selectedTurns(turns)) : undefined;
+        if (permission && prepared) checkSelectedPayload(permission,prepared.binding);
+        return {checked,turns,prepared};
       } catch(error) {session.forget(handle);throw error;}
     }
+    if (!save) {
+      if (!session.model) return {kind:"checked",message:"No earlier encounter found for this person and day."};
+      if (!review.modelLimit && review.payload?.day!==day) {
+        const {prepared}=await readReviewedTurns();
+        if (!prepared) throw new GranolaError("Review the selected meeting again.");
+        return offerPermission(session,{...review,payload:{day,binding:prepared.binding,omitted:prepared.omitted}},day,confirmSpeaker);
+      }
+      return offerPermission(session,review,day,confirmSpeaker);
+    }
     async function interpretAndCommit(permission?:object) {
-      const {turns,checked}=await readReviewedTurns();
+      const {turns,checked,prepared}=await readReviewedTurns(permission);
       // A different session may have finished between the first inspection and
       // the exclusive model lease. Recheck before disclosing or spending.
       if (permission) {
@@ -247,22 +262,26 @@ async function finishReview(handle:string,chosenDay:string,confirmSpeaker:boolea
           throw new GranolaError("The earlier encounter or relationship changed. Review it again.");
       }
       checkReview();
-      const local=permission && session.send ? await interpretSelectedConversation(day,
-        selectedTurns(turns),prior.person.personLabel,session.send,session.signal)
-        .catch(()=>{throw new GranolaError("Interpretation did not complete within the approved limits. Nothing was saved. Review the meeting or a shorter passage before trying again.");}) :
-        extractAttributedTurns(checked.text);
+      let local;
+      if (permission) {
+        if (!prepared || !session.send) throw new GranolaError("No approved interpreter is available.");
+        authorizeSelectedTransfer(permission,prepared.binding);
+        local=await interpretPreparedSelection(prepared,prior.person.personLabel,session.send,session.signal)
+          .catch(()=>{throw new GranolaError("Interpretation did not complete within the approved limits. Nothing was saved. Review the meeting or a shorter passage before trying again.");});
+      } else local=extractAttributedTurns(checked.text);
       checkReview();
       const {extraction}=local;
       const candidates=(window || !review.supportedDay ? [] : commitmentCompletionCandidates(prior.person,day)).map(({token,loop,latestPromiseDay,historyItem})=>({
         token,commitment:loop.commitment,owner:loop.owner,latestPromiseDay,withdrawn:!!historyItem}));
-      extraction.completedCommitmentTokens=reviewedMeetingCompletionTokens(checked.text,prior.person.personLabel,day,candidates);
+      const completionText=prepared ? prepared.turns.map(t=>(t.actor==="me"?"Me: ":"Them: ")+t.text).join("\n") : checked.text;
+      extraction.completedCommitmentTokens=reviewedMeetingCompletionTokens(completionText,prior.person.personLabel,day,candidates);
       const source:RelationshipSource={id:"granola:"+randomUUID(),source:"transcript",label:"Granola conversation",observedAt:day,
         ownerObservations:local.owner,granola:{scope:session.scope,noteId:id,version,...sourceBinding,digest:input.digest,relationshipId:prior.person.id,
           ...(review.identity.confirmedName===undefined ? {} : {correspondentReview:"owner-confirmed" as const}),
           observations:{metadata:review.metadata,threads:[],promises:[]},importedAt:new Date().toISOString(),spans:review.identity.confirmedName!==undefined ? [] : evidenceSpans(turns,extraction.durableFacts,
             "factTurnIndices" in local ? local.factTurnIndices as number[] : undefined)}};
       const committed=await commitGranolaImport(input,source,extraction,today,review.expectedVersion,checkReview,
-        permission ? readReviewedTurns : verifyMetadata,permission);
+        permission ? ()=>readReviewedTurns(permission) : verifyMetadata,permission);
       return committed;
     }
     const result=await session.commitOnce(handle,input.digest,async()=>{
