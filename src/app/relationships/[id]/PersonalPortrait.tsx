@@ -16,7 +16,7 @@ export default function PersonalPortrait({groups, record, today, captureIds}: {g
         const evidence = item.sourceId ? inspectSavedEvidence(record,item.sourceId,item.id) : null;
         const discreet = /\b(?:health|caregiving|family care|diagnosis|treatment|recovery)\b/i.test(item.label);
         const other = evidence?.details.filter(row => row.claimId !== item.id);
-        const dated = Date.parse(today) - Date.parse(item.date) > 365 * 86400000 || /\b(?:present|next|last|this year|today|tomorrow)\b/i.test(item.value);
+        const dated = item.id.startsWith("thread:") || Date.parse(today) - Date.parse(item.date) > 365 * 86400000 || /\b(?:present|next|last|this year|today|tomorrow)\b/i.test(item.value);
         return <li key={item.id}><details>
           <summary className="cursor-pointer"><strong>{wording(item.label)}</strong>{discreet ? " · Details" : " · "+wording(item.id.startsWith("thread:") ? datedPlanWording(item.value) : item.value)}
             {item.contextSourceIds && <small> · Source unverified</small>}

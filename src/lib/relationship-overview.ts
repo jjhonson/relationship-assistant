@@ -330,7 +330,7 @@ export function relationshipMemory(record: RelationshipRecord, today: string) {
     let section = "";
     if (/^(?:shared history|shared experiences?|how we met|our history)$/i.test(label)) section = "Shared history";
     else if (/^(?:former|past|previous|earlier) /i.test(label) || (/\b(?:plan|trip|request)\b/i.test(label) && resolvedDevelopment(fact.value))) section = "Earlier chapters";
-    else if (fact.category === "Family") section = "Family & life";
+    else if (fact.category === "Family" || /\b(?:education|school|degree|university|caregiving|health|treatment|diagnosis)\b/i.test(label)) section = "Family & life";
     else if (meaning === "work" || fact.category === "Work" || /\b(?:professional expertise|project experience)\b/i.test(label)) section = "Work & projects";
     else if (fact.category === "Interest") section = "Interests & activities";
     else if (fact.category === "Location") section = "Places & plans";
