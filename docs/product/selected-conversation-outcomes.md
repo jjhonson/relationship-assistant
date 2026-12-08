@@ -21,16 +21,31 @@ Rowan Vale and the owner first met while recording ferry interviews. Their Novem
 - **Projection and merge.** Tests exercise the ordinary pasted action, actual selected actions, private-mode permission and atomic store, both speakers' memory, independent correction, replay and removal. In preparation, an exact repeated topic can expose a dated change. Paraphrased topic labels can still appear separately. Conservative grounding and promise checks can omit useful paraphrases.
 - **Next evaluation after separate approval.** Have the owner judge a single real receipt against these questions, checking actor, date, uncertainty and source first. Correct any misleading observation locally. Report sanitized discrepancy categories only.
 
-## Repeatable private preview
+## Whole conversations in the same history
 
-On Node 24, from the candidate checkout, run:
+The 30-minute November 24 listening rehearsal and the 60-minute November 30 harbor workshop are separate authored conversations between Rowan and the owner. The transcripts include listening exercises, false starts, paper handling, uncertain interpretations and incidental contact details. The 30-minute rehearsal includes listening pauses. The hour moves faster at about 178 spoken words per minute. Every spoken turn in each fixture is distinct.
+
+| Complete fictional source | Spoken words | Turns and 50-turn pages | Raw utterance bytes | Old largest accepted prefix | Old full body¹ | New full body | Local body tokens + reserve | Withheld turns |
+| --- | ---: | --- | ---: | --- | ---: | ---: | --- | ---: |
+| Listening room rehearsal, Nov 24 | 2,904 | 96 / 2 | 15,279 | 27 turns / 811 words / 7,155 bytes | 20,585 B | 20,490 B | 4,352 + 2,048 | 1 |
+| Harbor listening workshop, Nov 30 | 10,683 | 456 / 10 | 56,201 | 36 turns / 726 words / 7,141 bytes | 73,759 B | 73,617 B | 15,869 + 2,048 | 2 |
+
+¹ Measured with the fixed envelope from `be320ae`. Prefixes use its real validation in original order. The old full-body column substitutes the entire original dialogue into that envelope for measurement only. The old 7,168-byte guard stops both prefixes before the first contact literal, and its eight-page reader independently stops the hour at 400 turns. Word counts use whitespace-separated utterance text without speaker labels. Raw bytes exclude speaker labels and separators. The new reader counts 16,042 and 59,848 UTF-16 units respectively including its eight units per turn. Neither fixture needed truncation, timed passage selection or audio.
+
+Counting instructions, inner input and strict format separately gives 4,200 and 15,323 tokens. Counting the whole wire JSON adds 152 and 546 respectively on these texts, including escaping, before the 2,048-token reserve. Neither delta measures OpenAI's internal framing. Boundary regressions cover the last locally allowed token and byte, the next rejected token and byte, non-ASCII, escape characters and the final page. A full new save reads the source three times, once for review, once immediately before interpretation and once before writing. A conflicting database revision requires another source check.
+
+**What survives the hour.** The mock cites Rowan's teaching practice at turn 0, the owner's pocket sound map at 275, Rowan's conditional January library idea at 450 and the owner's promise to bring the map at 455. The last item is a dated reported promise. The receipt and preparation keep the library unbooked. Removing the hour restores the November 24 on-hold state and withdraws the hour's reported promise. The half-hour returns two observations. The earlier workshop, owner correction and sparse Kit receipt remain covered by their original journeys.
+
+**What this evaluation misses.** Whole contact-bearing turns lose any useful context beside the contact detail. The hour includes a speaker reading someone else's project note and correcting the attribution two turns later. The authored response cites only the owner's direct statement. A plausible but mistaken interpretation can still pass lexical checks, especially across turns. One direct excerpt in early testing was correctly dropped by the long-quotation guard. The fixture uses a shorter paraphrase. A real model's recall, calibration, latency, usage and ranking of the eight allowed observations remain unmeasured.
+
+## One private Mac rehearsal
+
+From the candidate checkout on Node 24, run
 
 ```sh
 bash scripts/preview-release.sh "$(git rev-parse HEAD)" conversation-memory
 ```
 
-Open `http://127.0.0.1:3002/` privately. The launcher seeds an isolated JSON archive and enables only the invented provider and model. Control+C closes it. Use a fresh launch for repeatable seed state. For automation on the same computer, run `python3 scripts/selected-memory-acceptance.py` with Playwright and Chromium installed.
+Open `http://127.0.0.1:3002/` privately. Choose **Import a Granola conversation → List meetings → Harbor listening workshop**. Check Rowan, November 30, 456 turns and two withheld turns. Choose **Interpret and save this conversation** once. Open **View saved source** to see who promised to bring the map. Ask Home to prepare for Rowan and look for the possible January library room. Control+C closes the isolated fictional archive.
 
-1. List meetings. Skip **Earlier workshop meeting**. Open **Workshop catch-up**, decline once, then reopen and authorize. Inspect the receipt, ask Home to prepare for Rowan, and visit Moments.
-2. Correct the bench to a listening cart. Select the meeting again to replay the receipt. Review removal and confirm it in the fictional store. Check the independent correction in Moments and the November 15 source on Rowan's profile.
-3. Filter meetings created before May 1, 2025. Open **Spring studio visit**, choose Kit Finch, confirm the speakers and April 2, then check for an earlier encounter. Authorize and inspect the sparse receipt.
+The automated rehearsal on a fresh preview also covers decline, replay, an earlier pasted encounter, Moments correction, source removal and the sparse meeting at desktop and phone widths. Run `python3 scripts/selected-memory-acceptance.py` with Playwright and Chromium installed.
