@@ -98,3 +98,31 @@ it("distinguishes absent or invalid email, the configured owner's aliases and re
   await expect(note({owner:alias})).rejects.toThrow(/owned/);
   await expect(note({attendees:[other,{name:"Second visitor"}]})).rejects.toThrow(/Multiple/);
 });
+
+it("enforces the selected whole-read deadline across pages and cancels a stalled body",async()=>{
+  const stop=new AbortController(),cancel=vi.fn();
+  const timer=vi.spyOn(AbortSignal,"timeout").mockImplementation(ms=>{expect(ms).toBe(45000);return stop.signal;});
+  const {selectedFixtureTransport}=await import("./fixture");
+  const fetcher=vi.fn<typeof fetch>().mockImplementationOnce(selectedFixtureTransport)
+    .mockImplementationOnce(async()=>new Response(new ReadableStream({cancel})));
+  try {
+    const reading=reader(fetcher).transcript("not_fictional00006",null,true);
+    await vi.waitFor(()=>expect(fetcher).toHaveBeenCalledTimes(2));
+    stop.abort();
+    await expect(reading).rejects.toThrow(/timed out/);expect(cancel).toHaveBeenCalledOnce();
+  } finally {timer.mockRestore();}
+});
+
+it("does not treat a continuing tenth page as a complete meeting, or enlarge the read-only reader",async()=>{
+  const {selectedFixtureTransport}=await import("./fixture");
+  const fetcher=vi.fn<typeof fetch>(async(u,i)=>{
+    const page=await (await selectedFixtureTransport(u,i)).json();
+    if (!page.hasMore) Object.assign(page,{hasMore:true,cursor:"another-page"});
+    return Response.json(page);
+  });
+  await expect(reader(fetcher).transcript("not_fictional00006",null,true)).rejects.toThrow(/passage/);
+  expect(fetcher).toHaveBeenCalledTimes(10);
+  fetcher.mockClear();
+  await expect(reader(fetcher).transcript("not_fictional00006",null)).rejects.toThrow(/passage/);
+  expect(fetcher).toHaveBeenCalledTimes(8);
+});

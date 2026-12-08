@@ -1,6 +1,7 @@
 import { describe, expect, it, vi } from "vitest";
 import { earlier, workshop, workshopObservations, fixtureModelPost } from "../../fixtures/selected-conversation";
-import { interpretSelectedConversation, selectedObservations, selectedRequest } from "./selected-conversation";
+import { interpretSelectedConversation, prepareSelectedRequest, selectedLimits, selectedObservations, selectedRequest } from "./selected-conversation";
+import {hour,halfHour} from "../../fixtures/listening-room";
 import { extractAttributedTurns } from "./meeting-observations";
 const day="2026-11-20";
 const interpret=(send:(body:string,signal:AbortSignal)=>Promise<Response>,turns=workshop)=>
@@ -12,7 +13,7 @@ describe("selected turn contract",()=>{
     const {owner,extraction}=await interpret(send);
     const body=JSON.parse(send.mock.calls[0][0]);
     expect(Object.keys(body).sort()).toEqual(["model","store","max_output_tokens","instructions","input","text"].sort());
-    expect(body).toMatchObject({store:false,model:"gpt-4.1-mini-2025-04-14",max_output_tokens:1024,text:{format:{strict:true}}});
+    expect(body).toMatchObject({store:false,model:"gpt-4.1-mini-2025-04-14",max_output_tokens:2048,text:{format:{strict:true}}});
     expect(JSON.parse(body.input)).toEqual({day,turns:workshop});
     expect(body.input).not.toMatch(/Rowan|example.test|not_fictional/);
     expect(owner).toEqual([{kind:"Project",value:"a portable listening bench"}]);
@@ -29,7 +30,7 @@ describe("selected turn contract",()=>{
       if (problem==="truncated") r.status="incomplete";
       if (problem==="other model") r.model="other";
       if (problem==="tool output") r.output.push({type:"function_call"});
-      if (problem==="over budget") r.usage.output_tokens=1025;
+      if (problem==="over budget") r.usage.output_tokens=2049;
       if (problem==="bad JSON") part.text="{";
       if (problem==="wrong actor" || problem==="extra field" || problem==="bad citation") {
         const obs={...workshopObservations[0],...(problem==="extra field" ? {email:"x"} : {turn:problem==="bad citation"?20:1})};
@@ -42,7 +43,7 @@ describe("selected turn contract",()=>{
     });
     await expect(interpret(send)).rejects.toThrow();expect(send).toHaveBeenCalledTimes(1);
   });
-  it.each(["x ".repeat(5000),"海 ".repeat(2000),"reach me at test@example.test","Bearer fiction", "https://other.example.test"])("withholds over-budget or private input %# before transfer",async text=>{
+  it.each(["x ".repeat(33_000),"海 ".repeat(32_000),"password = example","Bearer fiction", "https://example.test/?token=sk-fictitious"])("withholds over-budget or private input %# before transfer",async text=>{
     const send=vi.fn();
     await expect(interpret(send,[{actor:"me",text}])).rejects.toThrow();
     expect(send).not.toHaveBeenCalled();
@@ -66,4 +67,70 @@ describe("selected turn contract",()=>{
     const direct=selectedObservations({observations:[{turn:1,kind:"Promise",topic:"",value:"send the field guide"}]},earlier,"Rowan Vale");
     expect(direct.extraction.openLoops).toEqual([{commitment:"send the field guide",status:"Open",owner:"User"}]);
   });
+});
+
+it.each([
+  ["2026-11-24",halfHour,96,2904,20490,4352,1],
+  ["2026-11-30",hour,456,10683,73617,15869,2]
+] as const)("keeps the complete %s workshop within the reviewed envelope",(date,turns,n,words,bytes,tokens,omitted)=>{
+  const prepared=prepareSelectedRequest(date,turns);
+  expect(turns).toHaveLength(n);
+  expect(new Set(turns.map(t=>t.text)).size).toBe(n);
+  expect(turns.map(t=>t.text).join(" ").split(/\s+/)).toHaveLength(words);
+  expect(Buffer.byteLength(prepared.body)).toBe(bytes);
+  expect(prepared.tokens).toBe(tokens);
+  expect(prepared.omitted).toBe(omitted);
+  const transferred=JSON.parse(JSON.parse(prepared.body).input).turns;
+  expect(transferred).toEqual(turns.map(t=>t.text.includes("example.test") ? {...t,text:"[contact omitted]"} : t));
+  expect(transferred.at(-1)).toEqual(turns.at(-1));
+  expect(prepared.body).not.toContain("example.test");
+});
+
+it("admits exactly the last local token and byte and rejects the next",()=>{
+  const prepare=(text:string)=>prepareSelectedRequest(day,[{actor:"me",text}]);
+  // A space followed by x adds exactly one o200k_base token in this context.
+  const first=prepare("x");
+  const text="x"+" x".repeat(selectedLimits.input-selectedLimits.framing-first.tokens);
+  expect(prepare(text).tokens+selectedLimits.framing).toBe(selectedLimits.input);
+  expect(()=>prepare(text+" x")).toThrow(/passage/);
+  const word=" dolphin",room=selectedLimits.bytes-Buffer.byteLength(first.body);
+  const bytes="x"+word.repeat(Math.floor(room/word.length))+".".repeat(room%word.length);
+  expect(Buffer.byteLength(prepare(bytes).body)).toBe(selectedLimits.bytes);
+  expect(()=>prepare(bytes+".")).toThrow(/passage/);
+  const good=Array.from({length:500},()=>({actor:"me" as const,text:"Fine."}));
+  expect(prepareSelectedRequest(day,good).turns.length).toBe(500);
+  expect(()=>prepareSelectedRequest(day,[...good,good[0]])).toThrow(/passage/);
+});
+
+it("normalizes Unicode and escaped dialogue without moving citations and withholds contact-bearing turns as evidence",()=>{
+  const input=[{actor:"me" as const,text:'I heard "港" near the café.\n The card has a backslash \\.'},
+    {actor:"them" as const,text:"I might visit https://user:fiction@landing.test/walk?name=fiction if it opens."},
+    {actor:"them" as const,text:"Please use élise+harbor@example.test or www.example.test."},
+    {actor:"them" as const,text:"The drawing is on field.example.org/maps."}];
+  const p=prepareSelectedRequest(day,input);
+  expect(p.omitted).toBe(3);expect(p.turns[0].text).toBe(input[0].text.replace(/\s+/g," "));
+  expect(p.body).not.toMatch(/fiction@|name=fiction|élise|example\.|landing\.test/);
+  const claims={observations:[{turn:1,kind:"Interest",topic:"",value:"visiting the harbor"}]};
+  expect(selectedObservations(claims,p.turns,"Rowan").extraction.durableFacts).toEqual([]);
+  expect(()=>selectedObservations({observations:[{turn:1,kind:"Interest",topic:"",value:"contact omitted"}]},p.turns,"Rowan")).toThrow();
+  expect(()=>prepareSelectedRequest(day,[{actor:"me",text:"Go to example.org with password = fiction"}])).toThrow(/passage/);
+  expect(p.binding).not.toBe(prepareSelectedRequest("2026-11-21",input).binding);
+});
+
+it("rejects a swapped actor and omits a definite outcome attributed to Rowan's conditional closing turn",()=>{
+  const row={turn:450,kind:"Tentative plan",topic:"the listening booth",value:"Booked the library room in January"};
+  expect(selectedObservations({observations:[row]},hour,"Rowan").extraction.activeThreads).toEqual([]);
+  expect(()=>selectedObservations({observations:[{...row,turn:455}]},hour,"Rowan")).toThrow();
+});
+
+it("aborts a stalled model response stream without retry",async()=>{
+  const cancel=vi.fn(),send=vi.fn(async()=>new Response(new ReadableStream({cancel})));
+  const controller=new AbortController();
+  const timeout=vi.spyOn(AbortSignal,"timeout").mockImplementation(ms=>{expect(ms).toBe(60_000);return controller.signal;});
+  try {
+    const pending=interpret(send);
+    await vi.waitFor(()=>expect(send).toHaveBeenCalledOnce());
+    controller.abort();
+    await expect(pending).rejects.toThrow();expect(cancel).toHaveBeenCalledOnce();expect(send).toHaveBeenCalledOnce();
+  } finally {timeout.mockRestore();}
 });

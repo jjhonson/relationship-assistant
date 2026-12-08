@@ -3,6 +3,9 @@
 import type { SelectedTurn } from "../src/lib/selected-conversation";
 import { selectedModel } from "../scripts/granola-pilot-grant.mjs";
 
+import {halfHour,hour} from "./listening-room";
+export {halfHour,hour};
+
 export const earlier:SelectedTurn[]=[
   {actor:"them",text:"We first met recording the ferry interviews. Those listening sessions are still my favorite part of oral history."},
   {actor:"me",text:"I will send the field guide."},
@@ -28,12 +31,30 @@ export const workshopObservations=[
   {turn:3,kind:"Owner project",topic:"",value:"a portable listening bench"},
   {turn:4,kind:"Interest",topic:"",value:"field recording"}
 ];
+// Expected output is authored against original zero-based turns. Construct the
+// expected wire input independently of production minimization.
+export const halfHourObservations=[
+  {turn:0,kind:"Work experience",topic:"",value:"Teaching interviewers in pairs"},
+  {turn:88,kind:"Tentative plan",topic:"the listening booth",value:"On hold pending a quiet room"}
+];
+export const hourObservations=[
+  {turn:0,kind:"Work experience",topic:"",value:"Teaching interviewers to leave silence after questions"},
+  {turn:275,kind:"Owner project",topic:"",value:"a pocket sound map of the ferry walks"},
+  {turn:450,kind:"Tentative plan",topic:"the listening booth",value:"Might try the library room in January if available"},
+  {turn:455,kind:"Promise",topic:"",value:"bring the folding map"}
+];
 export function fixtureModelPost(body:string) {
   const request=JSON.parse(body), {day,turns}=JSON.parse(request.input);
-  const corpus=day==="2026-11-20" ? workshop : day==="2025-04-02" ? sparse : undefined;
-  if (!corpus || JSON.stringify(turns)!==JSON.stringify(corpus) || request.model!==selectedModel || request.store!==false)
+  const cases:Record<string,[SelectedTurn[],typeof workshopObservations]>={
+    "2026-11-20":[workshop,workshopObservations],"2025-04-02":[sparse,[]],
+    "2026-11-24":[halfHour,halfHourObservations],"2026-11-30":[hour,hourObservations]
+  };
+  const entry=cases[day];
+  if (!entry) throw Error("Unrecognized fictional encounter.");
+  const expected=entry[0].map(t=>t.text.includes("example.test") ? {...t,text:"[contact omitted]"} : t);
+  if (JSON.stringify(turns)!==JSON.stringify(expected) || request.model!==selectedModel || request.store!==false)
     throw Error("Unrecognized fictional interpretation request.");
-  return Response.json({status:"completed",model:selectedModel,usage:{input_tokens:1024,output_tokens:256},output:[
-    {type:"message",status:"completed",content:[{type:"output_text",text:JSON.stringify({observations:corpus===workshop?workshopObservations:[]})}]}
+  return Response.json({status:"completed",model:selectedModel,usage:{input_tokens:entry[0]===hour ? 19000 : 6500,output_tokens:256},output:[
+    {type:"message",status:"completed",content:[{type:"output_text",text:JSON.stringify({observations:entry[1]})}]}
   ]});
 }

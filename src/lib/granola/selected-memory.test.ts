@@ -207,7 +207,7 @@ it("uses the native fixed-host envelope and refuses extra tools or a replaced cr
 it("offers a timed passage for selected text that cannot be transferred intact",async()=>{
   provider.mockImplementation(async(u,i)=>{
     const data=await(await selectedFixtureTransport(u,i)).json();
-    if (data.transcript) data.transcript[0].text="long note ".repeat(560);
+    if (data.transcript && !new URL(String(u)).searchParams.has("cursor")) data.transcript[0].text="界!".repeat(15500);
     return Response.json(data);
   });
   const item=(await listed())[0];
@@ -254,4 +254,113 @@ it("allows only one model request when two private sessions approve the same mee
   } finally {release();}
   expect((await saving).kind).toBe("saved");
   expect(writes).toBe(1);expect(model).toHaveBeenCalledTimes(1);
+});
+
+it("saves two complete, paginated workshops on Rowan's timeline and preserves the earlier source on withdrawal",async()=>{
+  async function choose(title:string) {
+    const item=(await listed()).find(i=>i.title===title)!;
+    const offer=await selectGranola(item.handle);
+    if (offer.kind!=="permission") throw Error(JSON.stringify(offer));
+    return offer;
+  }
+  const half=await choose("Listening room rehearsal");
+  expect(half).toMatchObject({day:"2026-11-24",count:96,omitted:1,range:null});
+  expect(model).not.toHaveBeenCalled();
+  expect(await saveGranola(half.handle,half.day,true,true)).toMatchObject({kind:"saved",range:null});
+  const early=document.relationships[0].sources.at(-1)!;
+  expect(early.granola?.observations?.threads[0].state).toBe("On hold pending a quiet room");
+  provider.mockClear();
+  const full=await choose("Harbor listening workshop");
+  expect(full).toMatchObject({day:"2026-11-30",count:456,omitted:2,range:null});
+  const pages=()=>provider.mock.calls.filter(([url])=>String(url).includes("/transcript"));
+  expect(pages()).toHaveLength(10);
+  expect(model).toHaveBeenCalledTimes(1);
+  expect(await saveGranola(full.handle,full.day,true,true)).toMatchObject({kind:"saved",range:null,
+    takeaways:expect.arrayContaining([expect.objectContaining({value:expect.stringContaining("January")})])});
+  expect(pages()).toHaveLength(30); // Review, pre-transfer and pre-write.
+  const person=document.relationships[0],source=person.sources.at(-1)!;
+  expect(source.observedAt).toBe(full.day);
+  expect(source.granola!.spans).toHaveLength(1);
+  expect(source.granola!.spans[0].from).toContain("T17:00:00");
+  expect(source.ownerObservations).toEqual([{kind:"Project",value:"a pocket sound map of the ferry walks"}]);
+  expect(source.granola!.observations?.threads).toEqual([{topic:"the listening booth",state:"Might try the library room in January if available"}]);
+  expect(source.granola!.observations?.promises).toEqual([{owner:"User",commitment:"bring the folding map"}]);
+  expect(inspectSavedEvidence(person,source.id)?.details).toContainEqual(expect.objectContaining({label:"Promise reported at this meeting · You",value:"bring the folding map"}));
+  const prep=prepareConversation(person,[],full.day);
+  expect(prep.message).toMatch(/Might try the library room in January if available/);
+  expect(prep.message).toContain("Where do things stand with the listening booth?");
+  expect(prep.evidence.some(e=>e.sources.some(s=>s.id===source.id))).toBe(true);
+  expect(JSON.stringify(source)).not.toMatch(/example\.test|contact omitted|booked|picture of the lock|wooden tray/i);
+  expect((await selectGranola((await listed()).find(i=>i.title==="Harbor listening workshop")!.handle)).kind).toBe("saved");
+  expect(model).toHaveBeenCalledTimes(2);
+  const removal=await reviewGranolaRemoval(person.id,source.id);
+  await removeGranolaSource(person.id,source.id,removal.version,()=>{});
+  const remaining=document.relationships[0];
+  expect(remaining.sources.some(s=>s.id===early.id)).toBe(true);
+  expect(prepareConversation(remaining,[],full.day).message).toContain("On hold pending a quiet room");
+  expect(remaining.sources.flatMap(s=>s.granola?.observations?.promises ?? []).some(p=>p.commitment==="bring the folding map")).toBe(false);
+},15000);
+
+it("requires a fresh protected approval even if the file and runtime agree on the old budget",async()=>{
+  const legacy="1-request/8192-input/1024-output";
+  vi.stubEnv("RA_PERSONAL_GRANOLA_BUDGET",legacy);
+  await writeFile(protectedFile,protectedText.replace(selectedBudget,legacy));
+  expect((await startGranola()).ok).toBe(false);
+  expect(provider).not.toHaveBeenCalled();expect(model).not.toHaveBeenCalled();expect(writes).toBe(0);
+});
+
+it.each(["changed withheld URL","changed target","cancelled","revoked"])("stops before transfer on %s during a multi-page reread",async problem=>{
+  const item=(await listed()).find(i=>i.title==="Harbor listening workshop")!;
+  const offer=await selectGranola(item.handle);if (offer.kind!=="permission") throw Error(JSON.stringify(offer));
+  let seen=false;
+  provider.mockImplementation(async(u,i)=>{
+    const res=await selectedFixtureTransport(u,i);
+    if (!String(u).includes("/transcript") || new URL(String(u)).searchParams.get("cursor")!=="150") return res;
+    seen=true;
+    const page=await res.json();
+    if (problem==="changed withheld URL") page.transcript[34].text=page.transcript[34].text.replace("/cards","/other");
+    if (problem==="changed target") document.relationships[0].personLabel="New label";
+    if (problem==="cancelled") await cancelGranola();
+    if (problem==="revoked") await writeFile(protectedFile,"# withdrawn");
+    return Response.json(page);
+  });
+  expect((await saveGranola(offer.handle,offer.day,true,true)).kind).toBe("error");expect(seen).toBe(true);
+  expect(model).not.toHaveBeenCalled();expect(writes).toBe(0);
+});
+
+it("rejects a mismatched offered payload independently of the original receipt digest",async()=>{
+  const offer=await offered();
+  const {granolaSession}=await import("./session"),session=await granolaSession(),review=session.take(offer.handle);
+  if (review.kind!=="review" || !review.offer) throw Error("missing review");
+  review.offer.binding="0".repeat(64);
+  expect((await saveGranola(offer.handle,offer.day,true,true)).kind).toBe("error");expect(model).not.toHaveBeenCalled();expect(writes).toBe(0);
+});
+
+it("offers and saves only the chosen five minutes of an oversized source",async()=>{
+  provider.mockImplementation(async(u,i)=>{
+    const response=await selectedFixtureTransport(u,i),url=new URL(String(u));
+    if (!url.pathname.endsWith("transcript") || url.searchParams.has("from_time") || url.searchParams.has("cursor")) return response;
+    const data=await response.json();
+    data.transcript[0].text="界!".repeat(15500);
+    return Response.json(data);
+  });
+  const item=(await listed()).find(i=>i.title==="Harbor listening workshop")!;
+  const large=await selectGranola(item.handle);
+  if (large.kind!=="large") throw Error(JSON.stringify(large));
+  const view=await selectGranola(large.handle,"2026-11-30T17:55:00Z");
+  if (view.kind!=="review") throw Error(JSON.stringify(view));
+  expect(view.partial).toBe(true);expect(view.count).toBe(38);
+  const offer=await checkGranolaEncounter(view.handle,view.day,true);
+  if (offer.kind!=="permission") throw Error(JSON.stringify(offer));
+  expect(offer.range).toEqual({from:"2026-11-30T17:55:00.000Z",to:"2026-11-30T18:00:00.000Z"});
+  model.mockImplementationOnce(async(_epoch,body)=>{
+    const {turns}=JSON.parse(JSON.parse(body).input);
+    expect(turns).toHaveLength(38);expect(turns.at(-1).text).toBe("I will bring the folding map.");
+    const output=await fixtureModelPost(selectedRequest("2026-11-20",workshop)).json();
+    output.output[0].content[0].text=JSON.stringify({observations:[{turn:37,kind:"Promise",topic:"",value:"bring the folding map"}]});
+    return Response.json(output);
+  });
+  expect(await saveGranola(offer.handle,offer.day,true,true)).toMatchObject({kind:"saved",range:offer.range});
+  expect(document.relationships[0].sources.at(-1)?.granola?.range).toEqual(offer.range);
+  expect(model).toHaveBeenCalledTimes(1);
 });
