@@ -63,3 +63,5 @@ SQLite on a user-controlled device could work for a single-device personal syste
 ## Safety and workflow
 
 ChatGPT develops through GitHub and Supabase connectors; the owner starts Codespace and performs browser acceptance. Keep proposed application changes in draft PRs until explicit merge approval. Real private records, secrets, and backups remain outside the public repository.
+
+An identified manual paste shares its in-flight interpretation and save only within one private worker, after each caller validates the selected target and choices. The worker keeps a digest, scope, authorization choices and pending receipt promise until completion. A later explicit attempt checks the durable receipt before interpreting. A failed or uncertain save never initiates another interpretation or write automatically. Process death after model disclosure and before persistence can still charge again on explicit retry. Different workers have independent in-flight maps.

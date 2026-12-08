@@ -217,6 +217,14 @@ export async function getRelationship(id: string) {
   return store.relationships.find((relationship) => relationship.id === id) ?? null;
 }
 
+/** Read-only preflight after acquiring the worker's in-flight submission.
+ * The final mutation repeats the scope and identity checks against fresh data. */
+export async function pastedSubmissionTarget(id:string, requestId:string) {
+  const store = await readStore();
+  checkSubmissionScope(store,requestId,"pasted",id);
+  return store.relationships.find(person => person.id === id);
+}
+
 // React shares validated reads only within the current server render. Actions
 // and the mutation queue always read the active backend afresh.
 const readRenderStore = cache(readStore);

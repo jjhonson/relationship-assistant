@@ -98,3 +98,41 @@ it("retains legacy links and independent corrections without guessing a shared c
   }
   expect(inspectSavedEvidence(person,source.id)).toBeNull();
 });
+
+it("shares identical overlapping submissions and rejects a changed person or text before interpretation", async () => {
+  const pending = Promise.withResolvers<Response>();
+  const send = vi.fn().mockReturnValue(pending.promise);
+  vi.stubGlobal("fetch",send);
+  const another = createManualRelationshipRecord("Fictional Merle");
+  await saveRelationship(another);
+  const id = randomUUID();
+  const data = form("Fictional same-day conversation.","2026-11-28",id);
+  const first = learnFromPastedConversation(person.id,data);
+  await vi.waitFor(() => expect(send).toHaveBeenCalledTimes(1));
+  const second = learnFromPastedConversation(person.id,data);
+  // A conflict must finish while the authorized interpretation is still pending.
+  await expect(learnFromPastedConversation(another.id,data)).rejects.toThrow();
+  await expect(learnFromPastedConversation(person.id,form("Changed text.","2026-11-28",id))).rejects.toThrow();
+  pending.resolve(report("Postponed the trip","Sketching"));
+  const receipt = await first;
+  expect(await second).toEqual(receipt);
+  expect(await learnFromPastedConversation(person.id,data)).toEqual(receipt);
+  expect(send).toHaveBeenCalledTimes(1);
+  expect((await getRelationship(person.id))!.sources.filter(s => s.id === receipt.sourceId)).toHaveLength(1);
+  await expect(learnFromPastedConversation(another.id,data)).rejects.toThrow();
+  expect(send).toHaveBeenCalledTimes(1);
+});
+
+it("clears failed work and starts another interpretation only on explicit submission", async () => {
+  const send = vi.fn().mockRejectedValueOnce(new Error("fictional network failure"))
+    .mockResolvedValueOnce(report("Planning the trip","Exploring"))
+    .mockResolvedValueOnce(report("Returned from the trip","Published"));
+  vi.stubGlobal("fetch",send);
+  const data = form("Fictional discussion needing an explicit retry.");
+  await expect(learnFromPastedConversation(person.id,data)).rejects.toMatchObject({stage:"extract"});
+  expect(send).toHaveBeenCalledTimes(1);
+  const saved = await learnFromPastedConversation(person.id,data);
+  expect(await learnFromPastedConversation(person.id,data)).toEqual(saved);
+  await learnFromPastedConversation(person.id,form("A different fictional report."));
+  expect(send).toHaveBeenCalledTimes(3);
+});
