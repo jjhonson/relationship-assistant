@@ -2,14 +2,19 @@
 
 Use Node 24 in a private clone of the candidate. Supply the full reviewed commit as REV. The launcher archives that commit, installs its locked dependencies in a temporary directory, seeds fictional JSON and checks the actual Home route on loopback. Its terminal shows compiler diagnostics and the readiness result. Control+C stops the preview and removes its temporary data.
 
+Start with the selected-memory fixture. In a second terminal run the corresponding check with Python Playwright and Chromium installed. The browser checks exercise 1280 and 390 CSS pixels.
+
 ```sh
-bash scripts/preview-release.sh "$REV" relationship-depth
+bash scripts/preview-release.sh "$REV" conversation-memory
+# In the second terminal
+python3 -B scripts/selected-memory-acceptance.py
 ```
 
-With the preview running, these three scripts use an installed Chromium and Python Playwright. Run them in this order on a fresh seed. Both exercise 1280 and 390 CSS pixels.
+Stop the first launcher with Control+C, start a fresh relationship-depth preview, then run the remaining checks in order.
 
 ```sh
-python3 -B scripts/selected-memory-acceptance.py
+bash scripts/preview-release.sh "$REV" relationship-depth
+# In the second terminal
 python3 -B scripts/relationship-depth-acceptance.py
 python3 -B scripts/historical-evidence-acceptance.py
 ```
