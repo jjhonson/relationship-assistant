@@ -308,7 +308,10 @@ describe("selected message through the ordinary manual composer",()=>{
     const text="WhatsApp with Rowan Vale\n11/26/2025, 09:10 - Me: I am building a wind harp.\n11/26/2025, 09:11 - Rowan Vale: I cancelled my trip to the cabin.\nThe weather changed!\n11/26/2025, 09:12 - Me: Quoted Person said: token@example.test";
     const request={submissionId:randomUUID()};
     const saved=await submit(text,request);
-    expect(saved).toMatchObject({state:"saved"});
+    expect(saved).toMatchObject({state:"saved",dialogue:{personId:p.id,personLabel:p.personLabel},
+      destination:"/relationships/"+p.id+"?meetingSaved=pasted%3A"+request.submissionId,
+      message:expect.stringContaining("Saved WhatsApp exchange with Rowan Vale · 2025-11-26")});
+    expect((await getRelationship(p.id))!.sources.filter(s=>s.messageExchange)).toHaveLength(1);
     expect(await submit(text,request)).toMatchObject({state:"saved",destination: saved.state==="saved" ? saved.destination : ""});
     expect(await submit(text)).toMatchObject({state:"saved",destination:saved.state==="saved" ? saved.destination : ""});
     const reformatted=text.replace("harp.","harp!");
@@ -322,6 +325,11 @@ describe("selected message through the ordinary manual composer",()=>{
       ["2025-11-26","Cancelled the trip to the cabin","Earlier chapters"],["2025-10-03","Plans to go to the cabin next month","Earlier chapters"]]);
     expect(await readFile(".data/relationships.json","utf8")).not.toMatch(/Quoted Person|token@example|I cancelled my/);
     if(overlap.state!=="clarify")throw Error("Expected overlap review");
+    const other = createManualRelationshipRecord("Fictional Other");
+    await saveRelationship(other);
+    expect(await submit(text,{contextRelationshipId:other.id})).toMatchObject({state:"answer",retainInput:true});
+    expect((await getRelationship(other.id))!.sources.filter(s=>s.messageExchange)).toHaveLength(0);
+    expect(model).toHaveBeenCalledTimes(1);
     expect(await submit(reformatted,{choices:overlap.choices})).toMatchObject({state:"saved"});
     expect(model).toHaveBeenCalledTimes(2);
   });

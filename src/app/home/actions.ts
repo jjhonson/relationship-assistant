@@ -6,6 +6,7 @@ import { requirePrivateAlphaRuntime } from "@/lib/private-alpha-runtime";
 import { revalidatePath } from "next/cache";
 import { interpretConversationalCapture, introducedEmail, looksLikePastedConversation, type CaptureKind, type CaptureSource } from "@/lib/conversational-capture";
 import { suggestHomePerson, transcriptParticipantHint } from "@/lib/home-identity";
+import type { RelationshipRecord } from "@/lib/relationship-record";
 import { conversationTakeaways } from "@/lib/conversation-takeaways";
 import type { DialogueContext } from "@/lib/dialogue-intents";
 import { canReviewGmail, handleDialogueTurn } from "@/lib/dialogue-turn";
@@ -35,6 +36,17 @@ function pastedReceiptReply(people: Array<{id:string;personLabel:string}>, recei
   const person = people.find(item=>item.id===receipt.relationshipId)!;
   return {state:"saved" as const,destination:pastedCaptureDestination(person.id,receipt.sourceId),
     dialogue:{personId:person.id,personLabel:person.personLabel},message:"This conversation was already saved."};
+}
+
+function copiedMessageReceipt(destination:string, updated:RelationshipRecord | null, before:RelationshipRecord,
+  sourceLabel:string, day:string) {
+  const sourceId = new URL(destination,"http://localhost").searchParams.get("meetingSaved");
+  const source = updated?.sources.find(s => s.id === sourceId);
+  const rows = source && updated ? conversationTakeaways(updated,source,before) : [];
+  return {state:"saved" as const,destination,
+    dialogue:{personId:before.id,personLabel:before.personLabel},
+    message:"Saved "+sourceLabel.replace("Manually pasted ","")+" with "+before.personLabel+" · "+day+
+      (rows.length ? "\n"+rows.map(row=>"• "+row.label+" · "+row.value).join("\n") : ". No new takeaway to highlight.")};
 }
 
 function localToday() {
@@ -257,13 +269,7 @@ export async function submitHomeText(input: {
       relationshipId:message.person.id,ownerSpeaker:message.owner,interactionDate:message.day,
       reviewedOverlap:choices.reviewedOverlap,submissionId:input.submissionId});
     const updated = await getRelationship(message.person.id);
-    const sourceId = new URL(saved.destination,"http://localhost").searchParams.get("meetingSaved");
-    const source = updated?.sources.find(s => s.id === sourceId);
-    const rows = source && updated ? conversationTakeaways(updated,source,message.person) : [];
-    return {state:"saved" as const,destination:saved.destination,
-      dialogue:{personId:message.person.id,personLabel:message.person.personLabel},
-      message:"Saved "+message.sourceLabel.replace("Manually pasted ","")+" with "+message.person.personLabel+" · "+message.day+
-        (rows.length ? "\n"+rows.map(row=>"• "+row.label+" · "+row.value).join("\n") : ". No new takeaway to highlight.")};
+    return copiedMessageReceipt(saved.destination, updated, message.person, message.sourceLabel, message.day);
   }
   if(!input.contextRelationshipId&&!input.importedTextFile&&!looksLikePastedConversation(input.text)){
     const networkAnswer=answerNetworkQuestion(input.text,known,today);
