@@ -6,10 +6,12 @@ import { requirePrivateAlphaRuntime } from "@/lib/private-alpha-runtime";
 import { revalidatePath } from "next/cache";
 import { interpretConversationalCapture, introducedEmail, looksLikePastedConversation, type CaptureKind, type CaptureSource } from "@/lib/conversational-capture";
 import { suggestHomePerson, transcriptParticipantHint } from "@/lib/home-identity";
+import type { RelationshipRecord } from "@/lib/relationship-record";
 import { conversationTakeaways } from "@/lib/conversation-takeaways";
 import type { DialogueContext } from "@/lib/dialogue-intents";
 import { canReviewGmail, handleDialogueTurn } from "@/lib/dialogue-turn";
 import { attributedMeeting, conflictingParticipant, hasAssignableExport, exportAssignment, framedMeeting, hasMeetingIntroduction, needsSpeakerLabels } from "@/lib/framed-meeting";
+import { planMessageExchange } from "@/lib/message-exchange-plan";
 import { priorPastedReceipt, pastedCaptureDestination } from "@/lib/pasted-submission";
 import { parseContactAssertions, priorContactAssertionReceipt, contactAssertionDestination, ContactAssertionEmailConflictError } from "@/lib/contact-assertions";
 import { localContactProposal, mayProposeContactEdit } from "@/lib/contact-edit-review";
@@ -34,6 +36,17 @@ function pastedReceiptReply(people: Array<{id:string;personLabel:string}>, recei
   const person = people.find(item=>item.id===receipt.relationshipId)!;
   return {state:"saved" as const,destination:pastedCaptureDestination(person.id,receipt.sourceId),
     dialogue:{personId:person.id,personLabel:person.personLabel},message:"This conversation was already saved."};
+}
+
+function copiedMessageReceipt(destination:string, updated:RelationshipRecord | null, before:RelationshipRecord,
+  sourceLabel:string, day:string) {
+  const sourceId = new URL(destination,"http://localhost").searchParams.get("meetingSaved");
+  const source = updated?.sources.find(s => s.id === sourceId);
+  const rows = source && updated ? conversationTakeaways(updated,source,before) : [];
+  return {state:"saved" as const,destination,
+    dialogue:{personId:before.id,personLabel:before.personLabel},
+    message:"Saved "+sourceLabel.replace("Manually pasted ","")+" with "+before.personLabel+" · "+day+
+      (rows.length ? "\n"+rows.map(row=>"• "+row.label+" · "+row.value).join("\n") : ". No new takeaway to highlight.")};
 }
 
 function localToday() {
@@ -74,6 +87,7 @@ export type ReviewedHomeInput = {
   submissionDigest?: string;
   matchedFrameId?: string;
   fromRelationshipRecord?: boolean;
+  reviewedOverlap?: string;
   ownerSpeaker?: string;
 };
 
@@ -99,7 +113,7 @@ export async function saveHomeInput(input: ReviewedHomeInput) {
     });
     revalidatePath("/");
     revalidatePath("/moments");
-    return { saved: true as const, destination: "/moments?saved=" + encodeURIComponent(saved.id) };
+    return { saved: true as const, destination: "/moments?saved=" + encodeURIComponent(saved.id), relatedMoment:saved.relatedMoment };
   }
   if (input.kind === "conversation") {
     if (!input.relationshipId && !input.newPersonLabel?.trim()) throw new Error("Choose or name the person in this conversation.");
@@ -140,6 +154,7 @@ export async function saveHomeInput(input: ReviewedHomeInput) {
     submissionId: input.submissionId,
     ...(input.submissionDigest ? { submissionDigest: input.submissionDigest } : {}),
     ...(input.matchedFrameId ? {matchedFrameId:input.matchedFrameId} : {}),
+    reviewedOverlap: input.reviewedOverlap,
     ...(input.ownerSpeaker ? {ownerSpeaker:input.ownerSpeaker} : {}),
     ...(input.fromRelationshipRecord === true ? { returnToRelationship: true } : {}),
   });
@@ -196,6 +211,7 @@ export async function submitHomeText(input: {
   }
   if (/^import (?:a |my )?granola (?:conversation|meeting)[.!]?$/i.test(input.text.trim()))
     return {state:"answer" as const,message:"Open Import a Granola conversation on Home.",offline:true,evidence:[],retainInput:true};
+  let receiptInput = input;
   let stage: CaptureFailureStage = "read";
   try {
   const today = localToday();
@@ -239,10 +255,22 @@ export async function submitHomeText(input: {
   const corrected=priorContactAssertionReceipt(known,input);
   if(corrected.kind==="saved")return contactReceiptReply(corrected.relationshipId,input.submissionId);
   if(corrected.kind==="conflict")return {state:"failed" as const,stage:"validate" as const,message:"This save attempt belongs to different saved material."};
-  const receipt=priorPastedReceipt(known,input);
+  const ownerName = process.env.RELATIONSHIP_USER_LABEL ?? "Jason";
+  const message = planMessageExchange(input.text, known, today, ownerName, input.contextRelationshipId, choices);
+  if (message && message.state !== "ready") return message;
+  receiptInput = message ? {...input,choices:{...choices,ownerSpeaker:message.owner,relationshipId:message.person.id,interactionDate:message.day}} : input;
+  const receipt=priorPastedReceipt(known,receiptInput);
   if(receipt.kind==="saved")return pastedReceiptReply(known,receipt);
   if(receipt.kind==="conflict")return {state:"failed" as const,stage:"validate" as const,
     message:"This save attempt is already associated with different saved material. Check the relationship before starting a new entry."};
+  if (message) {
+    stage = "save";
+    const saved = await saveHomeInput({text:input.text,kind:"conversation",source:"messages",
+      relationshipId:message.person.id,ownerSpeaker:message.owner,interactionDate:message.day,
+      reviewedOverlap:choices.reviewedOverlap,submissionId:input.submissionId});
+    const updated = await getRelationship(message.person.id);
+    return copiedMessageReceipt(saved.destination, updated, message.person, message.sourceLabel, message.day);
+  }
   if(!input.contextRelationshipId&&!input.importedTextFile&&!looksLikePastedConversation(input.text)){
     const networkAnswer=answerNetworkQuestion(input.text,known,today);
     if(networkAnswer)return networkAnswer;
@@ -253,7 +281,6 @@ export async function submitHomeText(input: {
   const pageContext = known.find(person => person.id === input.contextRelationshipId);
   const chosenLabel = known.find(person => person.id === input.choices?.relationshipId)?.personLabel
     ?? input.choices?.newPersonLabel;
-  const ownerName = process.env.RELATIONSHIP_USER_LABEL ?? "Jason";
   const offlinePreview = !process.env.OPENAI_API_KEY && process.env.NODE_ENV === "development" &&
     process.env.RA_DATASET_MODE === "fictional" && process.env.RA_STORAGE_BACKEND === "json";
   const frame = framedMeeting(input.text) ?? exportAssignment(input.text, pageContext?.personLabel ?? chosenLabel, ownerName, offlinePreview);
@@ -430,6 +457,7 @@ export async function submitHomeText(input: {
     source ? (source.speakerAttribution ? "Conversation saved. Speaker attribution is uncertain." :
       "Conversation saved. I have no distinct new takeaway to highlight.") : "Saved.";
   return { state: "saved" as const, destination: saved.destination,
+    ...("relatedMoment" in saved ? {relatedMoment:saved.relatedMoment} : {}),
     ...(savedPerson ? {dialogue:{personId:savedPerson.id,personLabel:savedPerson.personLabel,...(askOrigin ? {introductionSource:source.id} : {}),...(offerGmail ? {offeredGmail:true} : {})}} : {}),
     message:receiptText+(askOrigin ? " How did you meet?" : offerGmail ? " Would you like to review Gmail enrichment for this person?" : "") };
   }catch(cause){
@@ -441,7 +469,7 @@ export async function submitHomeText(input: {
         const savedPeople=await listRelationships();
         const correction=priorContactAssertionReceipt(savedPeople,input);
         if(correction.kind==="saved")return contactReceiptReply(correction.relationshipId,input.submissionId);
-        const receipt=priorPastedReceipt(savedPeople,input);
+        const receipt=priorPastedReceipt(savedPeople,receiptInput);
         if(receipt.kind==="saved")return pastedReceiptReply(savedPeople,receipt);
       }catch{/* Cannot establish a receipt; never claim the write did not happen. */}
     }

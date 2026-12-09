@@ -1,3 +1,5 @@
+import { sourceObservations, supportsClaim } from "./source-observations";
+import { datedSourceTopics } from "./message-exchange";
 import { resolvedDevelopment, selectPortrait } from "./portrait-selection";
 import { currentFamilyFacts } from "./household-clarification";
 import type { CityLookup } from "./geonames-lookup";
@@ -151,7 +153,7 @@ export function relationshipContactFields(record: RelationshipRecord, today: str
       const observations = evidenceFor(value.sourceIds, known, today).map((source): ContactObservation => ({
         id: source.id, source: source.source, label: source.label, observedAt: source.observedAt,
         ...(source.speakerAttribution || source.uncertainInteractionDate ? {uncertain:true} : {}),
-        attribution: source.observedAt === fact.lastObservedAt ? "value" : "earlier-context",
+        attribution: supportsClaim(fact,source,known) ? "value" : "earlier-context",
         ...(display.value !== value.value ? { originalValue: value.value } : {}),
       }));
       values.push({ label: field.label, ...value, value: display.value, observations });
@@ -301,15 +303,15 @@ export function relationshipContextSummary(record: RelationshipRecord, details: 
 /** A fact's own date and the date of a linked source are independent in v1.
  * An earlier or later source can be inspected as context, never as a citation
  * for wording observed on a different date. */
-export function memoryAttribution(ids:string[], day:string, known:Map<string,RelationshipSource>, today:string) {
+export function memoryAttribution(ids:string[], day:string, known:Map<string,RelationshipSource>, today:string, claim?: DurableRelationshipFact | RelationshipRecord["activeThreads"][number]) {
   if (!validPastDate(day,today)) return;
   const linked = evidenceFor(ids,known,today);
   const dated = linked.filter(source => source.observedAt === day);
   const reliable = (source:RelationshipSource) => !source.speakerAttribution && !source.uncertainInteractionDate;
-  const exact = dated.find(reliable);
+  const exact = dated.find(source => reliable(source) && (!claim || supportsClaim(claim,source,known)));
   if (exact) return {sourceId:exact.id};
   const context = linked.filter(reliable);
-  if (!dated.length && context.length) return {contextSourceIds:context.map(source => source.id)};
+  if ((!dated.length || claim && dated.some(reliable)) && context.length) return {contextSourceIds:context.map(source => source.id)};
 }
 
 /** All projected lines refer to a particular person's retained, dated observation.
@@ -317,8 +319,8 @@ export function memoryAttribution(ids:string[], day:string, known:Map<string,Rel
 export function relationshipMemory(record: RelationshipRecord, today: string) {
   const known = new Map(record.sources.map(source => [source.id, source]));
   const rows: Array<MemoryLine & { section: string; category: string }> = [];
-  function add(id: string, label: string, value: string, day: string, ids: string[], section: string, category: string) {
-    const attribution = memoryAttribution(ids,day,known,today);
+  function add(id: string, label: string, value: string, day: string, ids: string[], section: string, category: string, claim?: DurableRelationshipFact | RelationshipRecord["activeThreads"][number]) {
+    const attribution = memoryAttribution(ids,day,known,today,claim);
     if (!attribution || !label.trim() || !value.trim()) return;
     rows.push({id, label:label.trim(), value:value.trim(), date:day, ...attribution, section, category});
   }
@@ -329,21 +331,21 @@ export function relationshipMemory(record: RelationshipRecord, today: string) {
     let section = "";
     if (/^(?:shared history|shared experiences?|how we met|our history)$/i.test(label)) section = "Shared history";
     else if (/^(?:former|past|previous|earlier) /i.test(label) || (/\b(?:plan|trip|request)\b/i.test(label) && resolvedDevelopment(fact.value))) section = "Earlier chapters";
-    else if (fact.category === "Family") section = "Family & life";
+    else if (fact.category === "Family" || /\b(?:education|school|degree|university|caregiving|health|treatment|diagnosis)\b/i.test(label)) section = "Family & life";
     else if (meaning === "work" || fact.category === "Work" || /\b(?:professional expertise|project experience)\b/i.test(label)) section = "Work & projects";
     else if (fact.category === "Interest") section = "Interests & activities";
     else if (fact.category === "Location") section = "Places & plans";
     else if (/\b(?:health|caregiving|recovery|milestone|priority|move|trip|plan)\b/i.test(label)) section = "Looking ahead";
-    add("fact:" + fact.id, label, fact.value, fact.lastObservedAt, fact.sourceIds, section, fact.category);
+    add("fact:" + fact.id, label, fact.value, fact.lastObservedAt, fact.sourceIds, section, fact.category, fact);
   }
   for (const thread of record.activeThreads) {
-    add("thread:" + thread.id, thread.topic, thread.state, thread.lastObservedAt, thread.sourceIds, resolvedDevelopment(thread.state) ? "Earlier chapters" : "Looking ahead", "Thread");
+    add("thread:" + thread.id, thread.topic, thread.state, thread.lastObservedAt, thread.sourceIds, resolvedDevelopment(thread.state) ? "Earlier chapters" : "Looking ahead", "Thread", thread);
   }
   // Receipt topics remain dated observations. When the exact same topic has
   // later evidence, show its older state in history without mutating the thread.
   const newestTopic=new Map<string,string>();
   for (const source of record.sources) {
-    for (const [index,topic] of (source.granola?.observations?.threads ?? []).entries()) {
+    for (const [index,topic] of (datedSourceTopics(source)).entries()) {
       add("thread:"+source.id+":"+index,topic.topic,topic.state,source.observedAt,[source.id],
         resolvedDevelopment(topic.state) ? "Earlier chapters" : "Looking ahead","Thread");
       if (validPastDate(source.observedAt,today)) newestTopic.set(normalized(topic.topic),"");
@@ -368,18 +370,14 @@ export function relationshipPortrait(record: RelationshipRecord, today: string):
 export function relationshipInteractionHistory(record: RelationshipRecord, captures: CaptureEvent[],
   journeys: ConnectionJourney[], today: string): RelationshipHistoryEntry[] {
   const entries: RelationshipHistoryEntry[] = [];
+  const known = new Map(record.sources.map(s => [s.id,s]));
   for (const source of record.sources) {
     if (!(source.id.startsWith("pasted:") || source.source === "transcript" ||
         (source.source === "gmail" && source.gmailImport)) ||
         !dateLabel(source.observedAt, today)) continue;
-    // A merged fact may have changed since an older conversation. Only show
-    // current extracted context whose latest observation matches this source.
-    const topics = [
-      ...record.activeThreads.filter((t) => t.sourceIds.includes(source.id) &&
-        t.lastObservedAt === source.observedAt).map((t) => t.topic),
-      ...record.durableFacts.filter((f) => f.sourceIds.includes(source.id) &&
-        f.lastObservedAt === source.observedAt).map((f) => f.label),
-    ].filter((topic) => topic.trim());
+    const evidence = sourceObservations(record, source, known);
+    const topics = [...evidence.topics, ...evidence.threads].map(t => t.topic)
+      .concat([...evidence.snapshotFacts, ...evidence.facts].map(f => f.label));
     const unique = [...new Set(topics)].slice(0, 4);
     entries.push({ id: source.id, date: source.observedAt, label: source.label+(source.assumedMeetingYear?" · Year inferred":""),
       sourceId: source.id, countsAsContact: true, detail: unique.length ? "Remembered topics: " + unique.join(" · ") : "Saved conversation context" });

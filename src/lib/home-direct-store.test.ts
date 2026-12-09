@@ -89,7 +89,12 @@ describe("one-step Home persistence and retry safety", () => {
     const source = { id: "pasted:" + pasteRequest, source: "manual" as const,
       observedAt: "2026-11-24", label: "Pasted meeting", submissionDigest: "fixture-digest-1" };
     const first = await saveInferredConversation(judy.id, extracted, source, pasteRequest);
-    const second = await saveInferredConversation(judy.id, extracted, source, pasteRequest);
+    const staleGuard = {expectedLabel:judy.personLabel, otherSpeakerDigests:[], overlapIds:"[]"};
+    const second = await saveInferredConversation(judy.id, extracted, source, pasteRequest, undefined, staleGuard);
+    // A different same-day exchange arrived after review. Exact replay still works.
+    const edited = {...source, id:"pasted:independent", submissionDigest:"edited"};
+    await expect(saveInferredConversation(judy.id, extracted, edited, undefined, undefined, staleGuard))
+      .rejects.toThrow("Review the overlap again");
     expect(first.duplicate).toBe(false);
     expect(second.duplicate).toBe(true);
     const updated = await getRelationship(judy.id);

@@ -22,7 +22,11 @@ import { type Starter, starterFor, personalNote, addPattern, prepPattern, integr
 import { reportsRoleAcceptance } from "@/lib/meeting-observations";
 import { dialogueInputLabel } from "@/lib/dialogue-input-label";
 import { extractAttributedTurns } from "@/lib/meeting-observations";
+import { looksLikeMessageExchange, messageChannels } from "@/lib/message-exchange";
 import { attributedMeeting, hasAssignableExport, exportAssignment, framedMeeting, framedDay, isPersonName } from "@/lib/framed-meeting";
+
+import RelatedMomentNotice from "./moments/RelatedMomentNotice";
+import type { EarlierMoment } from "@/lib/related-moment";
 
 type Clarify = Extract<HomeCapturePlan, { state: "clarify" }>;
 
@@ -39,7 +43,7 @@ function AttachmentThumbnail({file}: {file:File}) {
   return <img ref={image} alt="Attached image preview" className="size-16 shrink-0 rounded-lg border border-stone-200 bg-white object-contain" />;
 }
 
-type Turn = {user:string; message:string; href?:string; answer?:PersonEntryAnswer; personId?:string};
+type Turn = {earlier?:EarlierMoment; user:string; message:string; href?:string; answer?:PersonEntryAnswer; personId?:string};
 export type ComposerHandle = { start: (starter: Starter) => void; unfinished: () => boolean; task: string };
 const prompts: Record<Starter, string> = {
   "Add someone": "Enter their name",
@@ -109,7 +113,7 @@ export default function HomeCapture({
   const submissionRef = useRef<string | null>(null);
   const attachmentRef = useRef<HTMLInputElement>(null);
   const localFrame = framedMeeting(text) ?? exportAssignment(text,contextPersonLabel || undefined,undefined,true);
-  const canResolveMeeting = !!localFrame || hasAssignableExport(text);
+  const canResolveMeeting = looksLikeMessageExchange(text) || !!localFrame || hasAssignableExport(text);
   const granolaRequest = !originPersonId && !moments && !photo && !importedTextFile && !clarification &&
     !contactReview && /^import (?:a |my )?granola (?:conversation|meeting)[.!]?$/i.test(text.trim());
   const localTurn = networkQuestionAvailable && !photo && (!importedTextFile || canResolveMeeting || !!clarification) && (moments || !!dialogue.awaiting || !!dialogue.household || (!!contextRelationshipId && (!!householdStatement(text) || !!localContactProposal(text,contextPersonLabel) || !!contactReview)) || !!dialogue.network ||
@@ -146,8 +150,8 @@ export default function HomeCapture({
     else turnsEnd.current?.scrollIntoView({block:"nearest"});
   }, [focused, saving, importing, clarification]);
 
-  function remember(user:string,message:string,href?:string,answer?:PersonEntryAnswer) {
-    setHistory(previous=>[...previous.slice(-5),{user,message,href,answer,personId:contextRelationshipId}]);
+  function remember(user:string,message:string,href?:string,answer?:PersonEntryAnswer,earlier?:EarlierMoment) {
+    setHistory(previous=>[...previous.slice(-5),{user,message,href,answer,earlier,personId:contextRelationshipId}]);
   }
   function changeText(next: string) {
     setContactReview(null);
@@ -317,7 +321,8 @@ export default function HomeCapture({
     setReply(null);
     function userLabel(question = false, privateNote = false, contextualReply = false) {
       if (clarification) return {
-        speaker:"Assigned the speaker labels", date:"Confirmed the meeting date",
+        speaker:"Assigned the speaker labels", date:"Confirmed the conversation date",
+        channel:"Selected the message source", overlap:"Confirmed a separate exchange",
         person:"Confirmed the participant", kind:"Confirmed the material type",
       }[clarification.field];
       return dialogueInputLabel(text, {
@@ -328,7 +333,7 @@ export default function HomeCapture({
         personQuestion:question && !!contextRelationshipId, contextualReply,
       });
     }
-    function finish(destination: string, message = "Saved.", next?: DialogueContext) {
+    function finish(destination: string, message = "Saved.", next?: DialogueContext, earlier?:EarlierMoment) {
       const label = userLabel(false, destination.startsWith("/moments?saved="), !!dialogue.introductionSource && destination.includes("?evidence="));
       setContactReview(null);
       setDraftPerson(undefined);
@@ -339,7 +344,7 @@ export default function HomeCapture({
       const linked = people.find(person=>person.id===personId);
       setDialogue(next ?? (linked ? {personId:linked.id,personLabel:linked.label} : {}));
       setMomentUrl(""); setConsiderMoment(false); setUseRoleForHome(false); pasted.current = false;
-      remember(label,message,destination);
+      remember(label,message,destination,undefined,earlier);
       router.refresh();
     }
     sending.current=true;
@@ -400,7 +405,7 @@ export default function HomeCapture({
           setChoices(result.choices);
           return;
         }
-        finish(result.destination,"message" in result ? result.message : undefined,"dialogue" in result ? result.dialogue : undefined);
+        finish(result.destination,"message" in result ? result.message : undefined,"dialogue" in result ? result.dialogue : undefined,"relatedMoment" in result ? result.relatedMoment : undefined);
       } catch {
         // The write may have committed before an error was returned. Keep the
         // same input + submission ID so retry is safe for textual captures.
@@ -437,7 +442,7 @@ export default function HomeCapture({
       {history.length > 0 && <ol className="ra-turns" aria-live="polite" aria-label="Session replies">
         {history.map((item,index)=><li key={index} ref={index===history.length-1 ? turnsEnd : undefined}>
           <p className="ra-user-turn"><strong>You</strong> {item.user}</p>
-          <div className="ra-agent-turn"><strong>Assistant</strong> {item.message} {item.href && <Link href={item.href} className="ra-inline-link underline">View record</Link>}{item.answer && <AnswerSources answer={item.answer} personId={item.personId}/>}</div></li>)}
+          <div className="ra-agent-turn"><strong>Assistant</strong> {item.message} {item.href && <Link href={item.href} className="ra-inline-link underline">View record</Link>}{item.earlier && <RelatedMomentNotice earlier={item.earlier}/>} {item.answer && <AnswerSources answer={item.answer} personId={item.personId}/>}</div></li>)}
       </ol>}
       {focused && originPersonId && !history.length && <p className="ra-scoped-hint">
         Ask about a saved memory or update contact details. Try “Email: name@example.test” or “Title: Studio Director”.
@@ -489,8 +494,8 @@ export default function HomeCapture({
                     {people.filter(person => person.id === choices.relationshipId || person.label.toLowerCase().includes(personSearch.trim().toLowerCase()))
                       .sort((a,b)=>a.label.localeCompare(b.label)).slice(0,20).map((person) =>
                       <option key={person.id} value={person.id}>{person.label}</option>)}
-                    <option value="__new__">{clarification.kind === "conversation"
-                      ? "Someone new" : "Someone new (review the new record afterward)"}</option>
+                    {choices.reviewedConversationSource !== "messages" && <option value="__new__">{clarification.kind === "conversation"
+                      ? "Someone new" : "Someone new (review the new record afterward)"}</option>}
                   </select>
                 </label>
                 {clarification.kind === "conversation" && choices.relationshipId === "__new__" && (
@@ -535,6 +540,13 @@ export default function HomeCapture({
           className="ra-composer-input w-full resize-y px-2 py-2 text-base leading-relaxed disabled:opacity-70"
         />
 
+        {!photo && !moments && (clarification?.field === "channel" || !clarification && text.includes("\n") && !localFrame && !knownMeeting && !/^(WhatsApp|iMessage|SMS|Messages)\b/i.test(text.trimStart())) &&
+          <label className="mx-2 block text-sm">Copied message source
+            <select value="" className="ml-2 rounded border p-1" onChange={e=>{if(e.target.value) changeText(e.target.value+"\n"+text);}}>
+              <option value="">Select if this is a message exchange</option>
+              {messageChannels.map(channel=><option key={channel}>{channel}</option>)}
+            </select>
+          </label>}
         {!photo && text.length > 80_000 && (
           <p role="status" className="mx-3 mb-3 text-xs text-stone-600">
             {text.length.toLocaleString()} characters; the current limit is 80,000. Your text has not been shortened.
@@ -595,12 +607,12 @@ export default function HomeCapture({
             </button>
 
           <button type="submit" disabled={saving || importing || !canSubmit}
-            aria-label={contactReview?"Apply contact changes":clarification?"Continue":"Submit request"}
+            aria-label={contactReview?"Apply contact changes":clarification?.field==="overlap"?"Save separately":clarification?"Continue":"Submit request"}
             aria-busy={saving || importing}
             title={!canSubmit ? unavailableMessage : undefined}
             aria-describedby={!canSubmit && (text.trim() || photo) ? inputId+"-availability" : undefined}
             className="ra-primary-button px-4 py-2.5 text-sm font-medium disabled:cursor-not-allowed disabled:opacity-50">
-            {importing ? "Reading…" : saving ? "Working…" : contactReview?"Apply changes":clarification ? "Continue" : null}
+            {importing ? "Reading…" : saving ? "Working…" : contactReview?"Apply changes":clarification?.field==="overlap"?"Save separately":clarification ? "Continue" : null}
             {!saving && !importing && !clarification&&!contactReview
               ? <span aria-hidden="true" className="text-lg leading-none">↑</span>
               : <span aria-hidden="true" className="ml-2">→</span>}

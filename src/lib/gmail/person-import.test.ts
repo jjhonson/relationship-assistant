@@ -143,3 +143,18 @@ describe("person-scoped Gmail import planning", () => {
     expect(fetch).toHaveBeenCalledTimes(1);
   });
 });
+
+it("keeps a reciprocal historical anchor in both the metadata and five-message consent limits", async()=>{
+  const {representativeMessages} = await import("./person-import");
+  const old = [
+    {...message("history1",owner,alex,"2018-01-05T10:00:00Z",["SENT"]),threadId:"archive"},
+    {...message("history2",alex,owner,"2018-02-25T10:00:00Z"),threadId:"archive"},
+  ];
+  const recent = Array.from({length:30},(_,i)=>({...message("recent"+i),threadId:"single"+i,internalDate:String(Date.UTC(2026,10,i+1))}));
+  const result=planPersonImport(scope,{messages:[...recent,...old],truncated:true});
+  const selected=representativeMessages(result.candidates,scope,5);
+  expect(selected).toHaveLength(5);
+  expect(selected.map(item=>item.messageId)).toEqual(expect.arrayContaining(["history1","history2","recent29"]));
+  expect(selected[0].reviewSubject).toBe("Catch up");
+  expect(result.moreAvailable).toBe(true);
+});

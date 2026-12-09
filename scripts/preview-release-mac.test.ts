@@ -53,9 +53,9 @@ beforeAll(() => {
       -p) if [[ "$2" == *process.platform* ]]; then echo linux-x64; else echo 22; fi ;;
       -e) ;;
       scripts/seed-release-preview.mjs) echo "Seeded $PWD" ;;
-      node_modules/next/dist/bin/next)
-        [[ "$*" == "node_modules/next/dist/bin/next dev --hostname 127.0.0.1 --port 3002" ]]
-        echo "Ready in 1s" ;;
+      scripts/serve-release-preview.mjs)
+        [[ "$2" == /relationships || "$2" == / ]]
+        echo "Fictional preview ready $2" ;;
       *) exit 43 ;;
     esac`);
   script("npm", checkProfile + `

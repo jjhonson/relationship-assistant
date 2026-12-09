@@ -72,9 +72,9 @@ export default async function MomentsPage({
           </p>
         )}
         {moments.length > 0 && (
-          <ol className="mt-4 space-y-4">
+          <ol className="mt-4 grid items-start gap-4 sm:grid-cols-2">
             {moments.map((moment) => (
-              <li key={moment.id} className="rounded-2xl border border-stone-200 bg-white p-5">
+              <li id={"moment-"+moment.id} tabIndex={-1} key={moment.id} className={"ra-tile min-w-0 scroll-mt-4 break-words p-5 target:outline-2 "+(moment.reflection || moment.description.length>360 ? "sm:col-span-2" : "")}>
                 {(params.saved === moment.id || params.updated === moment.id) && (
                   <p className="mb-3 text-sm font-medium text-green-800">
                     {params.saved === moment.id ? "Saved this moment." : "Updated how this moment can be considered."}

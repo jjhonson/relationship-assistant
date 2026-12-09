@@ -20,12 +20,30 @@ function settings(): DatasetProfile {
   if (!isSupabaseStorageEnabled()) throw new Error("Private database is not configured.");
   return resolveDatasetProfile();
 }
-async function rpc(profile: DatasetProfile, name: "ra_store_read" | "ra_store_write", body: object): Promise<unknown> {
+type RpcName = "ra_store_read" | "ra_store_write";
+const rpcDeadlineMs = 15_000;
+
+async function rpc(profile: DatasetProfile, name: RpcName, body: object): Promise<unknown> {
+  const controller = new AbortController();
+  const deadline = Promise.withResolvers<never>();
+  const timer = setTimeout(() => {
+    deadline.reject(name === "ra_store_write" ? new UnconfirmedWrite() : new Error("Private database read timed out."));
+    controller.abort();
+  }, rpcDeadlineMs);
+  try {
+    // Race the entire exchange, including the response body. Abort the socket
+    // as well so a stalled peer cannot retain the worker's transport resources.
+    return await Promise.race([request(profile,name,body,controller.signal),deadline.promise]);
+  } finally {
+    clearTimeout(timer);
+  }
+}
+async function request(profile: DatasetProfile, name: RpcName, body: object, signal: AbortSignal): Promise<unknown> {
   const { base, secret } = profile;
   let response: Response;
   try {
     response = await fetch(base + "/rest/v1/rpc/" + name, {
-      method: "POST",
+      method: "POST", signal,
       headers: { apikey: secret, "Content-Type": "application/json", Accept: "application/json" },
       body: JSON.stringify(body), cache: "no-store",
     });

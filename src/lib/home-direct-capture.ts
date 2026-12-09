@@ -12,10 +12,11 @@ export type HomeCaptureChoices = {
   newPersonLabel?: string;
   interactionDate?: string;
   ownerSpeaker?: string;
+  reviewedOverlap?: string;
   reviewedConversationSource?: CaptureSource;
 };
 export type HomeCapturePlan =
-  | { state: "clarify"; field: "kind" | "person" | "date" | "speaker"; question: string;
+  | { state: "clarify"; field: "kind" | "person" | "date" | "speaker" | "channel" | "overlap"; question: string;
       speakerOptions?: string[]; kind?: KnownKind; choices: HomeCaptureChoices }
   | { state: "ready"; kind: KnownKind; source: CaptureSource;
       relationshipId: string; interactionDate: string; choices: HomeCaptureChoices };

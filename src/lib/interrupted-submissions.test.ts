@@ -136,3 +136,25 @@ it("a v1 authored receipt still reopens after upgrade without reclassification",
   expect(model).not.toHaveBeenCalled();
   expect(revision).toBe(previous);
 });
+
+it("finds the manual receipt on explicit retry after losing write and confirmation responses", async () => {
+  const { learnFromPastedConversation } = await import("../app/relationships/actions");
+  const person = createManualRelationshipRecord("Fictional River");
+  await saveRelationship(person);
+  vi.stubEnv("OPENAI_API_KEY","fictional-only");
+  model.mockResolvedValueOnce(Response.json({output:[{content:[{type:"output_text",text:JSON.stringify({
+    summary:"Sparse discussion",relationshipContexts:[],relationshipRoles:[],tags:[],durableFacts:[],
+    activeThreads:[],openLoops:[],unknowns:[],stewardshipOpportunities:[],completedCommitments:[],
+  })}]}]}));
+  const data = new FormData();
+  const id = randomUUID();
+  for (const [k,v] of Object.entries({submissionId:id,source:"notes",interactionDate:"2026-11-03",transcript:"A fictional conversation about maps."})) data.set(k,v);
+  loseAck = true;
+  await expect(learnFromPastedConversation(person.id,data)).rejects.toMatchObject({stage:"save"});
+  expect(model).toHaveBeenCalledTimes(1);
+  readsUnavailable = false;
+  const authorizedWrites = writes;
+  expect(await learnFromPastedConversation(person.id,data)).toEqual({relationshipId:person.id,sourceId:"pasted:"+id});
+  expect(writes).toBe(authorizedWrites);
+  expect(model).toHaveBeenCalledTimes(1);
+});

@@ -265,7 +265,12 @@ def check(browser, width, captures):
     expect(answer).to_contain_text("Contact details updated.")
     done("Rowan Vale")
     expect(details).not_to_have_attribute("open", "")
-    assert address not in page.locator(".ra-identity").inner_text()
+    # The current address and its date are visible at a glance. Other recorded
+    # addresses remain inside the closed contact details.
+    primary_email = page.locator(".ra-identity > dl > div").filter(has=page.locator("dt", has_text="Email"))
+    expect(primary_email.locator("dd")).to_have_text(address)
+    expect(primary_email.locator("dt")).to_have_text(re.compile(r"Email · [A-Z][a-z]{2} \d{1,2}, \d{4}"))
+    assert "rowan@example.test" not in page.locator(".ra-identity").inner_text()
     details.locator(":scope > summary").press("Enter")
     email_field = details.locator("summary").filter(has_text=address)
     unobscured(email_field)

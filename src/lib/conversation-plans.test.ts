@@ -42,3 +42,28 @@ describe("relative plans in conversation preparation", () => {
     expect(prepareConversation(empty,[],"2026-12-10").message).toContain("don’t have a specific topic");
   });
 });
+
+describe("supported outcomes in preparation", () => {
+  const plan = conversation("Them: I'm going to the coast next month.","2026-12-19");
+  const prep = (state:string) => prepareConversation({...plan,activeThreads:plan.activeThreads.map(t => ({...t,state}))},[],"2027-01-15").message;
+  it.each(["Probably completed the trip","Likely completed the trip","Apparently completed the trip",
+    "Reportedly completed the trip","A friend said they completed the trip","If they completed the trip",
+    "They have not completed the trip","They seem to have completed the trip","Wondering if they returned from the trip",
+    "They completed the trip planning checklist","They completed the trip proposal","Did not go if the flight was delayed"])("leaves the outcome open for %s", state => {
+    expect(prep(state)).not.toContain("What stood out");
+    expect(prep(state)).toMatch(/How are things|How are plans/);
+  });
+  it("keeps explicit completion and changes of plan distinct", () => {
+    expect(prep("They returned from the trip.")).toContain("What stood out");
+    expect(prep("Postponed the trip.")).toContain("change of plans");
+    expect(prep("Rescheduled the trip.")).toContain("change of plans");
+    expect(prep("Did not go on the trip.")).toContain("change of plans");
+    expect(planFollowUp("Printing","Completed the map","2026-12-19","2027-01-15")).toBeUndefined();
+  });
+  it("keeps the final day inside the following calendar month across a year boundary", () => {
+    const prepare = (day:string) => prepareConversation(plan,[],day).message;
+    expect(prepare("2026-12-31")).toContain("coming along");
+    for (const day of ["2027-01-30","2027-01-31"]) expect(prepare(day)).toContain("How are things looking");
+    expect(prepare("2027-02-01")).toContain("go ahead?");
+  });
+});

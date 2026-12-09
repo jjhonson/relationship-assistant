@@ -8,7 +8,7 @@ import { homeAttention } from "@/lib/relationship-store";
 export const dynamic = "force-dynamic";
 
 export default async function HomePage() {
-  const {people,opportunities} = await homeAttention(process.env.RELATIONSHIP_USER_LABEL ?? "Jason");
+  const {people,opportunities} = await homeAttention(process.env.RELATIONSHIP_USER_LABEL ?? "Jason", true);
   const byId = new Map(people.map(person => [person.id, person]));
 
   return (

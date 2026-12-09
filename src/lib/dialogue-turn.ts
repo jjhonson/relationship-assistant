@@ -113,7 +113,7 @@ export async function handleDialogueTurn(input:Input, people:RelationshipRecord[
     startingWrite();
     const saved = await savePersonalMoment({description:note,requestId:input.submissionId,url:input.momentUrl,
       consideration:input.considerMoment === true ? "consider-people" : "private"});
-    return {state:"saved" as const,destination:"/moments?saved="+encodeURIComponent(saved.id),message:"Saved your moment."};
+    return {state:"saved" as const,destination:"/moments?saved="+encodeURIComponent(saved.id),relatedMoment:saved.relatedMoment,message:"Saved your moment."};
   }
   return null;
 }

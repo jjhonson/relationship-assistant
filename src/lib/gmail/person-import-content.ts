@@ -38,7 +38,7 @@ export type PersonImportContent = {
 };
 
 function sameCandidate(a: PersonImportCandidate, b: PersonImportCandidate): boolean {
-  return a.providerKey === b.providerKey && a.messageId === b.messageId &&
+  return (a.reviewSubject === undefined || a.reviewSubject === b.reviewSubject) && a.providerKey === b.providerKey && a.messageId === b.messageId &&
     a.threadId === b.threadId && a.observedAt === b.observedAt &&
     a.direction === b.direction && a.contactAddress === b.contactAddress;
 }
@@ -187,7 +187,10 @@ export async function retrievePersonImportContent(
       skip(item, "unsupported-content");
       continue;
     }
-    const { body, quotedHistoryRemoved } = unquotedMessageText(raw);
+    // RFC-style signature separator and common mobile footers. Never learn
+    // interests or fulfillment solely from a signature.
+    const authored = raw.split(/^(?:--[ \t]*|Sent from my (?:iPhone|iPad|Android)[.!]?)\r?$/im,1)[0];
+    const { body, quotedHistoryRemoved } = unquotedMessageText(authored);
     if (!body) {
       skip(item, "empty-content");
       continue;

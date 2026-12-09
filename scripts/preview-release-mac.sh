@@ -5,7 +5,7 @@ fail() { printf '%s\n' "$*" >&2; exit 1; }
 revision=${1:-}
 [[ "$revision" =~ ^[0-9a-f]{40}$ ]] || fail "Supply the full release commit from the release PR."
 preview_mode=${2:-full}
-[[ "$preview_mode" == full || "$preview_mode" == granola-read-only || "$preview_mode" == granola-personal-import || "$preview_mode" == conversation-memory ]] || fail "Unknown fictional preview mode."
+[[ "$preview_mode" == full || "$preview_mode" == granola-read-only || "$preview_mode" == granola-personal-import || "$preview_mode" == conversation-memory || "$preview_mode" == relationship-depth ]] || fail "Unknown fictional preview mode."
 repo=jjhonson/relationship-assistant
 names=$(gh codespace list --repo "$repo" --json name --jq '.[].name')
 space=${RA_CODESPACE:-$names}
@@ -68,14 +68,14 @@ trap 'exit 143' TERM
   -L 127.0.0.1:3002:127.0.0.1:3002 "revision=$revision; preview_mode=$preview_mode; $bootstrap" |
   while IFS= read -r line; do
     printf '%s\n' "$line"
-    if [[ "$line" == *"Ready in "* ]]; then
+    if [[ "${line%$'\r'}" == "Fictional preview ready /" || "${line%$'\r'}" == "Fictional preview ready /relationships" ]]; then
       if ! private_port; then
         close_tunnel
         fail "Port privacy could not be verified after startup. Closing the preview."
       fi
       if [[ "$preview_mode" == granola-read-only ]]; then
         echo "Open http://127.0.0.1:3002/ in a private window and choose Preview a Granola conversation."
-      elif [[ "$preview_mode" == granola-personal-import ]]; then
+      elif [[ "$preview_mode" != full ]]; then
         echo "Open http://127.0.0.1:3002/ in a private window and choose Import a Granola conversation."
       else
         echo "Open http://127.0.0.1:3002/relationships in a private browser window."

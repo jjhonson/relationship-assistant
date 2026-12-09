@@ -1,9 +1,13 @@
 "use server";
 
+import { validatePastedObservations } from "../../../scripts/store-collections.mjs";
+import { runManualSubmission } from "@/lib/manual-submission-flight";
 import { requirePrivateAlphaRuntime } from "@/lib/private-alpha-runtime";
 
 import { randomUUID } from "node:crypto";
 import { attributedMeeting, conflictingParticipant, hasMeetingIntroduction, exportAssignment, framedMeeting, needsSpeakerLabels } from "@/lib/framed-meeting";
+import { looksLikeMessageExchange } from "@/lib/message-exchange";
+import { planMessageExchange } from "@/lib/message-exchange-plan";
 import { extractAttributedTurns } from "@/lib/meeting-observations";
 import { pastedSubmissionDigest, exactPreviouslyPastedConversation, pastedCaptureDestination } from "@/lib/pasted-submission";
 import { introducedEmail, introducedEmailDate } from "@/lib/conversational-capture";
@@ -41,7 +45,7 @@ import {
 } from "@/lib/relationship-record";
 import {
   editRelationshipField, saveDiscoveredPerson,
-  getRelationship, listRelationships,
+  getRelationship, listRelationships, pastedSubmissionTarget,
   listConnectionJourneys,
   saveInferredConversation,
   saveRelationship,
@@ -265,7 +269,7 @@ export async function learnFromNewPastedConversation(personLabel: string, formDa
 
 async function learnConversation(record: RelationshipRecord, formData: FormData, createNew = false) {
   const id = record.id;
-  const { transcript, interactionDate, sourceLabel } = parsePastedConversation({
+  const { transcript, interactionDate, sourceLabel: pastedLabel } = parsePastedConversation({
     transcript: formData.get("transcript"),
     interactionDate: formData.get("interactionDate"),
     source: formData.get("source"),
@@ -280,7 +284,13 @@ async function learnConversation(record: RelationshipRecord, formData: FormData,
   const ownerName = process.env.RELATIONSHIP_USER_LABEL ?? "Jason";
   const offlinePreview = !process.env.OPENAI_API_KEY && process.env.NODE_ENV === "development" &&
     process.env.RA_DATASET_MODE === "fictional" && process.env.RA_STORAGE_BACKEND === "json";
-  const frame = framedMeeting(transcript) ?? exportAssignment(transcript,record.personLabel,ownerName,offlinePreview);
+  const selectedOwner = String(formData.get("ownerSpeaker") ?? "") || undefined;
+  const message = looksLikeMessageExchange(transcript) ? planMessageExchange(transcript, await listRelationships(), today, ownerName, id,
+    {relationshipId:id,ownerSpeaker:selectedOwner,interactionDate,reviewedOverlap:String(formData.get("reviewedOverlap") ?? "")}) : null;
+  if (message && (message.state !== "ready" || createNew || !requestId || formData.get("source") !== "messages"))
+    throw new CapturePipelineError("validate");
+  const sourceLabel = message?.sourceLabel ?? pastedLabel;
+  const frame = message ? null : framedMeeting(transcript) ?? exportAssignment(transcript,record.personLabel,ownerName,offlinePreview);
   if ((!frame && hasMeetingIntroduction(transcript)) || (frame && conflictingParticipant(frame,await listRelationships(),ownerName))) {
     throw new CapturePipelineError("validate");
   }
@@ -289,12 +299,15 @@ async function learnConversation(record: RelationshipRecord, formData: FormData,
       (await listRelationships()).some(person=>person.personLabel.toLowerCase()===frame.name.toLowerCase()))) {
     throw new CapturePipelineError("validate");
   }
-  const ownerSpeaker = String(formData.get("ownerSpeaker") ?? "") || undefined;
-  const turns = frame && attributedMeeting(frame, ownerSpeaker, ownerName);
-  if (frame && !turns || !frame && ownerSpeaker || interactionDate > today) throw new CapturePipelineError("validate");
-  const observations = turns ? extractAttributedTurns(turns) : null;
+  const ownerSpeaker = message?.owner ?? selectedOwner;
+  const turns = message ? message.dialogue : frame && attributedMeeting(frame, ownerSpeaker, ownerName);
+  if (frame && !turns || !message && !frame && ownerSpeaker || interactionDate > today) throw new CapturePipelineError("validate");
+  // Indented continuations keep clipboard paragraphs within their original turn
+  // for the interpreter. The offline sentence grammar consumes one line per turn.
+  const grammarTurns = message ? message.dialogue.replace(/\n  [ \t]*/g, " ") : turns;
+  const observations = grammarTurns != null ? extractAttributedTurns(grammarTurns) : null;
   const email = introducedEmail(transcript);
-  if (!frame && !email && needsSpeakerLabels(transcript,record.personLabel,ownerName)) throw new CapturePipelineError("validate");
+  if (!message && !frame && !email && needsSpeakerLabels(transcript,record.personLabel,ownerName)) throw new CapturePipelineError("validate");
   const headerDay = frame ? meetingExportDay(frame.date || frame.headerDate,today) : email ? introducedEmailDate(email.dateText, today) : meetingHeaderDay(transcript, today);
   const hasDatedHeader = Boolean(frame?.date || frame?.headerDate || email?.dateText || (!email && parseMeetingExport(transcript)?.dateText));
   const conflictingDate = (headerDay ? headerDay.day !== interactionDate : hasDatedHeader) ||
@@ -307,81 +320,105 @@ async function learnConversation(record: RelationshipRecord, formData: FormData,
     ...(headerDay?.assumedYear?{assumedMeetingYear:true as const}:{}),
     ...(conflictingDate ? { uncertainInteractionDate: true as const } : {}),
     ...(observations?.owner.length ? {ownerObservations: observations.owner} : {}),
-    ...(!turns && hasUncertainMeetingSpeakers(transcript)?{speakerAttribution:"uncertain" as const}:{}),
+    ...(!message && !turns && hasUncertainMeetingSpeakers(transcript)?{speakerAttribution:"uncertain" as const}:{}),
     ...(requestId ? { submissionDigest: pastedSubmissionDigest({ interactionDate, sourceLabel, transcript, ownerSpeaker,
         ...(createNew ? { newPersonLabel: record.personLabel } : {}) }) } : {}),
   };
 
-  const existing = createNew && requestId ? await getRelationship(id) : record;
-  const prior = existing?.sources.find(item=>item.id===source.id);
-  if(prior){
-    if(!requestId||!source.submissionDigest||prior.submissionDigest!==source.submissionDigest)
-      throw new CapturePipelineError("validate");
-    return {relationshipId:id,sourceId:prior.id};
-  }
-  if(createNew&&existing)throw new CapturePipelineError("validate");
-  // Protect an exact manual re-paste after a page reload, without another
-  // extraction call. Original new-person digests also bind the supplied name.
-  const repeated=!createNew&&requestId&&existing?exactPreviouslyPastedConversation(existing,{transcript,interactionDate,sourceLabel,ownerSpeaker}):undefined;
-  if(repeated)return {relationshipId:id,sourceId:repeated.id};
-  const otherSpeakerDigests = frame ? frame.labels.filter(label=>label!==ownerSpeaker && attributedMeeting(frame,label,ownerName) && attributedMeeting(frame,label,ownerName)!==turns)
-    .flatMap(label => [undefined,record.personLabel].map(newPersonLabel=>pastedSubmissionDigest({transcript,interactionDate,sourceLabel,ownerSpeaker:label,newPersonLabel}))) : [];
-  if (existing?.sources.some(s=>s.submissionDigest && otherSpeakerDigests.includes(s.submissionDigest))) throw new CapturePipelineError("validate");
-  const apiKey = process.env.OPENAI_API_KEY ?? "";
-  const local = !apiKey && observations && process.env.NODE_ENV === "development" &&
-    process.env.RA_DATASET_MODE === "fictional" && process.env.RA_STORAGE_BACKEND === "json" ? observations : null;
-  if (!apiKey && !local) throw new CapturePipelineError("extract");
+  const binding = JSON.stringify([requestId, id, createNew, record.personLabel, ownerName, source.submissionDigest,
+    pastedLabel, ownerSpeaker, alternative ? frame.name : null, message?.overlapIds]);
+  return runManualSubmission(requestId, binding, async () => {
+    const existing = requestId ? await pastedSubmissionTarget(id,requestId) : record;
+    if (!createNew && existing?.personLabel !== record.personLabel) throw new CapturePipelineError("validate");
+    const prior = existing?.sources.find(item=>item.id===source.id);
+    if(prior){
+      if(!requestId||!source.submissionDigest||prior.submissionDigest!==source.submissionDigest)
+        throw new CapturePipelineError("validate");
+      return {relationshipId:id,sourceId:prior.id};
+    }
+    if(createNew&&existing)throw new CapturePipelineError("validate");
+    // Protect an exact manual re-paste after a page reload, without another
+    // extraction call. Original new-person digests also bind the supplied name.
+    const repeated=!createNew&&requestId&&existing?exactPreviouslyPastedConversation(existing,{transcript,interactionDate,sourceLabel,ownerSpeaker}):undefined;
+    if(repeated)return {relationshipId:id,sourceId:repeated.id};
+    const otherSpeakerDigests = message ? message.labels.filter(label=>label!==ownerSpeaker)
+      .map(label=>pastedSubmissionDigest({transcript,interactionDate,sourceLabel,ownerSpeaker:label})) : frame ? frame.labels.filter(label=>label!==ownerSpeaker && attributedMeeting(frame,label,ownerName) && attributedMeeting(frame,label,ownerName)!==turns)
+      .flatMap(label => [undefined,record.personLabel].map(newPersonLabel=>pastedSubmissionDigest({transcript,interactionDate,sourceLabel,ownerSpeaker:label,newPersonLabel}))) : [];
+    if (existing?.sources.some(s=>s.submissionDigest && otherSpeakerDigests.includes(s.submissionDigest))) throw new CapturePipelineError("validate");
+    const apiKey = process.env.OPENAI_API_KEY ?? "";
+    const local = message && !turns ? observations : !apiKey && observations && process.env.NODE_ENV === "development" &&
+      process.env.RA_DATASET_MODE === "fictional" && process.env.RA_STORAGE_BACKEND === "json" ? observations : null;
+    if (!apiKey && !local) throw new CapturePipelineError("extract");
 
-  const candidates = source.speakerAttribution === "uncertain" || source.assumedMeetingYear || source.uncertainInteractionDate || interactionDate > today
-    ? [] : commitmentCompletionCandidates(record, interactionDate);
-  const candidateTokens = new Map(candidates.map(({ loop, token }) => [loop, token]));
-  const result = local ?? await inferInteractionWithOpenAI({
-    personLabel: record.personLabel,
-    interactionDate,
-    transcript: turns || transcript,
-    sourceLabel,
-    // Withdrawn promises are matched locally. Only active loops below enter the model request.
-    completionCandidates: candidates.map(({ token, loop, latestPromiseDay, historyItem }) =>
-      ({ token, ...loop, latestPromiseDay, withdrawn: Boolean(historyItem) })),
-    currentMemory: {
-      confirmedContactValues: confirmedContactMemory(record,captureLocalDay(new Date().toISOString())),
-      durableFacts: record.durableFacts.map(({ id, category, label, value }) => ({
-        id,
-        category,
-        label,
-        value,
-      })),
-      activeThreads: record.activeThreads.map(({ id, topic, state }) => ({
-        id,
-        topic,
-        state,
-      })),
-      openLoops: record.openLoops.map(loop => ({
-        commitment: loop.commitment, owner: loop.owner, status: loop.status,
-        completionToken: candidateTokens.get(loop),
-      })),
-      // Only explicitly confirmed labels have authority in subsequent inference.
-      confirmedLabels: {
-        contexts: record.labelAuthority === "user-confirmed" ? record.relationshipContexts : [],
-        roles: record.labelAuthority === "user-confirmed" ? record.relationshipRoles : [],
+    const candidates = source.speakerAttribution === "uncertain" || source.assumedMeetingYear || source.uncertainInteractionDate || interactionDate > today
+      ? [] : commitmentCompletionCandidates(record, interactionDate);
+    const candidateTokens = new Map(candidates.map(({ loop, token }) => [loop, token]));
+    const result = local ?? await inferInteractionWithOpenAI({
+      personLabel: record.personLabel,
+      interactionDate,
+      transcript: turns ?? transcript,
+      sourceLabel,
+      // Withdrawn promises are matched locally. Only active loops below enter the model request.
+      completionCandidates: candidates.map(({ token, loop, latestPromiseDay, historyItem }) =>
+        ({ token, ...loop, latestPromiseDay, withdrawn: Boolean(historyItem) })),
+      currentMemory: {
+        confirmedContactValues: confirmedContactMemory(record,captureLocalDay(new Date().toISOString())),
+        durableFacts: record.durableFacts.map(({ id, category, label, value }) => ({
+          id,
+          category,
+          label,
+          value,
+        })),
+        activeThreads: record.activeThreads.map(({ id, topic, state }) => ({
+          id,
+          topic,
+          state,
+        })),
+        openLoops: record.openLoops.map(loop => ({
+          commitment: loop.commitment, owner: loop.owner, status: loop.status,
+          completionToken: candidateTokens.get(loop),
+        })),
+        // Only explicitly confirmed labels have authority in subsequent inference.
+        confirmedLabels: {
+          contexts: record.labelAuthority === "user-confirmed" ? record.relationshipContexts : [],
+          roles: record.labelAuthority === "user-confirmed" ? record.relationshipRoles : [],
+        },
       },
-    },
-  }, {
-    apiKey,
-    model: process.env.OPENAI_RELATIONSHIP_MODEL,
-  }).catch(error=>{throw new CapturePipelineError("extract",captureModelFailure(error));});
+    }, {
+      apiKey,
+      model: process.env.OPENAI_RELATIONSHIP_MODEL,
+    }).catch(error=>{throw new CapturePipelineError("extract",captureModelFailure(error));});
 
-  // A replay with this same request ID never recreates sourced memory, and
-  // the merge uses the freshest committed relationship record.
-  const saved=await saveInferredConversation(id, result.extraction, source, requestId, createNew ? record : undefined,
-    {expectedLabel:record.personLabel,alternateName:alternative ? frame.name : undefined,otherSpeakerDigests})
-    .catch(()=>{throw new CapturePipelineError("save");});
+    // A replay with this same request ID never recreates sourced memory, and
+    // the merge uses the freshest committed relationship record.
+    if (message) {
+      source.messageExchange = {localTime:message.localTime,topics:result.extraction.activeThreads.map(({topic,state})=>({topic,state}))};
+      // A model-issued ID cannot turn this independent report into a correction.
+      for (const fact of result.extraction.durableFacts) fact.existingFactId = "";
+    } else {
+      // Keep complete, short derived observations only. Never store the paste,
+      // the model response, or a truncated claim with a different meaning.
+      const short = (s: string) => typeof s === "string" && !!s.trim() && s.length <= 500;
+      source.pastedObservations = {
+        topics: result.extraction.activeThreads.filter(t => short(t.topic) && short(t.state)).slice(0,20)
+          .map(({topic,state}) => ({topic,state})),
+        facts: result.extraction.durableFacts.filter(f => short(f.label) && short(f.value)).slice(0,20)
+          .map(({category,label,value}) => ({category,label,value})),
+      };
+      if (source.pastedObservations.topics.length < result.extraction.activeThreads.length ||
+          source.pastedObservations.facts.length < result.extraction.durableFacts.length) source.pastedObservations.limited = true;
+      try { validatePastedObservations(source); } catch { throw new CapturePipelineError("extract"); }
+    }
+    const saved=await saveInferredConversation(id, result.extraction, source, requestId, createNew ? record : undefined,
+      {expectedLabel:record.personLabel,alternateName:alternative ? frame.name : undefined,otherSpeakerDigests,overlapIds:message?.overlapIds})
+      .catch(()=>{throw new CapturePipelineError("save");});
 
-  try{
-    revalidatePath("/relationships");
-    revalidatePath("/relationships/" + id);
-  }catch{throw new CapturePipelineError("confirm");}
-  return { relationshipId: id, sourceId:saved.sourceId };
+    try{
+      revalidatePath("/relationships");
+      revalidatePath("/relationships/" + id);
+    }catch{throw new CapturePipelineError("confirm");}
+    return { relationshipId: id, sourceId:saved.sourceId };
+  });
 }
 
 /** Retain the old form's redirect, but only after its shared write completes. */

@@ -275,3 +275,62 @@ describe("deliberate dialogue through the capture and evidence store",()=>{
     expect((await listRelationships()).every(p=>p.lastInteractionAt===null)).toBe(true);
   });
 });
+
+describe("selected message through the ordinary manual composer",()=>{
+  let dir:string;
+  beforeEach(async()=>{
+    dir=await mkdtemp(path.join(tmpdir(),"ra-message-"));
+    process.chdir(dir);
+    vi.stubEnv("NODE_ENV","development");
+    vi.stubEnv("RA_DATASET_MODE","fictional");
+    vi.stubEnv("RA_STORAGE_BACKEND","json");
+    vi.stubEnv("OPENAI_API_KEY","fixture");
+  });
+  afterEach(async()=>{
+    process.chdir(cwd);await rm(dir,{recursive:true,force:true});
+    vi.unstubAllGlobals();vi.unstubAllEnvs();
+  });
+  it("reviews overlap, updates a dated plan, keeps historical support and replays without another transfer",async()=>{
+    const p=createManualRelationshipRecord("Rowan Vale");
+    p.sources.push({id:"pasted:earlier",source:"manual",observedAt:"2025-10-03",label:"Earlier meeting"});
+    p.activeThreads.push({id:"cabin",topic:"Trip to the cabin",state:"Plans to go to the cabin next month",whyItMatters:"",nextChangeSignal:"",lastObservedAt:"2025-10-03",sourceIds:["pasted:earlier"]});
+    await saveRelationship(p);
+    const model=vi.fn(async(_url:unknown,options:RequestInit)=>{
+      const request=JSON.parse(String(options.body));
+      expect(request.store).toBe(false);
+      expect(request.input).toContain("Them: I cancelled my trip to the cabin.\n  The weather changed!");
+      expect(request.input).not.toMatch(/Quoted Person|WhatsApp with|token@example|09:10/);
+      return new Response(JSON.stringify({output:[{content:[{type:"output_text",text:JSON.stringify({
+        summary:"",durableFacts:[],relationshipContexts:[],relationshipRoles:[],tags:[],openLoops:[],completedCommitments:[],
+        activeThreads:[{existingThreadId:"cabin",topic:"Trip to the cabin",state:"Cancelled the trip to the cabin",whyItMatters:"",nextChangeSignal:""}],stewardshipOpportunities:[],unknowns:[]})}]}]}));
+    });
+    vi.stubGlobal("fetch",model);
+    const text="WhatsApp with Rowan Vale\n11/26/2025, 09:10 - Me: I am building a wind harp.\n11/26/2025, 09:11 - Rowan Vale: I cancelled my trip to the cabin.\nThe weather changed!\n11/26/2025, 09:12 - Me: Quoted Person said: token@example.test";
+    const request={submissionId:randomUUID()};
+    const saved=await submit(text,request);
+    expect(saved).toMatchObject({state:"saved",dialogue:{personId:p.id,personLabel:p.personLabel},
+      destination:"/relationships/"+p.id+"?meetingSaved=pasted%3A"+request.submissionId,
+      message:expect.stringContaining("Saved WhatsApp exchange with Rowan Vale · 2025-11-26")});
+    expect((await getRelationship(p.id))!.sources.filter(s=>s.messageExchange)).toHaveLength(1);
+    expect(await submit(text,request)).toMatchObject({state:"saved",destination: saved.state==="saved" ? saved.destination : ""});
+    expect(await submit(text)).toMatchObject({state:"saved",destination:saved.state==="saved" ? saved.destination : ""});
+    const reformatted=text.replace("harp.","harp!");
+    const overlap=await submit(reformatted);
+    expect(overlap).toMatchObject({state:"clarify",field:"overlap"});
+    expect(model).toHaveBeenCalledTimes(1);
+    const who=(await getRelationship(p.id))!;
+    expect(who.sources.at(-1)).toMatchObject({source:"manual",label:"Manually pasted WhatsApp exchange",messageExchange:{localTime:["09:10","09:12"]},ownerObservations:[{kind:"Project",value:"a wind harp"}]});
+    const {relationshipMemory}=await import("./relationship-overview");
+    expect(relationshipMemory(who,"2025-12-01").filter(r=>r.label==="Trip to the cabin").map(r=>[r.date,r.value,r.section])).toEqual([
+      ["2025-11-26","Cancelled the trip to the cabin","Earlier chapters"],["2025-10-03","Plans to go to the cabin next month","Earlier chapters"]]);
+    expect(await readFile(".data/relationships.json","utf8")).not.toMatch(/Quoted Person|token@example|I cancelled my/);
+    if(overlap.state!=="clarify")throw Error("Expected overlap review");
+    const other = createManualRelationshipRecord("Fictional Other");
+    await saveRelationship(other);
+    expect(await submit(text,{contextRelationshipId:other.id})).toMatchObject({state:"answer",retainInput:true});
+    expect((await getRelationship(other.id))!.sources.filter(s=>s.messageExchange)).toHaveLength(0);
+    expect(model).toHaveBeenCalledTimes(1);
+    expect(await submit(reformatted,{choices:overlap.choices})).toMatchObject({state:"saved"});
+    expect(model).toHaveBeenCalledTimes(2);
+  });
+});

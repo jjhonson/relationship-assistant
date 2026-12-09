@@ -1,3 +1,4 @@
+import { prepareConversation } from "@/lib/dialogue-recall";
 import GranolaEvidence from "@/app/home/granola/GranolaEvidence";
 import { relationshipVoice } from "@/lib/relationship-wording";
 import PersonAvatar from "@/app/PersonAvatar";
@@ -89,6 +90,8 @@ export default async function RelationshipDetailPage({
     year: "numeric", month: "2-digit", day: "2-digit",
   }).format(new Date());
   const contactFields = relationshipContactFields(relationship, today, localCityLookup);
+  const primaryContact = contactFields.filter(field=>(field.label === "Email" || field.label === "Phone") && field.primary);
+  const preparation = prepareConversation(relationship,capturedNotes,today);
   const homeLocation=contactFields.find(field=>field.label==="Location")?.primary;
   const geography=homeLocation?localCityLookup(homeLocation.value):undefined;
   const confirmedSource=relationship.sources.find(source=>source.id==="contact-assertion:"+contactUpdated);
@@ -180,6 +183,15 @@ export default async function RelationshipDetailPage({
             {relationship.personLabelAuthority === "inferred-unverified" && <p className="mt-1 text-xs text-stone-500">Name not yet confirmed.</p>}
           </div>
         </div>
+        {primaryContact.length > 0 && <dl className="mt-3 flex flex-wrap gap-x-6 gap-y-2">
+          {primaryContact.map(field=><div key={field.label} className="min-w-0">
+            <dt className="text-xs text-stone-600">
+              {field.label} · {homeInteractionDate(field.primary!.observedAt)}
+              {field.newerContradiction && " · Newer evidence differs"}
+            </dt>
+            <dd className="break-words text-sm">{field.primary!.value}</dd>
+          </div>)}
+        </dl>}
         <div className="ra-person-tools">
           <AskHere>Ask or update · {relationship.personLabel}</AskHere>
         </div>
@@ -205,6 +217,16 @@ export default async function RelationshipDetailPage({
         </details>
       </section>}
 
+      {preparation.evidence.length > 0 && <details className="ra-history">
+        <summary>Prepare for a conversation</summary>
+        <div className="mt-3 space-y-3 text-sm">{preparation.message.split("\n\n").map((paragraph,index)=><p key={index}>{paragraph}</p>)}</div>
+        <ul aria-label="Preparation evidence" className="mt-3 flex flex-wrap gap-x-4 gap-y-2 text-sm">
+          {Array.from(new Map(preparation.evidence.flatMap(item=>item.sources).map(source=>[source.id ?? source.href,source])).values()).map(source=>
+            (source.href || source.id) && <li key={source.id ?? source.href}>
+              <Link className="ra-inline-link underline" href={source.href || savedEvidenceHref(id,source.id!)}>{source.label} · {homeInteractionDate(source.observedAt)}</Link>
+            </li>)}
+        </ul>
+      </details>}
       <ConnectionSubjectsReview
         key={id + ":" + relationship.updatedAt + ":" + (relationship.actionableMemoryFeedback?.length ?? 0) +
           ":" + (relationship.dismissedConnectionSubjects?.length ?? 0)}

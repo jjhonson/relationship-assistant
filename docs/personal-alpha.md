@@ -1,6 +1,6 @@
 # Personal alpha: From memory to meaningful connection
 
-> Status: planned and under active development (November 2026). This is a personal-use milestone, not the commercially viable V1. See [tracking issue #52](https://github.com/jjhonson/relationship-assistant/issues/52).
+This document sets out the product intent and owner acceptance criteria for the private single-owner alpha. The [README](../README.md) describes the current implementation.
 
 ## What problem are we solving?
 
@@ -16,28 +16,15 @@ Relationship Assistant aims to reduce that work without taking the human part ou
 4. **Learn:** Record what really happened, from a new message, conversation or deliberately captured note. Distinguish planned, sent, scheduled, and occurred.
 5. **Improve:** The accumulated record makes future interactions more natural, not just more frequent.
 
-## What's working already
+## Memory and correction
 
-- Intentional one-box text capture with cautious creation/update of provisional people.
-- Intentional photo capture with extracted text and visual observations kept separate from user input; the original image is not retained.
-- Cumulative, source-aware relationship records, explicit identity ambiguity resolution, and limited correction.
-- Explicit connected-person links and potential household context shared across profiles with clear attribution and no fabricated interaction.
-- Fictional automated tests and an existing local-development app. Home now uses saved people and a conservative, read-only attention view.
-- A first fictional browser-tested **Connect → Learn** loop, with user-confirmed action dates and outcomes, is merged. The next draft improves the single-entry review when several events occurred together.
+An original note can remain pending when interpretation fails. A deliberately selected image can contribute transcribed text and visible observations alongside the owner's own words. The app discards the original image. A pasted third-party conversation has a different retention policy. Its receipt holds bounded structured observations with provenance. Dates, speaker labels and the selected person matter to the meaning of each item. [Capture clarification](product/home-capture-clarification.md)
 
-These features are not a deployed, hosted product. The current relationship store is a private local JSON file in the development environment, which **is not yet suitable as a durable personal system of record**.
+Completing an owner promise, dismissing a suggestion and correcting a false interpretation have different consequences. A dismissal applies to the suggestion and its evidence. An explicit edit can remain authoritative after the original source is removed. Connection history distinguishes prepared, sent, replied, scheduled and occurred. The owner confirms the event and date. An unsent draft supplies no evidence of contact. [Worked examples](product/relationship-depth-outcomes.md)
 
-## Workstreams toward an experienceable product
+## Interpreting the fictional benchmark
 
-| Workstream | Tracked work | Target outcome |
-| --- | --- | --- |
-| Alpha Home and global capture | [#65](https://github.com/jjhonson/relationship-assistant/issues/65) | Real saved people, honest attention signals, and a single text entry with identity/retention review |
-| Person-first connection | [#53](https://github.com/jjhonson/relationship-assistant/issues/53), with lessons from draft PR #42 | Open a person and identify a specific, evidenced subject or useful gesture, or no action |
-| Durable memory | [#54](https://github.com/jjhonson/relationship-assistant/issues/54) | Survive environment loss and schema upgrades with tested backup and recovery |
-| Moment-first matching | Follow-up under [#52](https://github.com/jjhonson/relationship-assistant/issues/52) | Save a meaningful experience and discover relevant people without inventing a match |
-| Follow-through and learning | [#67](https://github.com/jjhonson/relationship-assistant/issues/67), [#69](https://github.com/jjhonson/relationship-assistant/issues/69), and corrections [#43](https://github.com/jjhonson/relationship-assistant/issues/43) | One reviewed account can record several explicitly reported events without inventing intermediate steps; save source-backed outcomes, not raw transcripts |
-| Correcting actionable memories | [#43](https://github.com/jjhonson/relationship-assistant/issues/43) | Complete, dismiss, reject or correct open commitments and future signals without losing sources; prevent the same old evidence from recreating rejected prompts |
-| Project quality | [#55](https://github.com/jjhonson/relationship-assistant/issues/55) | An approachable public project with honest status, CI and navigable decisions |
+The benchmark pairs invented message threads with an as-of date and an independent expected result. The evaluator checks source citations, dates, open commitments and permitted classifications. Ambiguous relationships can have several defensible interpretations. Tags and suggested subjects also need human judgment. The owner's own relationship goals stay outside inference. The development-only benchmark endpoint uses a model when explicitly configured. The ordinary test suite uses fixtures. [Benchmark cases](../src/lib/inference-benchmark.ts) · [Prompt contract](../src/lib/inference-prompt.ts)
 
 ## Personal-alpha acceptance test
 

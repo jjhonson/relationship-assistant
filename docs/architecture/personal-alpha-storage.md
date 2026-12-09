@@ -1,65 +1,15 @@
-# Relationship Agent data foundation (personal alpha)
+# Personal-alpha storage
 
-Status: **first-stage database bridge, not a completed application migration**. Related: [Issue #54](https://github.com/jjhonson/relationship-assistant/issues/54).
+The application reads and writes a versioned relationship document through [the relationship store](../../src/lib/relationship-store.ts). It holds people, captures, Moments and connection journeys, together with optional fields such as role updates. A server render can share one validated snapshot across its layout and page. Actions read the current backend again before changing a record.
 
-## Decision
+## Backends and ownership
 
-Use managed PostgreSQL on Supabase for the eventual private personal-alpha data store. For the initial transition, keep the existing application-facing JSON-v1 structure intact while moving its four top-level collections into relational tables under a **non-exposed** `ra_private` schema. Keep the existing JSON store as the running application's source of truth until a separate, tested, explicitly accepted cutover.
+Fictional development defaults to JSON under `.data/`. A writer acquires an exclusive lock, reads current state, writes and syncs a temporary file, renames it into place, and syncs the directory. A conflicting writer receives a retry message. The private production profile requires explicit activation, a separate owner identifier, a marked document and the server-side Supabase backend. Operator credentials stay outside the repository. The browser receives the data needed for the current interaction. [Profile and access requirements](../security/personal-alpha-access.md)
 
-This is intentional: a large full normalization would require rebuilding source-aware extraction, correction, and connection domain behavior before we have a safe replacement store. The JSONB payloads are a lossless bridge, not the final query model. A normalized relational schema for interests, observations, and evidence links can be introduced after durability is proven and based on actual access patterns.
+PostgreSQL stores the four collections in a non-exposed `ra_private` schema. The dataset row carries revision and root properties. Rows retain stable IDs, JSONB payloads and collection order. Connection journeys reference their relationship. The application keeps one domain representation for both backends so that correction history, source IDs and supported unknown fields survive round trips. The database rejects malformed records and orphaned journeys in the transaction. [Migrations](../../supabase/migrations) · [Server adapter and failure handling](supabase-app-adapter.md)
 
-## Live development database
+## Recovery and retries
 
-Supabase project ref: `nvtgwwfzhzuwqpvaycnk` (development only, us-east-1).
-Migration history: `20261124235124_relationship_agent_private_json_v1_bridge`.
-Do not store credentials, private relationship data, or backup content in GitHub.
+An identified manual paste shares its pending interpretation and save only within one worker and authorized scope. A retry checks the durable receipt first. A crash after disclosure to the model and before a committed receipt can result in another model request on explicit retry. The database adapter confirms an uncertain write by reading the expected revision and document. If confirmation fails, inspect the record before authorizing another attempt.
 
-The first migration creates:
-
-- `ra_private.datasets`: per-owner source version and unknown root-level properties.
-- `ra_private.relationships`: stable UUID and JSONB payload, indexed person label and last-known interaction.
-- `ra_private.captures`, `ra_private.moments`: stable UUID, original JSONB payload.
-- `ra_private.connection_journeys`: stable UUID plus relationship foreign key and original JSONB payload.
-
-A per-collection `ordinal` preserves array ordering. `owner_id` is an internal synthetic namespace in this first pass, **not yet tied to Supabase Auth**. Records preserve source references, corrections, suggestions dismissed, facts, and nested history without discarding unknown fields. The importer rejects existing owner namespaces, invalid UUIDs, missing IDs, duplicate IDs, and orphaned journey references. `export_store` reconstructs JSON-v1.
-
-Older v1 files may omit optional collections. The export includes their empty arrays, so older omission is normalized but record payloads are preserved. Only formally supported JSON-v1 documents should be imported.
-
-## Security
-
-- No public or browser-facing data tables; `ra_private` is outside the Supabase Data API exposed schemas.
-- No schema/table grants to `anon`, `authenticated`, `service_role` or `public`.
-- RLS enabled on all five tables with **no allow policies**. This intentionally blocks ordinary roles.
-- Import/export are `SECURITY INVOKER` functions; no privileged bypass in public schema.
-- Future Next.js server access must be engineered with a deliberately scoped, authenticated DB role or an equally reviewed authorization boundary. Do **not** add a service-role key to client code, expose this schema publicly, or use a superuser DB password as a quick browser integration.
-- No real relationship data has been imported.
-
-Supabase's informational `rls_enabled_no_policy` finding is expected for this closed schema; revisit before granting application access.
-
-## Executed verification
-
-- Supabase migration applied successfully and appears in migration history.
-- Five tables have RLS enabled; schema USAGE checks for `anon`, `authenticated`, `service_role` all return false.
-- Fictional Judy relationship, capture, personal moment, and connection journey imported and exported to an **identical JSONB document**, including corrected memory and extra root field.
-- A second import of the same owner failed as expected.
-- An invalid structure was rejected without leaving data behind.
-- The successful test was wrapped in a transaction and rolled back. Database was queried afterward and confirmed to have **zero** dataset/relationship/capture/moment/journey rows.
-- Security advisor returned informational no-policy findings only.
-
-Verification of **real application write/read paths, failure recovery, independent backup and clean-environment restore is NOT complete**. Passing the synthetic DB roundtrip is not a production recovery drill.
-
-## Remaining implementation phases (no silent cutover)
-
-1. **Server-only adapter:** introduce a data-access abstraction around `src/lib/relationship-store.ts` so that all existing call sites and atomic multi-event semantics retain their contracts. Configure a restricted server identity with credentials stored outside Git. Do not use a browser data client for personal memories. Add tests covering concurrency, idempotence, conflict handling and unavailable database.
-2. **Synthetic application test:** isolated fictional dataset end-to-end through Next.js with read/write of every collection, reloading, corrections, moment matching, and connection outcome learning. Validate no raw third-party transcripts persist.
-3. **Independent backup/export:** create an encrypted, user-controlled backup outside Supabase/Codespace, then restore a separate **fresh environment** with a new owner namespace and compare canonical exported data and source references. Test corrupt input / partial failure and recovery; provider point-in-time backups alone do not satisfy this.
-4. **Guarded real-data migration:** preserve original current JSON and hashes, confirm expected record counts/source references, write a reversible snapshot, receive user approval for private migration, import once, verify, and only then switch the app store. Never overwrite/delete the original source until restore is demonstrated.
-5. **Future normalized model:** expand to explicitly typed observations, interests, evidence, and relationship graph only where retrieval/query needs justify it. Keep source uncertainty and correction audit semantics.
-
-## Why not SQLite or plain JSON forever?
-
-SQLite on a user-controlled device could work for a single-device personal system but adds a multi-device sync/hosting requirement. Plain JSON plus off-site backups is cheap but does not address concurrent server writes and future querying as cleanly. Supabase PostgreSQL offers independent hosting and a portable relational core. The provider choice should not force an immediate multiuser SaaS, billing, or automatic ingestion.
-
-## Safety and workflow
-
-ChatGPT develops through GitHub and Supabase connectors; the owner starts Codespace and performs browser acceptance. Keep proposed application changes in draft PRs until explicit merge approval. Real private records, secrets, and backups remain outside the public repository.
+The portable, encrypted application backup includes original notes, corrections and source evidence. It needs an offsite copy, a separately held passphrase and a tested independent restore. The owner decides the acceptable interval between backups. [Recovery procedure](encrypted-recovery.md)

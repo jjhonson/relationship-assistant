@@ -1,7 +1,5 @@
 # Relationship Agent: private backup and recovery
 
-**Stage:** Independent fictional application-data recovery passed November 26 (PR #77). Not a full platform restoration or an approved real-person pilot. See [Issue #54](https://github.com/jjhonson/relationship-assistant/issues/54).
-
 ## Recovery objective
 
 If the current Codespace **and** Supabase project disappear, a separately held encrypted snapshot should allow restoring every relationship, capture, personal moment and connection journey, including stable record IDs, source references, correction history, dismissed suggestions and unknown forward-compatible root fields, into a newly provisioned PostgreSQL/Supabase project.
@@ -21,7 +19,7 @@ The portable backup format lives in `scripts/recovery-crypto.mjs`, with an opt-i
 
 ## Operating steps (after engineering acceptance)
 
-These examples are for a trusted administrator in an existing, private server environment, **not for a visitor to the Relationship Agent site**. Credentials must remain in protected environment configuration. Node 22+ supports `--env-file` for reading local variables without printing them.
+These examples are for a trusted administrator in an existing, private server environment, **not for a visitor to the Relationship Agent site**. Credentials must remain in protected environment configuration. The reviewed Node 24 runtime supports `--env-file` for reading local variables without printing them.
 
 **Choose the intended source before creating an archive.** For an explicitly approved personal export, the guarded command is `npm run backup:personal -- --output /private/path/new-generation.raenc`. It loads the personal profile and verifies its activation, separate owner and purpose. For an explicitly selected fictional Supabase profile, use `node --env-file=.env.local scripts/relationship-recovery.mjs backup --output /private/path/new-fictional-generation.raenc`. The generic command follows the configuration supplied to that process. JSON storage has no supported encrypted export. Choose a new private path outside the checkout for each generation. Enter and confirm a long unique passphrase in the hidden prompts and keep it separately in a password manager.
 
@@ -48,22 +46,12 @@ The same record-shape check runs on application reads and archive verification. 
 
 **Never paste a live API secret, a real backup file, or a passphrase into a chat, public GitHub issue, PR, or screenshot.** Do not store the encrypted backup in the public repository, either.
 
-## Evidence so far
+## Verification and operating decisions
 
-- **Nov 26 independent real-PostgreSQL drill PASSED:** [GitHub Actions run 45870155564](https://github.com/jjhonson/relationship-assistant/actions/runs/45870155564) provisioned two independent clean PostgreSQL 17 server containers, applied the two production schema migrations to each, wrote a synthetic source dataset, encrypted it with the actual AES-256-GCM/scrypt backup module, decrypted it, restored into the second database using the real SQL gateway, and re-read it with matching canonical SHA-256 digest. Stable source IDs, correction history, capture, moment, connection journey, and unknown forward-compatible fields survived. Wrong-passphrase, altered ciphertext, occupied destination, orphaned relationship and unauthorized browser roles were rejected. **This test uses invented fixtures only**, not the live Codespace Supabase dataset or an offsite snapshot; it does not by itself complete the personal-alpha recovery gate.
+The [independent recovery workflow](../../.github/workflows/recovery-postgres.yml) applies both production migrations to two disposable PostgreSQL 17 servers. It encrypts a fictional export, restores into the empty destination, reads it back and checks its digest. The suite exercises rejection of a wrong passphrase, altered content and an occupied destination. This verifies the recovery code for the tested revision. The owner verifies possession and freshness of each offsite generation and chooses the backup interval. Run a private actual-file drill only on explicit authorization.
 
-- The live private development database contains only fictional test records. The latest observed checkpoint was revision 9 (one relationship, three authored captures, one private moment).
-- SQL exercise on November 25 imported the complete current fictional document into another empty owner namespace in the same Supabase project, proved **JSONB equality** and record counts, and rolled the transaction back. This confirms transactional logical restoration but **does not** satisfy separate-project recovery.
-- Automated recovery checks cover encryption/decryption, authenticated tamper and wrong-passphrase rejection, exact provenance/correction/unknown-field preservation, destination collision refusal, separate-project simulated RPC restoration and re-read, and file permission/no-overwrite behavior.
-- On Nov 26 the owner confirmed that the CLI created an encrypted backup of the actual fictional dataset, saved the passphrase separately in a password manager and downloaded the backup to their Mac. **Actual offsite copy restoration passed November 26** (PR #77): authenticated encrypted file, restored into fresh network-isolated PostgreSQL, canonical SHA-256 match, private-role and occupied-destination checks, disposable container removed. No separate managed project was created and no real data was imported.
+### Dated observations in v1
 
-## Remaining acceptance gate
+New generic pasted receipts can include up to 20 derived topics and 20 derived facts. Each text field is at most 500 characters. The source ID owns these observations. Current memory continues to use the existing aggregate records. A legacy receipt with ambiguous contributors on the same day retains its link and any independent evidence.
 
-1. Independent fictional PostgreSQL restoration CI green (completed Nov 26); rerun after changing recovery code.
-2. Real encrypted export of the current fictional Supabase dataset and offsite download: completed by owner report on Nov 26; actual downloaded file verified by the independent drill.
-3. Completed Nov 26: restored the actual offsite file into a separate fresh PostgreSQL database and verified exact canonical content.
-4. Wrong-passphrase and corrupt-file refusal covered by automated tests; occupied-destination refusal verified in the private actual-file drill.
-5. Decide backup frequency and secure off-site storage for the real-data pilot. Test restore after a simulated loss of access to the source project.
-6. Review restricted server identity/authentication before any real-contact use, and obtain explicit owner authorization for merges and private real-data migration.
-
-**Cost:** A second managed Supabase project or paid branch may incur charges or free-plan limitations. Do not provision anything billable without owner approval. An independently hosted local PostgreSQL environment is another valid test destination if it faithfully supports the same migration and recovery workflow.
+The v1 archive contains the full document. Earlier readers preserve unknown source fields on ordinary read/write and encrypted round-trip, but their receipt views can still misattribute historical values. For a rollback, keep the compatible evidence reader when disabling new capture. Retain the complete encrypted document and avoid projecting sources onto an older schema. There is no backfill.

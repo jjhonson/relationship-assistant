@@ -1,4 +1,6 @@
+import { earlierRelatedMoment, type EarlierMoment } from "./related-moment";
 import "server-only";
+import { sameDayConversationSources, overlapVersion } from "./pasted-submission";
 import { relationshipMemoryVersion } from "./relationship-memory-version";
 import { checkWritePermission } from "./granola/write-permission";
 import { pilotRequested } from "./granola/mode";
@@ -145,7 +147,7 @@ async function mutateLocalStore<T>(update: (store: StoreFile) => T | Promise<T>,
       }
       beforeCommit?.();
       await rename(temporary, target.file);
-      const directory = await open(target.root, "r");
+      const directory = await open(/* turbopackIgnore: true */ target.root, "r");
       try { await directory.sync(); } finally { await directory.close(); }
     } finally {
       await unlink(temporary).catch((error) => { if (error.code !== "ENOENT") throw error; });
@@ -213,6 +215,14 @@ function sortedRelationships(store:StoreFile) {
 export async function getRelationship(id: string) {
   const store = await readStore();
   return store.relationships.find((relationship) => relationship.id === id) ?? null;
+}
+
+/** Read-only preflight after acquiring the worker's in-flight submission.
+ * The final mutation repeats the scope and identity checks against fresh data. */
+export async function pastedSubmissionTarget(id:string, requestId:string) {
+  const store = await readStore();
+  checkSubmissionScope(store,requestId,"pasted",id);
+  return store.relationships.find(person => person.id === id);
 }
 
 // React shares validated reads only within the current server render. Actions
@@ -472,7 +482,7 @@ export async function getPersonalMoment(id: string) {
   return store.moments.find((moment) => moment.id === id) ?? null;
 }
 
-export async function savePersonalMoment(input: PersonalMomentInput) {
+export async function savePersonalMoment(input: PersonalMomentInput): Promise<PersonalMoment & {relatedMoment?:EarlierMoment}> {
   validateSubmissionId(input.requestId);
   const moment = createPersonalMoment(input);
   return mutateStore((store) => {
@@ -490,8 +500,11 @@ export async function savePersonalMoment(input: PersonalMomentInput) {
       }
 
     }
+    const earlier = earlierRelatedMoment(moment,store.moments);
     store.moments.push(moment);
-    return moment;
+    if (!earlier) return moment;
+    return {...moment,relatedMoment:{id:earlier.id,day:captureLocalDay(earlier.createdAt),
+      preview:earlier.description.length > 120 ? earlier.description.slice(0,117)+"…" : earlier.description}};
   });
 }
 
@@ -687,7 +700,7 @@ export async function commitGranolaImport(input:ImportIdentity, source:Relations
  */
 export async function saveInferredConversation(
   relationshipId: string, extraction: InteractionExtraction, source: RelationshipSource,
-  requestId?: string, initialRecord?: RelationshipRecord, guard?: { expectedLabel:string; alternateName?:string; otherSpeakerDigests:string[] },
+  requestId?: string, initialRecord?: RelationshipRecord, guard?: { expectedLabel:string; alternateName?:string; otherSpeakerDigests:string[]; overlapIds?:string },
 ) {
   validateSubmissionId(requestId);
   if (initialRecord && (!requestId || initialRecord.id !== requestId ||
@@ -726,6 +739,10 @@ export async function saveInferredConversation(
       item.observedAt===source.observedAt&&item.label===source.label&&
       item.submissionDigest===source.submissionDigest):undefined;
     if(repeated)return {relationshipId,duplicate:true as const,sourceId:repeated.id};
+    if (guard?.overlapIds !== undefined &&
+        overlapVersion(sameDayConversationSources(store.relationships[index],source.observedAt)) !== guard.overlapIds) {
+      throw new Error("Same-day sources changed during interpretation. Review the overlap again.");
+    }
     store.relationships[index] = mergeInteractionIntoRelationship(
       store.relationships[index], extraction, source,
     );
@@ -1006,8 +1023,8 @@ export async function retractRoleUpdate(id: string) {
   });
 }
 
-export async function homeAttention(userLabel: string) {
-  const store = await readStore();
+export async function homeAttention(userLabel: string, forRender = false) {
+  const store = forRender ? await readRenderStore() : await readStore();
   return {people:store.relationships, opportunities:selectHomeOpportunities(store.relationships,userLabel,3,relationshipToday(),store.roleAcceptances)};
 }
 

@@ -1,3 +1,4 @@
+import { sourceObservations } from "./source-observations";
 import { datedPlanWording } from "./conversation-plans";
 import { extractionFragment } from "./portrait-selection";
 import { relationshipVoice } from "./relationship-wording";
@@ -12,8 +13,8 @@ const key = (text: string) => text.trim().replace(/\s+/g, " ").toLowerCase();
  * A previous snapshot is optional and only used to omit unchanged material. */
 export function conversationTakeaways(record: RelationshipRecord, source: RelationshipSource, before?: RelationshipRecord): Insight[] {
   if (!record.sources.some(s => s.id === source.id) || source.speakerAttribution || source.uncertainInteractionDate) return [];
-  const linked = (ids: string[], day: string) => ids.includes(source.id) && day === source.observedAt;
-  const threads = record.activeThreads.filter(t => linked(t.sourceIds,t.lastObservedAt) &&
+  const observations = sourceObservations(record, source);
+  const threads = observations.threads.filter(t =>
     !before?.activeThreads.some(old => old.id === t.id && key(old.state) === key(t.state)))
     .map(t => ({label: t.topic, value: t.state}));
   const promises = record.openLoops.flatMap(loop => {
@@ -23,13 +24,16 @@ export function conversationTakeaways(record: RelationshipRecord, source: Relati
         before?.openLoops.some(old => old.owner === loop.owner && old.commitment === loop.commitment && old.status === loop.status)) return [];
     return [{label: actor === "user" ? "Your promise" : record.personLabel + "’s promise", value: loop.commitment}];
   });
-  for (const t of source.granola?.observations?.threads ?? []) threads.push({label:t.topic,value:t.state});
+  for (const t of observations.topics) {
+    if (source.pastedObservations && before?.activeThreads.some(old => key(old.topic) === key(t.topic) && key(old.state) === key(t.state))) continue;
+    threads.push({label:t.topic,value:t.state});
+  }
   for (const p of source.granola?.observations?.promises ?? []) promises.push({
     label:promiseActor(p.owner,record.personLabel) === "user" ? "Your promise" : record.personLabel + "’s promise",value:p.commitment});
   const fulfilled = (record.actionableMemoryFeedback ?? []).filter(f => f.completionEvidence?.sourceId === source.id)
     .map(f => ({label: "Later evidence suggests fulfillment", value: f.originalText}));
   const yours = (source.ownerObservations ?? []).map(o => ({label: "Your " + o.kind.toLowerCase(), value: o.value}));
-  const facts = record.durableFacts.filter(f => linked(f.sourceIds,f.lastObservedAt) && !extractionFragment(f.label,f.value,f.category) &&
+  const facts = [...observations.facts, ...observations.snapshotFacts].filter(f => !extractionFragment(f.label,f.value,f.category) &&
     !before?.durableFacts.some(old => old.category === f.category && key(old.label) === key(f.label) && key(old.value) === key(f.value)))
     .sort((a,b) => Number(b.category === "Family") - Number(a.category === "Family"))
     .map(f => ({label: f.label, value: f.value}));

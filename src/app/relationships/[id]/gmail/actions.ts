@@ -6,7 +6,7 @@ import { listRelationships, inspectPersonGmailBatch } from "@/lib/relationship-s
 import { captureLocalDay } from "@/lib/capture-calendar";
 import { fetchOwnerAddress, isLookupAddress } from "@/lib/gmail/messages";
 import { fetchPilotAliasMetadata, aliasCandidatesFromMetadata, MAX_PILOT_ALIASES } from "@/lib/gmail/pilot-metadata";
-import { lookupPersonImportPlan, normalizePersonImportScope } from "@/lib/gmail/person-import";
+import { representativeMessages, lookupPersonImportPlan, normalizePersonImportScope } from "@/lib/gmail/person-import";
 import { hasPersonImportAddressConflict } from "@/lib/gmail/person-import-memory";
 import { retrievePersonImportContent } from "@/lib/gmail/person-import-content";
 import { analyzeAndSavePersonGmailMessage } from "@/lib/gmail/person-import-processing";
@@ -76,7 +76,7 @@ export async function preparePersonGmailReview(personId: string, addresses: stri
     const plan = await lookupPersonImportPlan(token, scope, previouslyImportedKeys);
     const assessed = await inspectPersonGmailBatch(plan.scope, plan.candidates, person.personLabel);
     const ready = assessed.filter((item) => item.kind === "ready" && item.personLabel === person.personLabel).map((item) => item.candidate);
-    const selected = ready.slice(-PERSON_GMAIL_ALPHA_BATCH_LIMIT);
+    const selected = representativeMessages(ready, plan.scope, PERSON_GMAIL_ALPHA_BATCH_LIMIT);
     const counts = {
       scanned: plan.scannedCount, excluded: plan.excludedCount,
       previouslyImported: plan.previouslyImportedCount + assessed.filter((item) => item.kind === "duplicate").length,
@@ -87,7 +87,7 @@ export async function preparePersonGmailReview(personId: string, addresses: stri
     const { token: approval, expiresAt } = personGmailApprovals.prepare({ scope: plan.scope, candidates: selected }, binding);
     return { kind: "review", review: {
       token: approval, expiresAt, mailbox: scope.mailboxAddress, addresses: scope.confirmedAddresses,
-      messages: selected.map(({ observedAt, direction }) => ({ day: captureLocalDay(observedAt), direction })),
+      messages: selected.map(({ observedAt, direction, reviewSubject }) => ({ day: captureLocalDay(observedAt), direction, subject:reviewSubject ?? "" })),
       ...counts,
     } };
   } catch { return error("The email search could not be completed. Check the connection and confirmed addresses."); }
