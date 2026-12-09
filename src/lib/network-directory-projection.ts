@@ -3,7 +3,8 @@ import type { CityLookup } from "./geonames-lookup";
 import { relationshipContactFields,lastContactDescription } from "./relationship-overview";
 import { professionalRoles } from "./contact-normalization";
 import { validPastDate } from "./connection-journey";
-import type { DirectoryPerson } from "./network-directory";
+import { locationMeaning, homeQualifier } from "./location-meaning";
+import type { DirectoryPerson, HomeReason } from "./network-directory";
 import type { DirectoryMapCity } from "./network-map";
 
 export function projectDirectoryEntry(record:RelationshipRecord,today:string,lookup:CityLookup):{person:DirectoryPerson;cityPoint:DirectoryMapCity|null}{
@@ -18,23 +19,38 @@ export function projectDirectoryEntry(record:RelationshipRecord,today:string,loo
   const roles=titleText?professionalRoles(titleText):[];
   const titleFacets=titleText&&!titleNeedsReview
     ?roles.length?roles.filter(r=>r.status!=="former").map(r=>r.title):[titleText]:[];
-  // Only explicit, unambiguous home observations with a qualified local
-  // reference match enter location search/facets. A unique bare name is a
-  // suggestion, not permission to choose a city. No work/profile fallback.
-  let home:DirectoryPerson["home"]=null;
-  let homeStatus:DirectoryPerson["homeStatus"]=location?.values.length?"review":"unknown";
-  if(location?.primary&&!review(location)){
-    const match=lookup(location.primary.value);
-    if(match.kind==="qualified"&&match.total===1&&match.candidates.length===1){
-      const city=match.candidates[0];
-      home={id:city.id,city:city.city,label:city.display,region:city.region,country:city.country};
-      homeStatus="recorded";
-      cityPoint={id:city.id,latitude:city.latitude,longitude:city.longitude};
-    }
+  const known = new Map(record.sources.map(source => [source.id, source]));
+  let home: DirectoryPerson["home"] = null;
+  let homeStatus: DirectoryPerson["homeStatus"] = "unknown";
+  let homeReason: HomeReason | undefined;
+  const primary = location?.primary;
+  const match = primary?.geography;
+  if (!location?.values.length) {
+    const unclear = record.durableFacts.some(fact =>
+      (locationMeaning(fact, known) === "unspecified" || homeQualifier(fact)) &&
+      validPastDate(fact.lastObservedAt, today) && fact.sourceIds.some(id => validPastDate(known.get(id)?.observedAt ?? "", today)));
+    homeReason = unclear ? "meaning" : "unknown";
+    if (unclear) homeStatus = "review";
+  } else {
+    homeStatus = "review";
+    if (location.newerContradiction || (!primary && location.values.length > 1)) homeReason = "conflict";
+    else if (!primary || !primary.observations.some(obs => obs.attribution === "value" && !obs.uncertain && obs.observedAt === primary.observedAt)) homeReason = "uncertain";
+    else if (match && "candidates" in match) {
+      const explicit = primary.observations.some(obs => obs.explicitResidence && !obs.uncertain &&
+        obs.attribution === "value" && obs.observedAt === primary.observedAt);
+      if (match.kind === "ambiguous" || match.total !== 1 || match.candidates.length !== 1) homeReason = "ambiguous";
+      else if (match.kind === "suggested" && !explicit) homeReason = "unqualified";
+      else {
+        const city = match.candidates[0];
+        home = {id:city.id, city:city.city, label:city.display, region:city.region, country:city.country};
+        homeStatus = match.kind === "qualified" ? "recorded" : "possible";
+        if (homeStatus === "possible") homeReason = "unqualified";
+        cityPoint = {id:city.id, latitude:city.latitude, longitude:city.longitude};
+      }
+    } else homeReason = match?.kind ?? "unavailable";
   }
   const confirmed=record.labelAuthority==="user-confirmed"
     ?[...record.relationshipContexts,...record.relationshipRoles]:[];
-  const known=new Map(record.sources.map(s=>[s.id,s]));
   const inferred=[...(record.inferredRelationshipContexts??[]),...(record.inferredRelationshipRoles??[])]
     .filter(s=>validPastDate(s.lastSuggestedAt,today)&&s.sourceIds.some(id=>{
       const source=known.get(id);return !!source&&validPastDate(source.observedAt,today);
@@ -49,7 +65,7 @@ export function projectDirectoryEntry(record:RelationshipRecord,today:string,loo
     ?Math.round((Date.parse(today+"T00:00:00Z")-Date.parse(last+"T00:00:00Z"))/86400000):null;
   const elapsed=lastContactDescription(record,today).elapsed;
   return {person:{id:record.id,label:record.personLabel,title:titleText,company:company?.primary?.value??"",
-    titleFacets,titleNeedsReview,companyNeedsReview,home,homeStatus,contexts,
+    titleFacets,titleNeedsReview,companyNeedsReview,home,homeStatus,homeReason,contexts,
     lastContact:elapsed?"Last contact "+elapsed.toLowerCase():"Contact date not recorded",daysSinceContact},cityPoint};
 }
 

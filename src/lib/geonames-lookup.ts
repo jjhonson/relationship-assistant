@@ -1,12 +1,16 @@
 import { normalizePlace, type PlaceProjection } from "./location-normalization";
 
+import { residencePrefix } from "./location-meaning";
+
 export const GEO_ATTRIBUTION={provider:"GeoNames",url:"https://www.geonames.org/",license:"CC BY 4.0",licenseUrl:"https://creativecommons.org/licenses/by/4.0/"} as const;
 type CityRow=[number,string,string,string,string,string,string,string,string,string,string,number,number,number];
 export type GeoCity={id:number;city:string;countryCode:string;country:string;region:string;district:string;display:string;latitude:number;longitude:number};
 export type GeoMatch =
   | {kind:"unavailable"|"unsupported"|"no-match"}
   | {kind:"qualified"|"suggested"|"ambiguous";candidates:GeoCity[];total:number;downloadedAt:string};
-export type CityLookup=(value:string)=>GeoMatch;
+// Qualifiers are explicitly labeled observations about the same residence.
+export type HomeQualifier = { kind: "region" | "country"; value: string };
+export type CityLookup=(value:string, qualifiers?:readonly HomeQualifier[])=>GeoMatch;
 const key=(text:string)=>text.normalize("NFKD").replace(/\p{M}/gu,"").trim().toLowerCase().replace(/\s+/g," ").replace(/[’‘]/g,"'");
 const plain=(value:unknown,max=200):value is string=>typeof value==="string"&&value.length<=max&&!/[\x00-\x1f\x7f]/.test(value);
 function validRow(row:unknown):row is CityRow {
@@ -76,7 +80,7 @@ export function createGeoNamesLookup(doc:unknown, requireFull=false):CityLookup{
   }
   if(requireFull&&index.size<50000)throw Error("Incomplete city reference");
   const downloadedAt=d.downloadedAt;
-  const exact: CityLookup = raw=>{
+  const exact: CityLookup = (raw, qualifiers = [])=>{
     const value=raw.trim();
     if(!value||value.length>120||/[\r\n;:!?@\/\\\d]/.test(value)||/^(?:lives?|resides?|based|works?|moving|formerly|previously)\b/i.test(value))
       return {kind:"unsupported"};
@@ -90,21 +94,34 @@ export function createGeoNamesLookup(doc:unknown, requireFull=false):CityLookup{
       const region=key(parts[1]),country=key(parts[2]);
       rows=rows.filter(r=>countries(r).includes(country)&&regions(r).includes(region));
     }
+    for (const qualifier of qualifiers) {
+      rows = rows.filter(row => qualifier.kind === "country"
+        ? countries(row).includes(key(qualifier.value))
+        : [row[7], row[8], ...(["US", "CA"].includes(row[3]) ? [normalizePlace(candidate(row).display).region ?? ""] : [])]
+          .filter(Boolean).map(key).includes(key(qualifier.value)));
+    }
     if(!rows.length)return {kind:"no-match"};
     // Population is used to order suggestions, never to select a winner.
     const candidates=[...rows].sort((a,b)=>b[13]-a[13]||a[0]-b[0]).slice(0,5).map(candidate);
-    return {kind:rows.length>1?"ambiguous":parts.length===1?"suggested":"qualified",
+    return {kind:rows.length>1?"ambiguous":parts.length===1&&!qualifiers.length?"suggested":"qualified",
       candidates,total:rows.length,downloadedAt};
   };
-  return raw => {
-    const direct = exact(raw);
+  return (raw, qualifiers) => {
+    if (raw.length > 240 || /[\r\n]/.test(raw)) return {kind:"unsupported"};
+    const text = raw.trim().replace(residencePrefix, "").replace(/\.$/, "");
+    const direct = exact(text, qualifiers);
     if ("candidates" in direct) return direct;
-    const description = qualifiedDescription(raw);
-    const core = description?.core ?? raw.trim().replace(/^(?:(?:he|she|they) )?(?:lives?|resides?) in /i, "");
-    if (core === raw.trim() || !core.includes(",")) return direct;
-    const match = exact(core);
+
+    // Require an explicit upper-case postal code, and try the whole name first.
+    const postal = /^([\p{L}\p{M} .'’-]+?)\s+([A-Z]{2})$/u.exec(text);
+    if (postal && normalizePlace(postal[1] + ", " + postal[2]).region) {
+      return exact(postal[1], [...(qualifiers ?? []), {kind:"region", value:postal[2]}]);
+    }
+    const description = qualifiedDescription(text);
+    if (!description) return direct;
+    const match = exact(description.core, qualifiers);
     if (match.kind !== "qualified" || match.total !== 1) return direct;
-    if (description?.metro) {
+    if (description.metro) {
       const city = match.candidates[0];
       const metroCities = index.get(key(description.metro)) ?? [];
       if (!city.region || !metroCities.some(row => row[3] === city.countryCode && key(row[7]) === key(city.region))) return direct;

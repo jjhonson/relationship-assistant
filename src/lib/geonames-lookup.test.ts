@@ -44,7 +44,8 @@ describe("local exact-name geography",()=>{
     expect(lookup("London, England")).toMatchObject({kind:"qualified",candidates:[{id:5}]});
     expect(lookup("London, Ontario")).toMatchObject({kind:"qualified",candidates:[{id:6}]});
     expect(lookup("123 Main Street, NY")).toEqual({kind:"unsupported"});
-    expect(lookup("Lives in Fixtureville")).toEqual({kind:"unsupported"});
+    expect(lookup("Lives in Fixtureville")).toMatchObject({kind:"suggested",total:1});
+    expect(lookup("Used to live in Fixtureville").kind).not.toBe("suggested");
     expect(lookup("Not a recorded city")).toEqual({kind:"no-match"});
   });
   it("refuses malformed, duplicate or truncated production references",()=>{

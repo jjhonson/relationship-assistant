@@ -61,7 +61,7 @@ export function resolveNetworkRadiusQuery(text:string,records:readonly Relations
   const matches:{id:string;distance:number}[]=[],unknownIds:string[]=[];
   for(const record of records){
     const entry=projectDirectoryEntry(record,today,lookup);
-    const km=entry.cityPoint?cityDistanceKm(origin,entry.cityPoint):null;
+    const km=entry.person.homeStatus==="recorded"&&entry.cityPoint?cityDistanceKm(origin,entry.cityPoint):null;
     if(km===null){unknownIds.push(entry.person.id);continue;}
     const distance=query.unit==="mi"?km/1.609344:km;
     if(distance<=query.distance)matches.push({id:entry.person.id,distance});

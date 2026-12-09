@@ -2,7 +2,7 @@ import "server-only";
 import { lstatSync, readFileSync } from "node:fs";
 import path from "node:path";
 import { gunzipSync } from "node:zlib";
-import { createGeoNamesLookup, type CityLookup, type GeoMatch } from "./geonames-lookup";
+import { createGeoNamesLookup, type CityLookup, type HomeQualifier, type GeoMatch } from "./geonames-lookup";
 
 const MAX_COMPRESSED=35*1024**2,MAX_JSON=100*1024**2;
 let previewLookup: CityLookup | undefined;
@@ -12,12 +12,12 @@ let cached:{stamp:string;lookup:CityLookup}|undefined;
  * Missing or malformed data fails closed. The normal build installs it once.
  * No runtime refresh, logging of lookup values, or client bundle of the index.
  */
-export function localCityLookup(value:string):GeoMatch{
+export function localCityLookup(value:string, qualifiers?: readonly HomeQualifier[]):GeoMatch{
   try{
     if (process.env.NODE_ENV === "development" && process.env.RA_RELEASE_PREVIEW === "fictional" &&
         process.env.RA_DATASET_MODE === "fictional" && process.env.RA_STORAGE_BACKEND === "json") {
       previewLookup ??= createGeoNamesLookup(JSON.parse(readFileSync(path.join(process.cwd(), "fixtures", "release-cities.json"), "utf8")));
-      return previewLookup(value);
+      return previewLookup(value, qualifiers);
     }
     const directory=path.join(process.cwd(),".data","geography");
     if(lstatSync(path.dirname(directory)).isSymbolicLink()||lstatSync(directory).isSymbolicLink())return {kind:"unavailable"};
@@ -30,6 +30,6 @@ export function localCityLookup(value:string):GeoMatch{
       const lookup=createGeoNamesLookup(JSON.parse(raw.toString("utf8")),true);
       cached={stamp,lookup};
     }
-    return cached.lookup(value);
+    return cached.lookup(value, qualifiers);
   }catch{return {kind:"unavailable"};}
 }

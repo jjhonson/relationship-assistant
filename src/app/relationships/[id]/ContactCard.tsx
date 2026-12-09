@@ -2,6 +2,7 @@ import type { ContactField, ContactObservation, ContactValue } from "@/lib/relat
 import { homeInteractionDate } from "@/lib/home-view";
 import { normalizePlace } from "@/lib/location-normalization";
 import { GEO_ATTRIBUTION, type GeoMatch } from "@/lib/geonames-lookup";
+import { AskHere } from "@/app/ConversationEntry";
 import InterfaceIcon, { type InterfaceIconName } from "@/app/InterfaceIcon";
 
 function sourceType(source: ContactObservation) {
@@ -23,6 +24,7 @@ function ValueEvidence({ value, primary, confirmed }: { value: ContactValue; pri
           <li key={source.id} className="border-l-2 border-stone-200 pl-2">
             <span className="font-medium">{sourceType(source)} · {homeInteractionDate(source.observedAt)}</span>
             <span className="block">{source.label}{source.uncertain ? " · Attribution or date uncertain" : ""}</span>
+            {source.homeQualifiers?.map(q => <span key={q} className="block">Recorded home {q}</span>)}
             {(source.originalValues?.length||source.originalValue) && <span className="block text-stone-500">Recorded as: {source.originalValues?.join(" · ")||source.originalValue}</span>}
           </li>
         ))}
@@ -88,6 +90,7 @@ function ContactSlot({ field, geography }: { field: ContactField; geography?: Ge
               {geography?.kind==="no-match"&&<p className="mb-3 text-xs text-stone-600">No exact city match in the local reference. The place may still be valid.</p>}
               {geography?.kind==="unavailable"&&<p className="mb-3 text-xs text-stone-500">Local geographic reference not available.</p>}
               {(matched||alternatives||geography?.kind==="no-match")&&<p className="mb-3 text-xs text-stone-500">Geographic reference: <a className="underline" href={GEO_ATTRIBUTION.url} target="_blank" rel="noreferrer">GeoNames</a> · <a className="underline" href={GEO_ATTRIBUTION.licenseUrl} target="_blank" rel="noreferrer">{GEO_ATTRIBUTION.license}</a>. Transformed local city dataset.</p>}
+              {field.label === "Location" && <AskHere>Confirm or correct home city</AskHere>}
               <ul>{values.map((value) => <ValueEvidence key={value.value} value={value} primary={primary?.value === value.value} confirmed={confirmed&&primary?.value===value.value} />)}</ul>
               {field.label === "LinkedIn" && primary && <a href={primary.value} target="_blank" rel="noreferrer"
                 className="mt-3 inline-flex items-center gap-1 text-xs font-medium underline underline-offset-2">Open profile <InterfaceIcon name="arrow" className="size-3" /></a>}

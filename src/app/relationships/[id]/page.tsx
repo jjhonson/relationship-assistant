@@ -93,7 +93,7 @@ export default async function RelationshipDetailPage({
   const primaryContact = contactFields.filter(field=>(field.label === "Email" || field.label === "Phone") && field.primary);
   const preparation = prepareConversation(relationship,capturedNotes,today);
   const homeLocation=contactFields.find(field=>field.label==="Location")?.primary;
-  const geography=homeLocation?localCityLookup(homeLocation.value):undefined;
+  const geography=homeLocation?.geography;
   const confirmedSource=relationship.sources.find(source=>source.id==="contact-assertion:"+contactUpdated);
   const confirmedDetails=confirmedSource?contactAssertionsOfSource(confirmedSource):[];
   const contextLabel = relationshipContextLabel(relationship, today);
