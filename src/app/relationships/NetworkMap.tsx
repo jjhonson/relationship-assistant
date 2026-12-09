@@ -1,27 +1,33 @@
 "use client";
 
 import Link from "next/link";
-import {useEffect,useRef,useState,type KeyboardEvent,type PointerEvent} from "react";
+import MapHomeCityEditor from "./MapHomeCityEditor";
+import {useEffect,useRef,useState,type KeyboardEvent,type PointerEvent,type ReactNode} from "react";
 import {homeReasonLabels,radiusDistanceLabel,type DirectoryPerson,type DirectoryRadiusCriterion} from "@/lib/network-directory";
 import {networkBasemap} from "@/lib/network-map-basemap";
 import {clusterNetworkMap,fitNetworkMap,groupNetworkMap,panNetworkMap,zoomNetworkMap,MAP_WIDTH,maxMapWidth,
   type DirectoryMapCity,type MapViewport} from "@/lib/network-map";
 
 const control="min-h-11 min-w-11 rounded-md border border-stone-300 bg-white px-3 py-1.5 text-xs font-medium text-stone-700 shadow-sm hover:bg-stone-50 disabled:opacity-40";
-function PersonLinks({people,showCity=false,radii=[]}:{people:DirectoryPerson[];showCity?:boolean;radii?:DirectoryRadiusCriterion[]}){
+function PersonLinks({people,showCity=false,radii=[],homeAction}:{people:DirectoryPerson[];showCity?:boolean;radii?:DirectoryRadiusCriterion[];homeAction:(person:DirectoryPerson)=>ReactNode}){
   return <ul className="divide-y divide-stone-100">{people.map(person=><li key={person.id} className="py-2">
+    <div className="flex flex-wrap items-baseline justify-between gap-x-3">
     <Link className="text-sm font-medium text-stone-900 underline-offset-4 hover:underline"
       href={"/relationships/"+encodeURIComponent(person.id)+(person.homeStatus==="recorded"?"":"?review=home#home-city")}>{person.label}</Link>
+    {homeAction(person)}
+    </div>
     <p className="text-xs text-stone-500">{[person.title,person.company,showCity?person.home?.label:"",person.homeStatus==="possible"?"Possible city":"",person.lastContact].filter(Boolean).join(" · ")}</p>
     {radii.map(radius=><p key={radius.key} className="text-xs text-stone-500">{radiusDistanceLabel(radius,person.id)}</p>)}
     {(person.titleNeedsReview||person.companyNeedsReview)&&<p className="text-xs text-stone-500">Professional details need review</p>}
   </li>)}</ul>;
 }
 
-export default function NetworkMap({people,cityPoints,radii=[]}:{people:DirectoryPerson[];cityPoints:DirectoryMapCity[];radii?:DirectoryRadiusCriterion[]}){
+export default function NetworkMap({people,cityPoints,radii=[],filterKey}:{people:DirectoryPerson[];cityPoints:DirectoryMapCity[];radii?:DirectoryRadiusCriterion[];filterKey:string}){
   const {cities,unmapped}=groupNetworkMap(people,cityPoints);
-  const signature=cities.map(c=>c.id).join(":");
-  const [manual,setManual]=useState<{signature:string;view:MapViewport}|null>(null);
+  const [editing, setEditing] = useState<DirectoryPerson | null>(null);
+  const [notice, setNotice] = useState("");
+  const receipt = useRef<HTMLParagraphElement>(null);
+  const [manual,setManual]=useState<{filterKey:string;view:MapViewport}|null>(null);
   const [selected,setSelected]=useState<number[]>([]);
   const [pixelWidth,setPixelWidth]=useState(800);
   const surface=useRef<HTMLDivElement>(null);
@@ -29,7 +35,7 @@ export default function NetworkMap({people,cityPoints,radii=[]}:{people:Director
   const aspect = pixelWidth < 550 ? 1.15 : 1.85;
   const mapHeight = MAP_WIDTH / aspect;
   const fit=fitNetworkMap(cities, aspect);
-  const view=manual?.signature===signature && manual.view.aspect===aspect?manual.view:fit;
+  const view=manual?.filterKey===filterKey && manual.view.aspect===aspect?manual.view:fit;
   const {clusters,offscreen}=clusterNetworkMap(cities,view,pixelWidth);
   const possible = cities.reduce((count,city) => count + city.people.filter(person => person.homeStatus === "possible").length, 0);
   const recorded = people.length - unmapped.length - possible;
@@ -39,7 +45,7 @@ export default function NetworkMap({people,cityPoints,radii=[]}:{people:Director
   const chosen=cities.filter(c=>selected.includes(c.id));
   const chosenIds=new Set(chosen.flatMap(c=>c.people.map(p=>p.id)));
   const chosenPeople=people.filter(p=>chosenIds.has(p.id));
-  const setView=(next:MapViewport)=>setManual({signature,view:next});
+  const setView=(next:MapViewport)=>setManual({filterKey,view:next});
   useEffect(()=>{
     const node=surface.current;
     if(!node)return;
@@ -50,6 +56,27 @@ export default function NetworkMap({people,cityPoints,radii=[]}:{people:Director
     observer.observe(node);
     return ()=>observer.disconnect();
   },[]);
+  function homeAction(person: DirectoryPerson) {
+    if (!person.homeEditVersion) return null;
+    if (editing?.id === person.id && editing.homeEditVersion) {
+      return <div className="w-full"><MapHomeCityEditor
+        target={{id:editing.id,label:editing.label,version:editing.homeEditVersion}}
+        possible={editing.homeStatus==="possible" ? editing.home : null}
+        onSubmit={() => setView(view)}
+        onDone={message => {
+          setEditing(current => current?.id === person.id ? null : current);
+          if (message) setNotice(message);
+          requestAnimationFrame(() => {
+            const focus = message ? receipt.current : document.getElementById("edit-home-"+person.id);
+            focus?.focus({preventScroll:true});
+          });
+        }}/></div>;
+    }
+    const action = person.homeStatus === "possible" ? "Confirm city" : "Add home city";
+    return <button type="button" id={"edit-home-"+person.id} aria-label={action+" for "+person.label}
+      className="min-h-11 text-xs font-medium text-stone-700 underline underline-offset-2"
+      onClick={() => {setNotice(""); setEditing(person);}}>{action}</button>;
+  }
   function begin(event:PointerEvent<SVGSVGElement>){
     if(event.button!==0)return;
     event.currentTarget.setPointerCapture(event.pointerId);
@@ -126,6 +153,7 @@ export default function NetworkMap({people,cityPoints,radii=[]}:{people:Director
         <button type="button" className={control} onClick={()=>setManual(null)}>Fit people{offscreen>0?" ("+offscreen+" outside view)":""}</button>
       </div>
     </div>
+    {notice && <p ref={receipt} tabIndex={-1} role="status" className="text-sm text-stone-700">{notice}</p>}
     {cities.length>0&&<div className="rounded-xl border border-stone-200 bg-white p-3">
       <label className="flex flex-wrap items-center gap-2 text-sm font-medium text-stone-700"><span id="map-city-choice">Explore a city</span>
         <select aria-labelledby="map-city-choice" className="min-w-0 flex-1 rounded-md border border-stone-300 bg-white px-2 py-1 text-sm"
@@ -143,7 +171,7 @@ export default function NetworkMap({people,cityPoints,radii=[]}:{people:Director
           <h2 className="text-sm font-semibold text-stone-900">{chosen.length===1?chosen[0].label:chosen.length+" selected cities"} · {chosenPeople.length} {chosenPeople.length===1?"person":"people"}</h2>
           <button type="button" className="text-xs text-stone-500 underline underline-offset-2" onClick={()=>setSelected([])}>Clear selection</button>
         </div>
-        <PersonLinks people={chosenPeople} showCity={chosen.length>1} radii={radii}/>
+        <PersonLinks homeAction={homeAction} people={chosenPeople} showCity={chosen.length>1} radii={radii}/>
       </div>:<p className="mt-2 text-xs text-stone-500">Select a marker or city to see the matching relationships.</p>}
     </div>}
     {!cities.length&&<p className="rounded-xl border border-stone-200 bg-white p-3 text-sm text-stone-600">{people.length?"None of these relationships has a uniquely resolved home city yet.":"No matching relationships."}</p>}
@@ -152,7 +180,7 @@ export default function NetworkMap({people,cityPoints,radii=[]}:{people:Director
       {Object.entries(homeReasonLabels).map(([reason,label])=>{
         const group=unmapped.filter(p=>(p.homeStatus==="possible" || p.homeStatus==="recorded" ? "unavailable" : p.homeReason)===reason);
         return group.length>0?<div key={reason} className="mt-3">
-          <h3 className="text-sm font-semibold">{label} ({group.length})</h3><PersonLinks people={group}/>
+          <h3 className="text-sm font-semibold">{label} ({group.length})</h3><PersonLinks homeAction={homeAction} people={group}/>
         </div>:null;
       })}
     </details>}

@@ -4,7 +4,8 @@ import PersonAvatar from "@/app/PersonAvatar";
 import Link from "next/link";
 import NetworkMap from "./NetworkMap";
 import type { DirectoryMapCity } from "@/lib/network-map";
-import { useEffect,useRef,useState } from "react";
+import { useEffect,useMemo,useRef,useState } from "react";
+import { radiusCoverage } from "@/lib/radius-coverage";
 import { searchDirectoryQuestion } from "./directory-search-actions";
 import { addDirectoryCriterion,isDirectoryQuestionDraft,keywordCriterion } from "@/lib/directory-query-input";
 import InterfaceIcon from "@/app/InterfaceIcon";
@@ -16,7 +17,9 @@ export default function RelationshipDirectory({ people,cityPoints }: { people: D
   const [view,setView]=useState<"list"|"map">("list");
   const [filters,setFilters]=useState<DirectoryFilters>(defaultDirectoryFilters);
   const [expanded,setExpanded]=useState(false);
-  const [criteria,setCriteria]=useState<DirectoryCriterion[]>([]);
+  const [submittedCriteria,setCriteria]=useState<DirectoryCriterion[]>([]);
+  const criteria = useMemo(() => submittedCriteria.map(criterion => criterion.kind === "radius"
+    ? {...criterion, ...radiusCoverage(criterion,people,cityPoints)} : criterion), [submittedCriteria,people,cityPoints]);
   const [searching,setSearching]=useState(false);
   const inFlight=useRef(false);
   const searchInput=useRef<HTMLInputElement>(null);
@@ -31,6 +34,8 @@ export default function RelationshipDirectory({ people,cityPoints }: { people: D
   }
   const questionDraft=isDirectoryQuestionDraft(filters.query);
   const rows=filterNetworkDirectory(people,{...filters,query:questionDraft?"":filters.query},criteria);
+  const filterKey = JSON.stringify([questionDraft ? "" : filters.query, filters.title, filters.location,
+    filters.context, filters.recency, criteria.map(item => item.key)]);
   const facets=directoryFacets(people);
   const radii=criteria.filter((item):item is DirectoryRadiusCriterion=>item.kind==="radius");
   const radiusUnknownIds=new Set(radii.flatMap(item=>item.unknownIds));
@@ -179,7 +184,7 @@ export default function RelationshipDirectory({ people,cityPoints }: { people: D
             onClick={()=>setView(mode)}>{mode==="list"?"List":"Map"}</button>)}
         </div>
       </div>
-      {view==="map"?<NetworkMap people={rows} cityPoints={cityPoints} radii={radii}/>:rows.length?(
+      {view==="map"?<NetworkMap filterKey={filterKey} people={rows} cityPoints={cityPoints} radii={radii}/>:rows.length?(
         <ul className="divide-y divide-stone-100 overflow-hidden rounded-xl border border-stone-200 bg-white">
           {rows.map(person=>{
             const detail=[person.title,person.company].filter(Boolean).join(" · ");

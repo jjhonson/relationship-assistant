@@ -25,6 +25,7 @@ export type DirectoryPerson={
   home:{id:number;city:string;label:string;region:string;country:string}|null;
   homeStatus:"recorded"|"possible"|"review"|"unknown";
   homeReason?:HomeReason;
+  homeEditVersion?:string;
   contexts:{value:string;suggested:boolean}[];
   lastContact:string;
   daysSinceContact:number|null;
@@ -32,7 +33,7 @@ export type DirectoryPerson={
 /** Distances are approximate public city-center great-circle distances.
  * Unknown homes are tracked separately, never treated as outside the radius. */
 export type DirectoryRadiusCriterion={kind:"radius";key:string;label:string;
-  origin:{id:number;label:string};distance:number;unit:"mi"|"km";
+  origin:{id:number;label:string;latitude:number;longitude:number};distance:number;unit:"mi"|"km";
   matches:{id:string;distance:number}[];unknownIds:string[]};
 export function radiusDistanceLabel(criterion:DirectoryRadiusCriterion,personId:string){
   const match=criterion.matches.find(item=>item.id===personId);

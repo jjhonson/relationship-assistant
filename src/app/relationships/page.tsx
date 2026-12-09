@@ -1,5 +1,6 @@
 import Link from "next/link";
 import { createManualRelationship } from "./actions";
+import { relationshipMemoryVersion } from "@/lib/relationship-memory-version";
 import { directorySnapshot } from "@/lib/relationship-store";
 import { projectDirectoryEntry } from "@/lib/network-directory-projection";
 import { localCityLookup } from "@/lib/geonames-local";
@@ -38,7 +39,8 @@ export default async function RelationshipsPage() {
   }).format(new Date());
   const entries = relationships.map(relationship =>
     projectDirectoryEntry(localCaptureEvidence(relationship, captures), today, localCityLookup));
-  const people=entries.map(entry=>entry.person);
+  const people=entries.map(({person}, index) => person.homeStatus === "recorded" ? person
+    : {...person, homeEditVersion:relationshipMemoryVersion(relationships[index])});
   const cityPoints=[...new Map(entries.flatMap(entry=>entry.cityPoint?[[entry.cityPoint.id,entry.cityPoint] as const]:[])).values()];
 
   return (
