@@ -12,8 +12,14 @@ export function personalPilotSettings(env=process.env) {
   return personalSettings(env,"read-only-pilot");
 }
 
+// This snapshot and its request budget are a proposal until explicitly enabled
+// in the owner-only file. Never inherit the manual capture model or API key.
+export const selectedModel = "gpt-4.1-mini-2025-04-14";
+export const selectedBudget = "whole-v2/omit-contact-turns/1-request/32768-input/2048-output";
+
 export function personalImportSettings(env=process.env) {
-  if (env.RA_PERSONAL_GRANOLA_IMPORT!=="selected-review" || env.RA_PERSONAL_GRANOLA_PILOT) throw unavailable();
+  const memory=env.RA_PERSONAL_GRANOLA_IMPORT==="selected-memory";
+  if ((!memory && env.RA_PERSONAL_GRANOLA_IMPORT!=="selected-review") || env.RA_PERSONAL_GRANOLA_PILOT) throw unavailable();
   const config=personalSettings(env,"selected-import");
   // In the grant-free mode the activation and binding must come from the protected file.
   const dir=lstatSync(".data"), file=lstatSync(".data/personal.env");
@@ -23,7 +29,16 @@ export function personalImportSettings(env=process.env) {
   for (const k of ["RA_PERSONAL_GRANOLA_IMPORT","RA_PERSONAL_GRANOLA_OWNER","RA_PERSONAL_GRANOLA_KEY","RA_PERSONAL_GRANOLA_CONNECTION_ID","RA_PERSONAL_GRANOLA_OWNER_ALIASES"]) {
     if (settings[k]!==env[k]) throw unavailable();
   }
-  return config;
+  if (!memory) return {...config, model:null};
+  for (const k of ["RA_PERSONAL_GRANOLA_MODEL","RA_PERSONAL_GRANOLA_MODEL_KEY","RA_PERSONAL_GRANOLA_BUDGET","RA_PERSONAL_GRANOLA_WRITE",
+    "RA_PERSONAL_SUPABASE_URL","RA_PERSONAL_DB_OWNER_ID"]) {
+    if (!settings[k] || settings[k]!==env[k]) throw unavailable();
+  }
+  const modelKey=settings.RA_PERSONAL_GRANOLA_MODEL_KEY;
+  if (settings.RA_PERSONAL_GRANOLA_MODEL!==selectedModel || settings.RA_PERSONAL_GRANOLA_BUDGET!==selectedBudget ||
+      settings.RA_PERSONAL_GRANOLA_WRITE!=="selected-derived-memory" || modelKey.length>4096 || /[^\x21-\x7e]/.test(modelKey)) throw unavailable();
+  const epoch=createHash("sha256").update(JSON.stringify([config.epoch,"selected-memory",selectedModel,selectedBudget,modelKey])).digest("hex");
+  return {...config,epoch,model:selectedModel,modelKey};
 }
 function personalSettings(env,mode) {
   if (env.NEXT_TELEMETRY_DISABLED!=="1" || env.NODE_DEBUG || env.NODE_DEBUG_NATIVE || env.OTEL_EXPORTER_OTLP_ENDPOINT ||

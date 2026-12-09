@@ -5,7 +5,7 @@ fail() { printf '%s\n' "$*" >&2; exit 1; }
 revision=${1:-}
 [[ "$revision" =~ ^[0-9a-f]{40}$ ]] || fail "Supply the full release commit from the release PR."
 preview_mode=${2:-full}
-[[ "$preview_mode" == full || "$preview_mode" == granola-read-only || "$preview_mode" == granola-personal-import ]] || fail "Unknown fictional preview mode."
+[[ "$preview_mode" == full || "$preview_mode" == granola-read-only || "$preview_mode" == granola-personal-import || "$preview_mode" == conversation-memory ]] || fail "Unknown fictional preview mode."
 repo=jjhonson/relationship-assistant
 names=$(gh codespace list --repo "$repo" --json name --jq '.[].name')
 space=${RA_CODESPACE:-$names}

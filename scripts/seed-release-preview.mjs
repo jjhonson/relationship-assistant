@@ -9,7 +9,8 @@ const vite = await createServer({ configFile: false, appType: "custom",
   server: { middlewareMode: true, hmr: false, watch: null, ws: false } });
 try {
   const { releasePreviewRecords } = await vite.ssrLoadModule("/fixtures/release-preview.ts");
-  const relationships = releasePreviewRecords();
+  const relationships = process.env.RA_GRANOLA_IMPORT_FIXTURE==="selected-memory" ?
+    (await vite.ssrLoadModule("/fixtures/selected-preview-records.ts")).selectedPreviewRecords() : releasePreviewRecords();
   const document = { version: 1, raDatasetPurpose: "fictional", relationships, captures: [], moments: [], connectionJourneys: [] };
   await writeFile(".data/relationships.json", JSON.stringify(document), { mode: 0o600, flag: "wx" });
 } finally {
