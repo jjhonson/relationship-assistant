@@ -12,6 +12,6 @@ Done confirms the specific recorded user-owned commitment; Dismiss hides its sug
 
 ## People
 
-The map groups people around public city centers. Muted water, warm land, solid country borders and dashed regional boundaries keep attention on the markers. Filled accent circles indicate recorded cities. A dashed outline indicates a possible city, with text in the legend, marker name, city panel and list. The summary gives the filtered denominator. Unmapped reasons stay collapsed until requested. An unresolved person links directly to their home evidence and the existing scoped interaction.
+The map groups people around public city centers. Muted water, warm land, solid country borders and dashed regional boundaries keep attention on the markers. Filled accent circles indicate recorded cities. A dashed outline indicates a possible city, with text in the legend, marker name, city panel and list. The summary gives the filtered denominator. Unmapped reasons stay collapsed until requested. An unresolved person links directly to their home evidence and the existing scoped interaction. A separate action beside an unmapped or possible-city person opens a small inline city field. It closes after confirmation and keeps the map in place.
 
 The map uses a taller frame on narrow screens and a uniform cartographic scale at either width. Zoom and fit controls sit outside the drawing. Arrow keys pan a focused viewport, plus and minus zoom, and the city selector provides a keyboard alternative to choosing a marker. [Geography and fictional acceptance](geography.md)

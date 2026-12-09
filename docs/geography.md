@@ -14,9 +14,11 @@ People and the contact card resolve the same dated Location field on the server.
 | --- | --- | --- |
 | Recorded | The primary residence has dated, attributable evidence and one qualified reference match. Matching uses official/ASCII city names, stated region/country, supported postal notation and bounded metro/neighborhood wording. A separate home state, province, region or country may qualify the city when the same dated source supports both exact facts. | Filled marker, list, location facets and radius coverage. |
 | Possible | An explicitly recorded residence has exactly one bare-name match in the installed reference. The reference is incomplete and uniqueness can change between snapshots. | Dashed marker, possible-city filter and labeled list/city panel. A mixed cluster has a dashed rim. Keyword search can find the city name. Qualified location facets and radius matches require a recorded city. |
-| Unmapped | No home evidence, unclear meaning, insufficient qualification, competing dated evidence, uncertain attribution, several city matches, unsupported wording, a missing city or an unavailable local reference. | Aggregate coverage and expandable reasons in the map. A person link opens the home field and its evidence. The existing scoped input accepts `Home location: City, Region, Country` and retains earlier observations. |
+| Unmapped | No home evidence, unclear meaning, insufficient qualification, competing dated evidence, uncertain attribution, several city matches, unsupported wording, a missing city or an unavailable local reference. | Aggregate coverage and expandable reasons in the map. Each person has an inline home-city action and a link to their home field and evidence. |
 
 A marker describes a public city center. It adds no fact to memory and establishes no street location or independent verification of current residence. Coordinates are transmitted separately from people and deduplicated by city ID. Filters and sorting supply one population to both views. A radius uses the original latitude and longitude and treats possible and unmapped homes as unknown.
+
+Choose **Add home city** under “Not on the map” or **Confirm city** beside a person with a possible city. The latter opens with the candidate filled in. Bare names prompt for a qualified local match. Saving appends a person-scoped home confirmation and retains earlier sources. The map refreshes its markers, coverage and radius membership while preserving the active filters and viewport. If the person's record changed while the form was open, the map refreshes it for review before accepting another edit.
 
 ## Map projection
 
@@ -57,4 +59,6 @@ The `people-map` preview seeds thirteen invented people with a small, fixed city
 | Juno Lark | Unknown | The relationship has a place with unclear meaning. |
 | Ash Fern | Unknown | No location evidence. |
 
-Additional regression cases exercise an unavailable reference, unsupported wording, uncertain sources, same-name ambiguity, and a scoped correction. The public reference can differ from the fixture. Live coverage requires a separate owner review.
+After checking the initial coverage at both widths, the rehearsal saves Springfield, Illinois for Lane, Boulder for Ash and the suggested Reykjavík for Eden. Nine people then have recorded homes across seven cities. Four people remain unmapped. The 50-mile Denver radius contains Mara, Tao and Ash. Restart the disposable preview to repeat from the original thirteen records.
+
+Additional regression cases exercise an unavailable reference, unsupported wording, uncertain sources, same-name ambiguity, stale edits, replayed submissions and preservation of earlier evidence. The public reference can differ from the fixture. Live coverage requires a separate owner review.
