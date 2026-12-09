@@ -109,8 +109,8 @@ export default function RelationshipDirectory({ people,cityPoints }: { people: D
           Filters{active?" ("+active+")":""}
         </button>
         <label className="flex items-center gap-2 text-sm text-stone-600">
-          Sort
-          <select title="Name ordering is based on the saved display name." value={filters.sort} onChange={event=>set("sort",event.target.value as DirectorySort)}
+          <span id="directory-sort">Sort</span>
+          <select aria-labelledby="directory-sort" title="Name ordering is based on the saved display name." value={filters.sort} onChange={event=>set("sort",event.target.value as DirectorySort)}
             className="rounded-lg border border-stone-300 bg-white px-3 py-2 text-sm text-stone-800">
             <option value="last-name">Last name (A–Z)</option>
             <option value="first-name">First name (A–Z)</option>
@@ -118,11 +118,6 @@ export default function RelationshipDirectory({ people,cityPoints }: { people: D
             <option value="oldest">Longest since contact</option>
           </select>
         </label>
-        <div role="group" aria-label="Relationship view" className="ml-auto inline-flex overflow-hidden rounded-lg border border-stone-300 bg-white text-sm">
-          {(["list","map"] as const).map(mode=><button type="button" key={mode} aria-pressed={view===mode}
-            className={"ra-focus-inset px-3 py-2 font-medium "+(view===mode?"bg-stone-800 text-white":"text-stone-600 hover:bg-stone-50")}
-            onClick={()=>setView(mode)}>{mode==="list"?"List":"Map"}</button>)}
-        </div>
         {changed&&<button type="button" disabled={searching} onClick={()=>{setFilters(defaultDirectoryFilters);setCriteria([]);setCityChoice(null);setNotice("");}}
           className="text-sm text-stone-600 underline-offset-4 hover:underline">Clear all</button>}
       </div>
@@ -138,15 +133,15 @@ export default function RelationshipDirectory({ people,cityPoints }: { people: D
       </div>}
       <div id="network-filters" hidden={!expanded} className="rounded-xl border border-stone-200 bg-white p-3">
         <div className="grid gap-3 sm:grid-cols-2">
-          <label className="text-sm font-medium text-stone-700">Recorded job title
-            <select className={selectClass} value={filters.title} onChange={event=>set("title",event.target.value)}>
+          <label className="text-sm font-medium text-stone-700"><span id="directory-title">Recorded job title</span>
+            <select aria-labelledby="directory-title" className={selectClass} value={filters.title} onChange={event=>set("title",event.target.value)}>
               <option value="">All titles</option>
               {facets.titles.map(o=><option key={o.value} value={o.value}>{o.label}</option>)}
               <option value="review">Conflicting title evidence</option><option value="unknown">Title not recorded</option>
             </select>
           </label>
-          <label className="text-sm font-medium text-stone-700">Home location
-            <select className={selectClass} value={filters.location} onChange={event=>set("location",event.target.value)}>
+          <label className="text-sm font-medium text-stone-700"><span id="directory-location">Home location</span>
+            <select aria-labelledby="directory-location" className={selectClass} value={filters.location} onChange={event=>set("location",event.target.value)}>
               <option value="">All locations</option>
               {facets.cities.length>0&&<optgroup label="Cities">{facets.cities.map(o=><option key={o.value} value={o.value}>{o.label}</option>)}</optgroup>}
               {facets.regions.length>0&&<optgroup label="Regions">{facets.regions.map(o=><option key={o.value} value={o.value}>{o.label}</option>)}</optgroup>}
@@ -154,15 +149,15 @@ export default function RelationshipDirectory({ people,cityPoints }: { people: D
               <option value="possible">Possible city</option><option value="review">Home city needs review</option><option value="unknown">Home location not recorded</option>
             </select>
           </label>
-          <label className="text-sm font-medium text-stone-700">Relationship context
-            <select className={selectClass} value={filters.context} onChange={event=>set("context",event.target.value)}>
+          <label className="text-sm font-medium text-stone-700"><span id="directory-context">Relationship context</span>
+            <select aria-labelledby="directory-context" className={selectClass} value={filters.context} onChange={event=>set("context",event.target.value)}>
               <option value="">All contexts</option>
               {facets.contexts.map(o=><option key={o.value} value={o.value}>{o.label}</option>)}
               <option value="unknown">Context not recorded</option>
             </select>
           </label>
-          <label className="text-sm font-medium text-stone-700">Last recorded contact
-            <select className={selectClass} value={filters.recency} onChange={event=>set("recency",event.target.value)}>
+          <label className="text-sm font-medium text-stone-700"><span id="directory-recency">Last recorded contact</span>
+            <select aria-labelledby="directory-recency" className={selectClass} value={filters.recency} onChange={event=>set("recency",event.target.value)}>
               <option value="">Any time</option>
               <option value="recent">Within 30 days</option><option value="older">31–90 days ago</option>
               <option value="long">More than 90 days ago</option><option value="unknown">Date not recorded</option>
@@ -174,9 +169,16 @@ export default function RelationshipDirectory({ people,cityPoints }: { people: D
       {criteria.some(item=>item.kind==="recorded")&&<p className="px-1 text-xs text-stone-500">All criteria must match the same saved person. Latest recorded facts are not independently verified as current; historical criteria do not establish that a role and employer coincided.</p>}
       {radii.length>0&&<p className="px-1 text-xs text-stone-500">Approximate straight-line distances between recorded home city centers and the destination, not driving distances or exact addresses.
         {unknownRadiusCount>0?" "+unknownRadiusCount+" otherwise matching "+(unknownRadiusCount===1?"person has":"people have")+" no usable home city and cannot be assessed.":""}</p>}
-      <p role="status" className="text-xs text-stone-500">
+      <div className="flex items-center justify-between gap-3">
+        <p role="status" className="text-xs text-stone-500">
         {rows.length!==people.length||changed?rows.length+" of "+people.length:people.length} {people.length===1?"person":"people"}
-      </p>
+        </p>
+        <div role="group" aria-label="Relationship view" className="ml-auto inline-flex overflow-hidden rounded-lg border border-stone-300 bg-white text-sm">
+          {(["list","map"] as const).map(mode=><button type="button" key={mode} aria-pressed={view===mode}
+            className={"ra-focus-inset px-3 py-2 font-medium "+(view===mode?"bg-stone-800 text-white":"text-stone-600 hover:bg-stone-50")}
+            onClick={()=>setView(mode)}>{mode==="list"?"List":"Map"}</button>)}
+        </div>
+      </div>
       {view==="map"?<NetworkMap people={rows} cityPoints={cityPoints} radii={radii}/>:rows.length?(
         <ul className="divide-y divide-stone-100 overflow-hidden rounded-xl border border-stone-200 bg-white">
           {rows.map(person=>{

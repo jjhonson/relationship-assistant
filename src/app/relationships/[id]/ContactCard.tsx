@@ -24,7 +24,7 @@ function ValueEvidence({ value, primary, confirmed }: { value: ContactValue; pri
           <li key={source.id} className="border-l-2 border-stone-200 pl-2">
             <span className="font-medium">{sourceType(source)} · {homeInteractionDate(source.observedAt)}</span>
             <span className="block">{source.label}{source.uncertain ? " · Attribution or date uncertain" : ""}</span>
-            {source.homeQualifiers?.map(q => <span key={q} className="block">Recorded home {q}</span>)}
+            {source.homeQualifiers?.map(q => <span key={q.kind+q.value} className="block">Recorded home {q.kind} · {q.value}</span>)}
             {(source.originalValues?.length||source.originalValue) && <span className="block text-stone-500">Recorded as: {source.originalValues?.join(" · ")||source.originalValue}</span>}
           </li>
         ))}
@@ -46,7 +46,7 @@ const fieldIcons: Record<ContactField["label"], InterfaceIconName> = {
   Company: "work", Title: "work", Location: "pin", Email: "mail", Phone: "phone", LinkedIn: "link", Birthday: "cake",
 };
 
-function ContactSlot({ field, geography }: { field: ContactField; geography?: GeoMatch }) {
+function ContactSlot({ field, geography, expanded }: { field: ContactField; geography?: GeoMatch; expanded?: boolean }) {
   const { primary, values } = field;
   const multiple = values.length > 1;
   const conflict = !primary && multiple;
@@ -63,7 +63,7 @@ function ContactSlot({ field, geography }: { field: ContactField; geography?: Ge
       </dt>
       <dd id={field.label==="Location"?"home-city":undefined} className="mt-1 min-w-0">
         {values.length ? (
-          <details className="group">
+          <details className="group" open={expanded || undefined}>
             <summary className="flex cursor-pointer list-none items-start gap-1.5 rounded text-sm font-medium leading-relaxed text-stone-900 outline-offset-4 hover:underline focus-visible:outline-2 [&::-webkit-details-marker]:hidden"
               title={conflict ? "Multiple values on the latest date" : multiple ? values.length + " recorded values" : "View supporting evidence"}>
               <span className="min-w-0 break-words">{matched?.display ?? primary?.value ?? (multiple ? "Multiple values" : "Evidence needs clarification")}</span>
@@ -87,17 +87,18 @@ function ContactSlot({ field, geography }: { field: ContactField; geography?: Ge
                 <p>Use the relationship input to confirm, for example: Home location: City, Region, Country.</p>
               </div>}
               {incompletePlace && !alternatives && <p className="mb-3 text-xs text-stone-600">State, region or country needs clarification. You can confirm it in the relationship input, for example: Home location: City, Region, Country.</p>}
+              {geography?.kind==="conflict"&&<p className="mb-3 text-xs text-stone-600">The recorded home city and its qualifiers need clarification.</p>}
               {geography?.kind==="no-match"&&<p className="mb-3 text-xs text-stone-600">No exact city match in the local reference. The place may still be valid.</p>}
               {geography?.kind==="unavailable"&&<p className="mb-3 text-xs text-stone-500">Local geographic reference not available.</p>}
               {(matched||alternatives||geography?.kind==="no-match")&&<p className="mb-3 text-xs text-stone-500">Geographic reference: <a className="underline" href={GEO_ATTRIBUTION.url} target="_blank" rel="noreferrer">GeoNames</a> · <a className="underline" href={GEO_ATTRIBUTION.licenseUrl} target="_blank" rel="noreferrer">{GEO_ATTRIBUTION.license}</a>. Transformed local city dataset.</p>}
-              {field.label === "Location" && <AskHere>Confirm or correct home city</AskHere>}
+              {field.label === "Location" && <AskHere homeCity>Confirm or correct home city</AskHere>}
               <ul>{values.map((value) => <ValueEvidence key={value.value} value={value} primary={primary?.value === value.value} confirmed={confirmed&&primary?.value===value.value} />)}</ul>
               {field.label === "LinkedIn" && primary && <a href={primary.value} target="_blank" rel="noreferrer"
                 className="mt-3 inline-flex items-center gap-1 text-xs font-medium underline underline-offset-2">Open profile <InterfaceIcon name="arrow" className="size-3" /></a>}
             </div>
           </details>
         ) : <p className="text-sm text-stone-400">{field.label === "Location" ? "Home not recorded" : "Not recorded"}</p>}
-        {field.label === "Location" && !values.length && <AskHere>Record home city</AskHere>}
+        {field.label === "Location" && !values.length && <AskHere homeCity>Record home city</AskHere>}
         {geography?.kind==="suggested"&&<p className="mt-1 text-xs text-stone-500">Likely: {geography.candidates[0].display} · confirm</p>}
         {geography?.kind==="ambiguous"&&<p className="mt-1 text-xs text-stone-500">Multiple places match · clarify</p>}
         {incompletePlace&&!alternatives&&<p className="mt-1 text-xs text-stone-500">Region or country needs clarification</p>}
@@ -106,10 +107,10 @@ function ContactSlot({ field, geography }: { field: ContactField; geography?: Ge
   );
 }
 
-export default function ContactCard({ fields, geography }: { fields: ContactField[]; geography?: GeoMatch }) {
+export default function ContactCard({ fields, geography, reviewHome }: { fields: ContactField[]; geography?: GeoMatch; reviewHome?:boolean }) {
   return (
     <dl aria-label="Contact information" className="mt-5 grid items-start gap-x-7 gap-y-4 border-t border-stone-100 pt-4 sm:grid-cols-2 lg:grid-cols-3">
-      {fields.map((field) => <ContactSlot key={field.label} field={field} geography={field.label==="Location"?geography:undefined} />)}
+      {fields.map((field) => <ContactSlot key={field.label} field={field} expanded={field.label==="Location" && reviewHome} geography={field.label==="Location"?geography:undefined} />)}
     </dl>
   );
 }

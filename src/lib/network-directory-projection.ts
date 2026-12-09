@@ -26,11 +26,11 @@ export function projectDirectoryEntry(record:RelationshipRecord,today:string,loo
   const primary = location?.primary;
   const match = primary?.geography;
   if (!location?.values.length) {
-    const unclear = record.durableFacts.some(fact =>
-      (locationMeaning(fact, known) === "unspecified" || homeQualifier(fact)) &&
+    const datedPlaces = record.durableFacts.filter(fact => fact.category === "Location" &&
       validPastDate(fact.lastObservedAt, today) && fact.sourceIds.some(id => validPastDate(known.get(id)?.observedAt ?? "", today)));
-    homeReason = unclear ? "meaning" : "unknown";
-    if (unclear) homeStatus = "review";
+    if (datedPlaces.some(fact => homeQualifier(fact))) homeReason = "missing-city";
+    else homeReason = datedPlaces.some(fact => locationMeaning(fact, known) === "unspecified") ? "meaning" : "unknown";
+    if (homeReason !== "unknown") homeStatus = "review";
   } else {
     homeStatus = "review";
     if (location.newerContradiction || (!primary && location.values.length > 1)) homeReason = "conflict";

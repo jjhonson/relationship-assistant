@@ -5,6 +5,7 @@ export const homeReasonLabels = {
   meaning: "Place recorded without a clear connection to home",
   unqualified: "City needs a region or country",
   conflict: "Home observations disagree",
+  "missing-city": "Home region or country recorded without a city",
   uncertain: "Residence evidence needs clarification",
   ambiguous: "Several cities match",
   unsupported: "Wording needs clarification",
@@ -121,6 +122,7 @@ function searchable(person:DirectoryPerson){
   const titles=person.titleNeedsReview?[]:person.titleFacets;
   return fold([person.label,...titles,...titles.map(t=>roleAbbreviations[fold(t)]??""),
     ...(person.companyNeedsReview?[]:[person.company]),
+    person.homeStatus === "possible" ? person.home?.city ?? "" : "",
     ...(person.homeStatus === "recorded" && person.home ? [person.home.label, person.home.city, person.home.region, person.home.country] : []),
     ...person.contexts.map(c=>c.value)].join(" "));
 }

@@ -10,10 +10,10 @@ import { starters } from "@/lib/dialogue-intents";
 import type { HomePersonChoice } from "@/lib/home-identity";
 import { personForPath } from "@/lib/conversation-entry";
 
-const OpenConversation = createContext<() => void>(() => {});
-export function AskHere({ children }: { children: ReactNode }) {
+const OpenConversation = createContext<(homeCity?: boolean) => void>(() => {});
+export function AskHere({ children, homeCity }: { children: ReactNode; homeCity?: boolean }) {
   const open = useContext(OpenConversation);
-  return <button type="button" onClick={open} className="ra-ask-here">{children}</button>;
+  return <button type="button" onClick={() => open(homeCity)} className="ra-ask-here">{children}</button>;
 }
 
 type Session = { id: number; path: string; label: string; personId?: string; sourcePath?: string; task?: string };
@@ -109,7 +109,10 @@ export default function ConversationEntry({ children, people, footer, personal, 
             <button key={s.id} type="button" className="ra-resume" onClick={() => engage(s)}>
               Resume {s.label} conversation{s.task && s.task !== s.label ? " · " + s.task : ""}
             </button>)}
-          <OpenConversation.Provider value={() => engage(fresh)}>
+          <OpenConversation.Provider value={homeCity => {
+            if (homeCity && person) composers.current.get(fresh.id)?.draftHomeCity();
+            engage(fresh);
+          }}>
             <div className="ra-route-content">{children}</div>
           </OpenConversation.Provider>
         </div>

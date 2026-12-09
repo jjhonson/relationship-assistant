@@ -11,7 +11,7 @@ const control="min-h-11 min-w-11 rounded-md border border-stone-300 bg-white px-
 function PersonLinks({people,showCity=false,radii=[]}:{people:DirectoryPerson[];showCity?:boolean;radii?:DirectoryRadiusCriterion[]}){
   return <ul className="divide-y divide-stone-100">{people.map(person=><li key={person.id} className="py-2">
     <Link className="text-sm font-medium text-stone-900 underline-offset-4 hover:underline"
-      href={"/relationships/"+encodeURIComponent(person.id)+(person.homeStatus==="recorded"?"":"#home-city")}>{person.label}</Link>
+      href={"/relationships/"+encodeURIComponent(person.id)+(person.homeStatus==="recorded"?"":"?review=home#home-city")}>{person.label}</Link>
     <p className="text-xs text-stone-500">{[person.title,person.company,showCity?person.home?.label:"",person.homeStatus==="possible"?"Possible city":"",person.lastContact].filter(Boolean).join(" · ")}</p>
     {radii.map(radius=><p key={radius.key} className="text-xs text-stone-500">{radiusDistanceLabel(radius,person.id)}</p>)}
     {(person.titleNeedsReview||person.companyNeedsReview)&&<p className="text-xs text-stone-500">Professional details need review</p>}
@@ -127,8 +127,8 @@ export default function NetworkMap({people,cityPoints,radii=[]}:{people:Director
       </div>
     </div>
     {cities.length>0&&<div className="rounded-xl border border-stone-200 bg-white p-3">
-      <label className="flex flex-wrap items-center gap-2 text-sm font-medium text-stone-700">Explore a city
-        <select className="min-w-0 flex-1 rounded-md border border-stone-300 bg-white px-2 py-1 text-sm"
+      <label className="flex flex-wrap items-center gap-2 text-sm font-medium text-stone-700"><span id="map-city-choice">Explore a city</span>
+        <select aria-labelledby="map-city-choice" className="min-w-0 flex-1 rounded-md border border-stone-300 bg-white px-2 py-1 text-sm"
           value={chosen.length===1?String(chosen[0].id):""} onChange={event=>{
             const city=cities.find(c=>String(c.id)===event.target.value);
             setSelected(city?[city.id]:[]);

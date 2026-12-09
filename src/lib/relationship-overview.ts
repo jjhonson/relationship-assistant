@@ -42,7 +42,7 @@ export type ContactObservation = Pick<RelationshipSource, "id" | "source" | "lab
   originalValue?: string;
   originalValues?: string[];
   explicitResidence?: boolean;
-  homeQualifiers?: string[];
+  homeQualifiers?: HomeQualifier[];
 };
 export type ContactValue = ContactDetail & { observations: ContactObservation[]; geography?: GeoMatch };
 export type ContactField = {
@@ -177,11 +177,10 @@ export function relationshipContactFields(record: RelationshipRecord, today: str
       for (const obs of observations) {
         const qualifiers = qualifiersBySource.get(obs.id);
         if (field.label === "Location" && obs.attribution === "value" && !obs.uncertain && qualifiers?.length) {
-          obs.homeQualifiers = qualifiers.map(q => q.kind + " · " + q.value);
+          obs.homeQualifiers = qualifiers;
         }
       }
-      const qualifiers = observations.filter(obs => obs.attribution === "value" && !obs.uncertain)
-        .flatMap(obs => qualifiersBySource.get(obs.id) ?? []);
+      const qualifiers = observations.flatMap(obs => obs.homeQualifiers ?? []);
       const geography = field.label === "Location" ? lookup?.(value.value, qualifiers) : undefined;
       values.push({ label: field.label, ...value, value: display.value, observations, geography });
     }
@@ -223,7 +222,18 @@ export function relationshipContactFields(record: RelationshipRecord, today: str
         appointments.set(item.value, roles);
       }
     }
+    const qualifiedHomes = new Map<string, GeoMatch>();
+    if (field.label === "Location") for (const item of values) {
+      const match = item.geography;
+      if (match?.kind === "qualified" && match.total === 1 && match.candidates.length === 1 &&
+          item.observations.some(obs => obs.attribution === "value" && !obs.uncertain && obs.observedAt === item.observedAt)) {
+        qualifiedHomes.set(item.observedAt + ":" + match.candidates[0].id, match);
+      }
+    }
     for (const item of values) {
+      if (item.geography?.kind === "suggested" && item.geography.total === 1 && item.geography.candidates.length === 1) {
+        item.geography = qualifiedHomes.get(item.observedAt + ":" + item.geography.candidates[0].id) ?? item.geography;
+      }
       // Canonicalize only unambiguous role synonyms and compact formatting.
       // Preserve genuine distinct values and every underlying dated source.
       const city = item.geography;

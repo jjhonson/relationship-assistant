@@ -1,12 +1,11 @@
 import { normalizePlace, type PlaceProjection } from "./location-normalization";
-
 import { residencePrefix } from "./location-meaning";
 
 export const GEO_ATTRIBUTION={provider:"GeoNames",url:"https://www.geonames.org/",license:"CC BY 4.0",licenseUrl:"https://creativecommons.org/licenses/by/4.0/"} as const;
 type CityRow=[number,string,string,string,string,string,string,string,string,string,string,number,number,number];
 export type GeoCity={id:number;city:string;countryCode:string;country:string;region:string;district:string;display:string;latitude:number;longitude:number};
 export type GeoMatch =
-  | {kind:"unavailable"|"unsupported"|"no-match"}
+  | {kind:"unavailable"|"unsupported"|"no-match"|"conflict"}
   | {kind:"qualified"|"suggested"|"ambiguous";candidates:GeoCity[];total:number;downloadedAt:string};
 // Qualifiers are explicitly labeled observations about the same residence.
 export type HomeQualifier = { kind: "region" | "country"; value: string };
@@ -33,13 +32,14 @@ const countryAliases:Record<string,string[]>={US:["usa","u.s.","u.s.a.","united 
 function countries(r:CityRow){
   return [r[3],r[4],r[5],...(countryAliases[r[3]]??[])].map(key);
 }
-function regions(r:CityRow){
-  // Admin1 FIPS codes are not universal postal/ISO codes. Only use known
-  // US/Canadian postal abbreviations obtained from the explicit normalizer.
-  const c=candidate(r);
-  const normalized=normalizePlace(c.display);
-  return [r[7],r[8],r[9],r[10],
-    ...(r[3]==="US"||r[3]==="CA"?[normalized.region??""]:[])].filter(Boolean).map(key);
+function regions(r:CityRow) {
+  // Admin1 FIPS codes are not universal postal/ISO codes.
+  const postal = r[3] === "US" || r[3] === "CA" ? normalizePlace(candidate(r).display).region : undefined;
+  return [r[7], r[8], postal ?? ""].filter(Boolean).map(key);
+}
+function matchesQualifier(row:CityRow, qualifier:HomeQualifier) {
+  const options = qualifier.kind === "country" ? countries(row) : regions(row);
+  return options.includes(key(qualifier.value));
 }
 /** Only separate a supplementary place phrase from an already qualified city.
  * The metro name is checked independently in the same reference region. It
@@ -47,7 +47,7 @@ function regions(r:CityRow){
  */
 function qualifiedDescription(raw: string) {
   if (raw.length > 240 || /[\r\n;:!?@/\\\d]/.test(raw)) return null;
-  const text = raw.trim().replace(/^(?:(?:he|she|they) )?(?:lives?|resides?) in /i, "");
+  const text = raw.trim();
   const suffix = /^([^()]+?)\s*\(([^()]+)\)\.?$/u.exec(text)
     ?? /^(.+?)(?:\s+[–—-]\s+|,?\s+in (?:the )?)([^,()]+?)\.?$/iu.exec(text)
     ?? /^(.+),\s*([^,()]+?)\.?$/u.exec(text);
@@ -82,23 +82,24 @@ export function createGeoNamesLookup(doc:unknown, requireFull=false):CityLookup{
   const downloadedAt=d.downloadedAt;
   const exact: CityLookup = (raw, qualifiers = [])=>{
     const value=raw.trim();
-    if(!value||value.length>120||/[\r\n;:!?@\/\\\d]/.test(value)||/^(?:lives?|resides?|based|works?|moving|formerly|previously)\b/i.test(value))
+    if(!value||value.length>120||/[\r\n;:!?@\/\\\d]/.test(value)||/^(?:lives?|resides?|based|works?|moving|formerly|previously|near|visiting|travel(?:ing|ling)?|might|may|plans?|used to)\b/i.test(value))
       return {kind:"unsupported"};
     const parts=value.split(",").map(s=>s.trim());
     if(parts.length>3||parts.some(part=>!part||!/^[\p{L}\p{M} .'\u2019-]+$/u.test(part)))return {kind:"unsupported"};
     let rows=index.get(key(parts[0].replace(/\.$/,"")))??[];
     if(parts.length===2){
       const qualifier=key(parts[1]);
-      rows=rows.filter(r=>countries(r).includes(qualifier)||regions(r).includes(qualifier));
+      rows=rows.filter(r=>countries(r).includes(qualifier)||regions(r).includes(qualifier)||[r[9],r[10]].map(key).includes(qualifier));
     }else if(parts.length===3){
       const region=key(parts[1]),country=key(parts[2]);
-      rows=rows.filter(r=>countries(r).includes(country)&&regions(r).includes(region));
+      rows=rows.filter(r=>countries(r).includes(country)&&(regions(r).includes(region)||[r[9],r[10]].map(key).includes(region)));
     }
-    for (const qualifier of qualifiers) {
-      rows = rows.filter(row => qualifier.kind === "country"
-        ? countries(row).includes(key(qualifier.value))
-        : [row[7], row[8], ...(["US", "CA"].includes(row[3]) ? [normalizePlace(candidate(row).display).region ?? ""] : [])]
-          .filter(Boolean).map(key).includes(key(qualifier.value)));
+    if (qualifiers.length && rows.length) {
+      const compatible = rows.filter(row => qualifiers.every(q => matchesQualifier(row,q)));
+      if (!compatible.length && (parts.length > 1 || qualifiers.every(q => rows.some(row => matchesQualifier(row,q))))) {
+        return {kind:"conflict"};
+      }
+      rows = compatible;
     }
     if(!rows.length)return {kind:"no-match"};
     // Population is used to order suggestions, never to select a winner.
@@ -108,9 +109,11 @@ export function createGeoNamesLookup(doc:unknown, requireFull=false):CityLookup{
   };
   return (raw, qualifiers) => {
     if (raw.length > 240 || /[\r\n]/.test(raw)) return {kind:"unsupported"};
-    const text = raw.trim().replace(residencePrefix, "").replace(/\.$/, "");
-    const direct = exact(text, qualifiers);
-    if ("candidates" in direct) return direct;
+    const original = raw.trim().replace(residencePrefix, "");
+    const text = original.replace(/\.$/, "");
+    let direct = exact(original, qualifiers);
+    if (original !== text && !("candidates" in direct) && direct.kind !== "conflict") direct = exact(text, qualifiers);
+    if ("candidates" in direct || direct.kind === "conflict") return direct;
 
     // Require an explicit upper-case postal code, and try the whole name first.
     const postal = /^([\p{L}\p{M} .'’-]+?)\s+([A-Z]{2})$/u.exec(text);

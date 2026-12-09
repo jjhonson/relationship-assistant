@@ -56,6 +56,23 @@ describe("People coverage from dated fictional observations", () => {
     expect(corrected.durableFacts).toEqual(lane.durableFacts);
     expect(corrected.sources).toEqual(expect.arrayContaining(lane.sources));
   });
+  it("joins equivalent same-day city spellings and keeps incompatible home qualifiers unresolved", () => {
+    const [mara,,,ira] = peopleMapRecords();
+    const fact = mara.durableFacts[0];
+    mara.durableFacts.push({...fact, id:"bare", value:"Lives in Denver"});
+    expect(project(mara).person.home?.id).toBe(1);
+    const home = relationshipContactFields(mara, today, lookup).find(f => f.label === "Location");
+    expect(home?.primary?.observations[0].originalValues).toEqual(expect.arrayContaining(["Denver, CO", "Lives in Denver"]));
+    const state = ira.durableFacts[1];
+    ira.durableFacts.push({...state, id:"different-state", value:"Massachusetts"});
+    expect(project(ira).person.homeReason).toBe("conflict");
+    ira.durableFacts = [state];
+    expect(project(ira).person.homeReason).toBe("missing-city");
+    const uncertain = peopleMapRecords()[1];
+    uncertain.sources.at(-1)!.uncertainInteractionDate = true;
+    expect(project(uncertain).person.homeReason).toBe("uncertain");
+    expect(lookup("Lives in Denver, U.S.A.")).toMatchObject({kind:"qualified", candidates:[{id:1}]});
+  });
   it("keeps absent reference, unsupported wording and weak bare-city evidence separate", () => {
     const record = peopleMapRecords()[1];
     expect(projectDirectoryEntry(record, today, () => ({kind:"unavailable"})).person.homeReason).toBe("unavailable");

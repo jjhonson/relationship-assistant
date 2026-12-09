@@ -56,7 +56,7 @@ describe("offline city-level network map",()=>{
     const {people,points}=sample();
     const filtered=filterNetworkDirectory(people,{...defaultDirectoryFilters,query:"Denver"});
     const result=groupNetworkMap(filtered,points);
-    expect(result.cities.flatMap(c=>c.people.map(p=>p.id))).toEqual(["a","b"]);
+    expect(result.cities.flatMap(c=>c.people.map(p=>p.id))).toEqual(["a","b","e"]);
     expect(groupNetworkMap(people,[]).unmapped).toHaveLength(7);
     expect(groupNetworkMap([],points).cities).toEqual([]);
   });
