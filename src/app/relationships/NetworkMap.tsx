@@ -2,17 +2,17 @@
 
 import Link from "next/link";
 import {useEffect,useRef,useState,type KeyboardEvent,type PointerEvent} from "react";
-import {radiusDistanceLabel,type DirectoryPerson,type DirectoryRadiusCriterion} from "@/lib/network-directory";
+import {homeReasonLabels,radiusDistanceLabel,type DirectoryPerson,type DirectoryRadiusCriterion} from "@/lib/network-directory";
 import {networkBasemap} from "@/lib/network-map-basemap";
-import {clusterNetworkMap,fitNetworkMap,groupNetworkMap,panNetworkMap,zoomNetworkMap,MAP_WIDTH,MAP_HEIGHT,
+import {clusterNetworkMap,fitNetworkMap,groupNetworkMap,panNetworkMap,zoomNetworkMap,MAP_WIDTH,maxMapWidth,
   type DirectoryMapCity,type MapViewport} from "@/lib/network-map";
 
-const control="rounded-md border border-stone-300 bg-white px-3 py-1.5 text-xs font-medium text-stone-700 shadow-sm hover:bg-stone-50 disabled:opacity-40";
+const control="min-h-11 min-w-11 rounded-md border border-stone-300 bg-white px-3 py-1.5 text-xs font-medium text-stone-700 shadow-sm hover:bg-stone-50 disabled:opacity-40";
 function PersonLinks({people,showCity=false,radii=[]}:{people:DirectoryPerson[];showCity?:boolean;radii?:DirectoryRadiusCriterion[]}){
   return <ul className="divide-y divide-stone-100">{people.map(person=><li key={person.id} className="py-2">
     <Link className="text-sm font-medium text-stone-900 underline-offset-4 hover:underline"
-      href={"/relationships/"+encodeURIComponent(person.id)}>{person.label}</Link>
-    <p className="text-xs text-stone-500">{[person.title,person.company,showCity?person.home?.label:"",person.lastContact].filter(Boolean).join(" · ")}</p>
+      href={"/relationships/"+encodeURIComponent(person.id)+(person.homeStatus==="recorded"?"":"#home-city")}>{person.label}</Link>
+    <p className="text-xs text-stone-500">{[person.title,person.company,showCity?person.home?.label:"",person.homeStatus==="possible"?"Possible city":"",person.lastContact].filter(Boolean).join(" · ")}</p>
     {radii.map(radius=><p key={radius.key} className="text-xs text-stone-500">{radiusDistanceLabel(radius,person.id)}</p>)}
     {(person.titleNeedsReview||person.companyNeedsReview)&&<p className="text-xs text-stone-500">Professional details need review</p>}
   </li>)}</ul>;
@@ -26,10 +26,16 @@ export default function NetworkMap({people,cityPoints,radii=[]}:{people:Director
   const [pixelWidth,setPixelWidth]=useState(800);
   const surface=useRef<HTMLDivElement>(null);
   const drag=useRef<{x:number;y:number;view:MapViewport}|null>(null);
-  const fit=fitNetworkMap(cities);
-  const view=manual?.signature===signature?manual.view:fit;
+  const aspect = pixelWidth < 550 ? 1.15 : 1.85;
+  const mapHeight = MAP_WIDTH / aspect;
+  const fit=fitNetworkMap(cities, aspect);
+  const view=manual?.signature===signature && manual.view.aspect===aspect?manual.view:fit;
   const {clusters,offscreen}=clusterNetworkMap(cities,view,pixelWidth);
-  const plotted=people.length-unmapped.length;
+  const possible = cities.reduce((count,city) => count + city.people.filter(person => person.homeStatus === "possible").length, 0);
+  const recorded = people.length - unmapped.length - possible;
+  const unknown = unmapped.filter(person => person.homeReason === "unknown").length;
+  const worldStart = view.x + view.width/2 - 180;
+  const firstWorld = Math.floor(worldStart/360)*360;
   const chosen=cities.filter(c=>selected.includes(c.id));
   const chosenIds=new Set(chosen.flatMap(c=>c.people.map(p=>p.id)));
   const chosenPeople=people.filter(p=>chosenIds.has(p.id));
@@ -66,42 +72,59 @@ export default function NetworkMap({people,cityPoints,radii=[]}:{people:Director
     else if(event.key==="-"){event.preventDefault();setView(zoomNetworkMap(view,2));}
   }
   return <section aria-label="Network map" className="space-y-3">
-    <div className="flex flex-wrap items-baseline justify-between gap-2">
-      <p className="text-sm font-medium text-stone-800">{plotted} of {people.length} {people.length===1?"person":"people"} mapped{cities.length>0?" · "+cities.length+(cities.length===1?" city":" cities"):""}</p>
-      <p className="text-xs text-stone-500">Recorded home cities only</p>
+    <div className="ra-map-header">
+      <div>
+        <h2>Home cities</h2>
+        <p>{recorded+possible} of {people.length} mapped · {cities.length} {cities.length === 1 ? "city" : "cities"}</p>
+      </div>
+      <div className="ra-map-legend" aria-label="Location coverage">
+        <span><i aria-hidden="true" />{recorded} recorded</span>
+        <span><i aria-hidden="true" className="possible" />{possible} possible</span>
+        <span>{unmapped.length} unmapped</span>
+      </div>
     </div>
-    <div ref={surface} tabIndex={0} onKeyDown={keyboard} aria-label="Map viewport. Drag to pan, or use arrow keys and plus or minus to zoom."
-      className="relative aspect-[2/1] overflow-hidden rounded-xl border border-stone-200 bg-stone-100 outline-none focus-visible:ring-2 focus-visible:ring-stone-500">
-      <svg className="absolute inset-0 h-full w-full cursor-grab touch-none active:cursor-grabbing" viewBox={"0 0 "+MAP_WIDTH+" "+MAP_HEIGHT}
+    <div ref={surface} tabIndex={0} onKeyDown={keyboard} role="group" aria-label="Map viewport. Drag to pan, or use arrow keys and plus or minus to zoom."
+      style={{aspectRatio:aspect}} className="ra-map-surface relative overflow-hidden rounded-xl focus-visible:outline-2">
+      <svg className="absolute inset-0 h-full w-full cursor-grab touch-none active:cursor-grabbing" viewBox={"0 0 "+MAP_WIDTH+" "+mapHeight}
         aria-hidden="true" onPointerDown={begin} onPointerMove={move} onPointerUp={end} onPointerCancel={end} onLostPointerCapture={end}>
+        <defs>
+          <g id="people-basemap">
+            <path d={networkBasemap.land} fill="var(--map-land)" fillRule="evenodd" stroke="var(--map-coast)" strokeWidth="0.85" vectorEffect="non-scaling-stroke"/>
+            <path d={networkBasemap.lakes} fill="var(--map-water)" fillRule="evenodd"/>
+            <path d={networkBasemap.countries} fill="none" stroke="var(--map-border)" strokeWidth="0.85" vectorEffect="non-scaling-stroke"/>
+            <path d={networkBasemap.regions} fill="none" stroke="var(--map-border)" strokeWidth="0.6" strokeDasharray="3 2" vectorEffect="non-scaling-stroke"/>
+          </g>
+          <clipPath id="people-world"><rect x={worldStart} y={0} width={360} height={360}/></clipPath>
+        </defs>
         <g transform={"scale("+(MAP_WIDTH/view.width)+") translate("+(-view.x)+" "+(-view.y)+")"}>
-          <path d={networkBasemap.land} fill="#e2e0da" fillRule="evenodd" stroke="#b6b3ab" strokeWidth="0.7" vectorEffect="non-scaling-stroke"/>
-          <path d={networkBasemap.lakes} fill="#f5f5f4" fillRule="evenodd"/>
-          <path d={networkBasemap.countries} fill="none" stroke="#b8b5ad" strokeWidth="0.65" vectorEffect="non-scaling-stroke"/>
-          <path d={networkBasemap.regions} fill="none" stroke="#c8c5bf" strokeWidth="0.55" vectorEffect="non-scaling-stroke"/>
+          <g clipPath="url(#people-world)">
+            <use href="#people-basemap" x={firstWorld}/>
+            <use href="#people-basemap" x={firstWorld+360}/>
+          </g>
         </g>
       </svg>
       {clusters.map(cluster=>{
         const ids=cluster.cities.map(c=>c.id);
         const active=ids.length===chosen.length&&ids.every(id=>chosen.some(c=>c.id===id));
         const location=cluster.cities.length===1?cluster.cities[0].label:cluster.cities.length+" cities";
-        const label=cluster.count+" "+(cluster.count===1?"person":"people")+" · "+location;
+        const possibleCount = cluster.cities.reduce((n, city) => n+city.people.filter(p=>p.homeStatus==="possible").length,0);
+        const markerKind = !possibleCount ? "recorded" : possibleCount === cluster.count ? "possible" : "mixed";
+        const label=cluster.count+" "+(cluster.count===1?"person":"people")+" · "+location+" · "+(cluster.count-possibleCount)+" recorded, "+possibleCount+" possible";
         return <button type="button" key={cluster.key} aria-label={label} aria-pressed={active} title={label}
           onClick={()=>setSelected(ids)}
-          style={{left:Math.max(2,Math.min(98,100*cluster.x/MAP_WIDTH))+"%",top:Math.max(4,Math.min(96,100*cluster.y/MAP_HEIGHT))+"%"}}
-          className={"absolute flex h-9 min-w-9 -translate-x-1/2 -translate-y-1/2 items-center justify-center rounded-full border-2 border-white px-1.5 text-xs font-semibold text-white shadow-md focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-stone-800 "+(active?"bg-stone-950 ring-2 ring-stone-600":"bg-stone-700 hover:bg-stone-950")}>
+          style={{left:(100*cluster.x/MAP_WIDTH)+"%",top:(100*cluster.y/mapHeight)+"%"}}
+          className={"ra-city-marker "+markerKind}>
           {cluster.count}
         </button>;
       })}
-      <div className="absolute right-2 top-2 flex gap-1" aria-label="Map controls">
-        <button type="button" className={control} onClick={()=>setView(zoomNetworkMap(view,0.5))} disabled={view.width<=4} aria-label="Zoom in">+</button>
-        <button type="button" className={control} onClick={()=>setView(zoomNetworkMap(view,2))} disabled={view.width>=360} aria-label="Zoom out">−</button>
-        <button type="button" className={control} onClick={()=>setManual(null)}>Fit people</button>
-      </div>
     </div>
-    <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-stone-500">
-      <span>City reference points, not addresses. Drag to explore; choose a marker to see people.</span>
-      {offscreen>0&&<button type="button" className="underline underline-offset-2" onClick={()=>setManual(null)}>{offscreen} outside view · Fit people</button>}
+    <div className="flex flex-wrap items-center justify-between gap-2">
+      <p className="text-xs text-stone-600">City centers · Select a marker to see people.</p>
+      <div className="flex gap-1" role="group" aria-label="Map controls">
+        <button type="button" className={control} onClick={()=>setView(zoomNetworkMap(view,0.5))} disabled={view.width<=4} aria-label="Zoom in">+</button>
+        <button type="button" className={control} onClick={()=>setView(zoomNetworkMap(view,2))} disabled={view.width>=maxMapWidth(aspect)} aria-label="Zoom out">−</button>
+        <button type="button" className={control} onClick={()=>setManual(null)}>Fit people{offscreen>0?" ("+offscreen+" outside view)":""}</button>
+      </div>
     </div>
     {cities.length>0&&<div className="rounded-xl border border-stone-200 bg-white p-3">
       <label className="flex flex-wrap items-center gap-2 text-sm font-medium text-stone-700">Explore a city
@@ -109,10 +132,10 @@ export default function NetworkMap({people,cityPoints,radii=[]}:{people:Director
           value={chosen.length===1?String(chosen[0].id):""} onChange={event=>{
             const city=cities.find(c=>String(c.id)===event.target.value);
             setSelected(city?[city.id]:[]);
-            if(city)setView(fitNetworkMap([city]));
+            if(city)setView(fitNetworkMap([city],aspect));
           }}>
           <option value="">Choose a city</option>
-          {cities.map(city=><option key={city.id} value={city.id}>{city.label} ({city.people.length})</option>)}
+          {cities.map(city=><option key={city.id} value={city.id}>{city.label} ({city.people.length}{city.people.some(p=>p.homeStatus==="possible")?" · includes possible":""})</option>)}
         </select>
       </label>
       {chosen.length>0?<div className="mt-3">
@@ -124,16 +147,15 @@ export default function NetworkMap({people,cityPoints,radii=[]}:{people:Director
       </div>:<p className="mt-2 text-xs text-stone-500">Select a marker or city to see the matching relationships.</p>}
     </div>}
     {!cities.length&&<p className="rounded-xl border border-stone-200 bg-white p-3 text-sm text-stone-600">{people.length?"None of these relationships has a uniquely resolved home city yet.":"No matching relationships."}</p>}
-    {unmapped.length>0&&<details className="rounded-xl border border-stone-200 bg-white p-3">
-      <summary className="cursor-pointer text-sm font-medium text-stone-700">Not on the map ({unmapped.length})</summary>
-      <div className="mt-2 space-y-2">{(["review","unknown","recorded"] as const).map(status=>{
-        const group=unmapped.filter(p=>p.homeStatus===status);
-        return group.length>0?<div key={status}>
-          <h3 className="text-xs font-medium text-stone-500">{status==="review"?"Home city needs review":status==="unknown"?"Home location not recorded":"City reference unavailable"}</h3>
-          <PersonLinks people={group}/>
+    {unmapped.length>0&&<details className="ra-map-coverage">
+      <summary>Not on the map ({unmapped.length}) <span>{unmapped.length-unknown} to clarify · {unknown} without a home location</span></summary>
+      {Object.entries(homeReasonLabels).map(([reason,label])=>{
+        const group=unmapped.filter(p=>(p.homeStatus==="possible" || p.homeStatus==="recorded" ? "unavailable" : p.homeReason)===reason);
+        return group.length>0?<div key={reason} className="mt-3">
+          <h3 className="text-sm font-semibold">{label} ({group.length})</h3><PersonLinks people={group}/>
         </div>:null;
-      })}</div>
+      })}
     </details>}
-    <p className="text-xs text-stone-500">Made with Natural Earth (1:110m overview). City reference: GeoNames, CC BY 4.0. Recorded locations may have changed. Not a navigation map.</p>
+    <p className="text-xs text-stone-600">Natural Earth · GeoNames (CC BY 4.0). A possible city has one local match and needs a region or country.</p>
   </section>;
 }

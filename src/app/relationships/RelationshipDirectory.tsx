@@ -8,7 +8,7 @@ import { useEffect,useRef,useState } from "react";
 import { searchDirectoryQuestion } from "./directory-search-actions";
 import { addDirectoryCriterion,isDirectoryQuestionDraft,keywordCriterion } from "@/lib/directory-query-input";
 import InterfaceIcon from "@/app/InterfaceIcon";
-import { defaultDirectoryFilters,directoryFacets,filterNetworkDirectory,radiusDistanceLabel,type DirectoryQuestionResult,type DirectoryRadiusCriterion,type DirectoryCriterion,type DirectoryFilters,type DirectoryPerson,type DirectorySort } from "@/lib/network-directory";
+import { homeReasonLabels,defaultDirectoryFilters,directoryFacets,filterNetworkDirectory,radiusDistanceLabel,type DirectoryQuestionResult,type DirectoryRadiusCriterion,type DirectoryCriterion,type DirectoryFilters,type DirectoryPerson,type DirectorySort } from "@/lib/network-directory";
 
 const selectClass="mt-1 w-full rounded-lg border border-stone-300 bg-white px-3 py-2 text-sm text-stone-800 focus-visible:outline-2 focus-visible:outline-stone-500";
 
@@ -38,7 +38,7 @@ export default function RelationshipDirectory({ people,cityPoints }: { people: D
     criteria.filter(item=>item.kind!=="radius")).filter(person=>radiusUnknownIds.has(person.id)).length:0;
   const selections=[
     {key:"title" as const,value:filters.title,label:facets.titles.find(o=>o.value===filters.title)?.label??(filters.title==="review"?"Title needs review":"Title not recorded")},
-    {key:"location" as const,value:filters.location,label:[...facets.cities,...facets.regions,...facets.countries].find(o=>o.value===filters.location)?.label??(filters.location==="review"?"Home city needs review":"Home not recorded")},
+    {key:"location" as const,value:filters.location,label:[...facets.cities,...facets.regions,...facets.countries].find(o=>o.value===filters.location)?.label??(filters.location==="possible"?"Possible city":filters.location==="review"?"Home city needs review":"Home not recorded")},
     {key:"context" as const,value:filters.context,label:facets.contexts.find(o=>o.value===filters.context)?.label??"Context not recorded"},
     {key:"recency" as const,value:filters.recency,label:filters.recency==="recent"?"Within 30 days":filters.recency==="older"?"31–90 days ago":filters.recency==="long"?"More than 90 days ago":"Contact date not recorded"},
   ].filter(item=>item.value);
@@ -151,7 +151,7 @@ export default function RelationshipDirectory({ people,cityPoints }: { people: D
               {facets.cities.length>0&&<optgroup label="Cities">{facets.cities.map(o=><option key={o.value} value={o.value}>{o.label}</option>)}</optgroup>}
               {facets.regions.length>0&&<optgroup label="Regions">{facets.regions.map(o=><option key={o.value} value={o.value}>{o.label}</option>)}</optgroup>}
               {facets.countries.length>0&&<optgroup label="Countries">{facets.countries.map(o=><option key={o.value} value={o.value}>{o.label}</option>)}</optgroup>}
-              <option value="review">Home city needs review</option><option value="unknown">Home location not recorded</option>
+              <option value="possible">Possible city</option><option value="review">Home city needs review</option><option value="unknown">Home location not recorded</option>
             </select>
           </label>
           <label className="text-sm font-medium text-stone-700">Relationship context
@@ -182,7 +182,7 @@ export default function RelationshipDirectory({ people,cityPoints }: { people: D
           {rows.map(person=>{
             const detail=[person.title,person.company].filter(Boolean).join(" · ");
             const context=person.contexts.slice(0,2).map(c=>c.value+(c.suggested?" (suggested)":"")).join(" · ");
-            const secondary=[person.home?person.home.label:person.homeStatus==="review"?"Home city needs review":"",context].filter(Boolean).join(" · ");
+            const secondary=[person.home ? (person.homeStatus==="possible"?"Possible city · ":"")+person.home.label : person.homeStatus==="review" && person.homeReason ? homeReasonLabels[person.homeReason] : "",context].filter(Boolean).join(" · ");
             const historical=criteria.flatMap(item=>item.kind==="recorded"&&item.mode!=="latest"?
               item.matches.filter(match=>match.id===person.id).map(match=>({key:item.key,text:match.value+" · "+match.status+" · "+match.observedAt})):[]);
             const review=[person.titleNeedsReview?"Title needs review":"",person.companyNeedsReview?"Company needs review":""].filter(Boolean).join(" · ");

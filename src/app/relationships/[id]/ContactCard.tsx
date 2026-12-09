@@ -61,7 +61,7 @@ function ContactSlot({ field, geography }: { field: ContactField; geography?: Ge
       <dt className="flex items-center gap-1.5 text-xs font-medium text-stone-500">
         <InterfaceIcon name={fieldIcons[field.label]} className="size-3.5" />{field.label === "Location" ? "Lives in" : field.label}
       </dt>
-      <dd className="mt-1 min-w-0">
+      <dd id={field.label==="Location"?"home-city":undefined} className="mt-1 min-w-0">
         {values.length ? (
           <details className="group">
             <summary className="flex cursor-pointer list-none items-start gap-1.5 rounded text-sm font-medium leading-relaxed text-stone-900 outline-offset-4 hover:underline focus-visible:outline-2 [&::-webkit-details-marker]:hidden"
@@ -97,6 +97,7 @@ function ContactSlot({ field, geography }: { field: ContactField; geography?: Ge
             </div>
           </details>
         ) : <p className="text-sm text-stone-400">{field.label === "Location" ? "Home not recorded" : "Not recorded"}</p>}
+        {field.label === "Location" && !values.length && <AskHere>Record home city</AskHere>}
         {geography?.kind==="suggested"&&<p className="mt-1 text-xs text-stone-500">Likely: {geography.candidates[0].display} · confirm</p>}
         {geography?.kind==="ambiguous"&&<p className="mt-1 text-xs text-stone-500">Multiple places match · clarify</p>}
         {incompletePlace&&!alternatives&&<p className="mt-1 text-xs text-stone-500">Region or country needs clarification</p>}

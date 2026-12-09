@@ -44,8 +44,7 @@ export default async function RelationshipsPage() {
   return (
     <div className="mx-auto max-w-4xl space-y-5 pb-12">
       <div className="flex flex-wrap items-center justify-between gap-3">
-        <h1 className="text-2xl font-semibold tracking-tight text-stone-950 sm:text-3xl">Relationships</h1>
-        <Link href="/" className="text-sm font-medium text-stone-700 underline-offset-4 hover:underline">Remember something</Link>
+        <h1 className="ra-display">People</h1>
       </div>
       <RelationshipDirectory people={people} cityPoints={cityPoints} />
       <details className="rounded-xl border border-stone-200 bg-white p-4">
