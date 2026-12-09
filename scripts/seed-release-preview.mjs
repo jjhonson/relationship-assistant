@@ -16,6 +16,10 @@ try {
     const {relationshipDepthFixture} = await vite.ssrLoadModule("/fixtures/relationship-depth.ts");
     Object.assign(document,relationshipDepthFixture());
   }
+  if (process.env.RA_PEOPLE_MAP_FIXTURE === "yes") {
+    const { peopleMapRecords } = await vite.ssrLoadModule("/fixtures/people-map.ts");
+    document.relationships = peopleMapRecords();
+  }
   await writeFile(".data/relationships.json", JSON.stringify(document), { mode: 0o600, flag: "wx" });
 } finally {
   await vite.close();
