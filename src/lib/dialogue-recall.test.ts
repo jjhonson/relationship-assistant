@@ -35,6 +35,23 @@ describe("conversation results", () => {
     rowan.sources=rowan.sources.filter(s=>!s.gmailImport);
     expect(prepareConversation(rowan,[],today).message).not.toContain("you sent the field guide");
   });
+  it("follows a newer sourced change of plan from a message even after a substantive meeting",()=>{
+    const [rowan]=relationshipDepthFixture().relationships;
+    const meetingDay="2026-11-30";
+    rowan.sources.push({id:"granola:studio",source:"transcript",label:"Workshop",observedAt:meetingDay,granola:{
+      scope:"a".repeat(64),noteId:"not_workshop000000",version:meetingDay+"T12:00:00Z",digest:"b".repeat(64),relationshipId:rowan.id,
+      importedAt:meetingDay+"T14:00:00Z",range:null,speakerReview:"named-pair",spans:[],url:null,
+      observations:{metadata:"f".repeat(64),threads:[{topic:"the listening booth",state:"Might try the library room in January"}],promises:[]}}});
+    const day="2026-12-01",update={topic:"Trip to the cabin",state:"Cancelled the trip to the cabin"};
+    rowan.sources.push({id:"messages:december",label:"Manually pasted exchange",source:"manual",observedAt:day,messageExchange:{localTime:null,topics:[update]}});
+    const changed=prepareConversation(rowan,[],today);
+    const follow=changed.paragraphs.find(p=>p.text.includes("How are things looking after the change of plans?"));
+    expect(follow?.text).toContain("In a Dec 1, 2026 message, Rowan said they cancelled the trip to the cabin.");
+    expect(follow?.evidence[0].sources[0].id).toBe("messages:december");
+    expect(changed.message).toContain("On Nov 30, 2026, you talked about the listening booth");
+    rowan.sources.pop();
+    expect(prepareConversation(rowan,[],today).message).not.toContain("cancelled the trip");
+  });
   it("keeps earlier circumstances dated and gives a candid sparse answer", () => {
     const rich = people[0];
     const older = {...rich, openLoops:[], durableFacts:rich.durableFacts.filter(f => f.label === "Child")};
