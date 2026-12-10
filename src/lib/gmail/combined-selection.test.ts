@@ -27,3 +27,17 @@ it("shows incomplete coverage, excludes noise, and rejects oversize samples befo
   expect(oversized.accounts.every(a=>a.coverage==="unavailable")).toBe(true);
   await expect(selectAcrossMailboxes([scopes[0],scopes[0]],provider.headers)).rejects.toThrow();
 });
+
+it("limits 40 eligible headers from two accounts to five total representatives",async()=>{
+  const header=vi.fn(async(scope:typeof scopes[number],limit:number)=>{
+    const archive=scope.mailboxAddress===scopes[1].mailboxAddress;
+    const messages=Array.from({length:limit},(_,i)=>({id:"message-"+i,threadId:"exchange-"+Math.floor(i/2),
+      internalDate:String(Date.UTC(archive?2021:2026,0,i+1,12)),labelIds:[],payload:{headers:[
+        {name:"From",value:"rowan@example.test"},{name:"To",value:scope.mailboxAddress},{name:"Subject",value:"Workshop recording"}]}}));
+    return {messages,truncated:true};
+  });
+  const result=await selectAcrossMailboxes(scopes,header);
+  expect(result.accounts.map(a=>[a.scanned,a.coverage])).toEqual([[20,"partial"],[20,"partial"]]);
+  expect(result.candidates).toHaveLength(5);
+  expect(new Set(result.candidates.map(m=>m.scope.mailboxAddress))).toEqual(new Set(fictionalMailboxes));
+});

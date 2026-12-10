@@ -16,10 +16,11 @@ export function localAnswer(message: string, evidence: AnswerEvidence[] = []): P
   return {state:"answer",message,evidence,offline:false,retainInput:false};
 }
 
-export function prepareConversation(person: RelationshipRecord, captures: CaptureEvent[], today: string) {
+export type PreparationParagraph={text:string;evidence:AnswerEvidence[]};
+export function prepareConversation(person: RelationshipRecord, captures: CaptureEvent[], today: string, context:PreparationParagraph[] = []) {
   const wording = relationshipVoice(person);
-  const evidence: AnswerEvidence[] = [];
-  const paragraphs: {text:string; evidence:AnswerEvidence[]}[] = [];
+  const evidence: AnswerEvidence[] = context.flatMap(p=>p.evidence);
+  const paragraphs=[...context];
   const add = (text:string, support:AnswerEvidence[]=[])=>{
     paragraphs.push({text,evidence:support});
     evidence.push(...support);

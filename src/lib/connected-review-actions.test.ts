@@ -5,7 +5,7 @@ import { join } from "node:path";
 import { randomUUID } from "node:crypto";
 import { connectedContextFixture } from "../../fixtures/connected-context";
 import { authorizePlan } from "../app/home/plan-actions";
-import { saveHomePlan,retireHomePlan,recordPlanDecision,homeAttention,listPersonalMoments,listRelationships,upcomingCalendarMeeting } from "./relationship-store";
+import { saveHomePlan,retireHomePlan,recordPlanDecision,homeAttention,listPersonalMoments,listRelationships,upcomingCalendarMeeting,setPersonalMomentConsideration,reconsiderHomePlan,privatePreparationContext } from "./relationship-store";
 import { homeOpportunityToken } from "./home-opportunity-feedback";
 import { refreshSelectedCalendar,saveSelectedCalendar,disconnectSelectedCalendar } from "../app/home/calendar-actions";
 import { reviewFictionalMail,importFictionalMail,cancelFictionalMail } from "../app/relationships/[id]/gmail/fixture-actions";
@@ -36,6 +36,9 @@ it("guards direct invocation, verifies the currently rendered basis and never re
   await recordPlanDecision(token,"acted");
   expect((await homeAttention("Owner")).opportunities).toEqual([]);
   expect((await listRelationships()).find(p=>p.id===person.id)!.lastInteractionAt).toBeNull();
+  await reconsiderHomePlan(id,item.basisId,"acted");
+  expect((await homeAttention("Owner")).opportunities[0].basisId).toBe(item.basisId);
+  expect((await privatePreparationContext(person.id))[0].evidence.map(e=>e.id)).toEqual([id,"pasted:tram-workshop"]);
   await retireHomePlan(id,"2026-12-12");
   expect(await saveHomePlan(request,"I am visiting Lisbon","2026-12-12")).toBe(id);
   await expect(recordPlanDecision(token,"incorrect")).rejects.toThrow(/changed/);
@@ -53,6 +56,8 @@ it("requires a reviewed calendar instance, suppresses changed or missing support
   await saveSelectedCalendar(first.handle,first.rows[0].key);
   const meeting=await upcomingCalendarMeeting(rowan);
   expect(meeting?.event.title).toBe("Listening workshop planning");
+  await expect(setPersonalMomentConsideration(meeting!.id,"consider-people")).rejects.toThrow(/purpose/);
+  expect((await privatePreparationContext(rowan))[0].evidence[0].sources[0].source).toBe("calendar");
   const later=await read("rescheduled");
   expect(await upcomingCalendarMeeting()).toBeNull();
   await saveSelectedCalendar(later.handle,later.rows[0].key);

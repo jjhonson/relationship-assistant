@@ -50,7 +50,7 @@ it("deduplicates copies, distinguishes recurring instances and withholds conflic
   expect((await reviewCalendar({...binding,calendar:"second"},selectedPreviewRecords(),async()=>({items:[first]}),now)).rows[0].key).toBe(result.rows[0].key);
 });
 it("builds only a bound read-only events request and refuses extra fields or wider windows",async()=>{
-  const get=vi.fn(async(_request:{account:string;method:"GET";url:string})=>({items:[event]}));
+  const get=vi.fn<(request:{account:string;method:"GET";url:string})=>Promise<{items:CalendarEvent[]}>>().mockResolvedValue({items:[event]});
   const reader=googleCalendarReader(binding,get);
   expect((await reviewCalendar(binding,selectedPreviewRecords(),reader,now)).rows).toHaveLength(1);
   const [request]=get.mock.calls[0], url=new URL(request.url);

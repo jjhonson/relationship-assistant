@@ -12,7 +12,7 @@ import { captureInterpretationJsonSchema, CONVERSATIONAL_CAPTURE_PROMPT, introdu
 
 export type AnswerEvidence = {
   id: string; label: string; value: string; observedAt: string; status?: string; relationshipId?: string; claimId?:string;
-  sources: Array<Pick<RelationshipSource, "label" | "observedAt" | "source"> & {id?:string; href?:string}>;
+  sources: Array<Pick<RelationshipSource, "label" | "observedAt"> & {source:RelationshipSource["source"]|"calendar"; id?:string; href?:string}>;
 };
 export type PersonEntryAnswer = {
   state: "answer"; peopleResult?: boolean; message: string; note?: string; evidence: AnswerEvidence[]; offline: boolean; retainInput: boolean;

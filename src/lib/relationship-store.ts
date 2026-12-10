@@ -38,7 +38,8 @@ import { buildConnectionCandidates, dismissConnectionCandidate } from "./connect
 import { applyCadencePreference, dismissCadenceCycle, relationshipToday } from "./relationship-cadence";
 import { earlierRoleIntention, roleEventHref, roleOpportunities, type RoleAcceptance } from "./role-acceptance";
 import { selectHomeOpportunities } from "./home-view";
-import { calendarIdentityCurrent, type SelectedEvent, type CalendarReview } from "./selected-calendar";
+import type { PreparationParagraph } from "./dialogue-recall";
+import { calendarWhen, calendarIdentityCurrent, type SelectedEvent, type CalendarReview } from "./selected-calendar";
 import { connectedPreview, eligiblePlanDay, requireConnectedPreview, selectPlanConnection, type PlanDecision } from "./connected-plan";
 import { homeOpportunityToken, applyHomeOpportunityFeedback, applyHomeDismissalFollowup, homeDismissalReceipt, type HomeFeedbackDecision, type HomeDismissalReceipt, type HomeDismissalFollowup } from "./home-opportunity-feedback";
 import { looksLikePastedConversation } from "./conversational-capture";
@@ -244,9 +245,7 @@ export async function renderPersonDetail(id:string) {
   const store = await readRenderStore();
   const person = store.relationships.find(p=>p.id===id);
   if (!person) return null;
-  const plan=connectedPreview() ? selectPlanConnection(store.moments,store.relationships,relationshipToday()).item : null;
   return {person,capturedNotes:capturesFor(store,id),journeys:journeysFor(store,id),
-    connectionPlan:plan?.relationshipId===id ? plan : null,
     connectedPeople:connectionsFor(store,id),sharedHouseholdContext:householdFor(store,id)};
 }
 
@@ -504,7 +503,7 @@ export async function savePersonalMoment(input: PersonalMomentInput): Promise<Pe
       }
 
     }
-    const earlier = earlierRelatedMoment(moment,store.moments);
+    const earlier = earlierRelatedMoment(moment,store.moments.filter(m=>!m.selectedEvent && !m.submissionDigest?.startsWith("home-plan:")));
     store.moments.push(moment);
     if (!earlier) return moment;
     return {...moment,relatedMoment:{id:earlier.id,day:captureLocalDay(earlier.createdAt),
@@ -525,6 +524,7 @@ export async function setPersonalMomentConsideration(
     const index = store.moments.findIndex((moment) => moment.id === id);
     if (index < 0) throw new Error("Saved moment not found.");
     const current = store.moments[index];
+    if (current.selectedEvent || current.submissionDigest?.startsWith("home-plan:")) throw Error("Use the original plan review to change its purpose.");
     store.moments[index] = { ...current, consideration,
       ...(current.requestId ? { submittedConsideration: current.submittedConsideration ?? current.consideration } : {}),
     };
@@ -1079,15 +1079,48 @@ export async function removeCalendarSelections(id?:string) {
   });
 }
 
-export async function upcomingCalendarMeeting(personId?:string) {
-  if (!connectedPreview()) return null;
-  const store=await readRenderStore();
+function nextReviewedMeeting(store:StoreFile,personId?:string) {
   return store.moments.flatMap(moment=>{
     const event=moment.selectedEvent;
     if (!event || event.needsRefresh || (personId && event.personId!==personId) || Date.parse(event.start)<=Date.now() ||
         !calendarIdentityCurrent(event,store.relationships,relationshipToday())) return [];
-    return [{event,id:moment.id,personLabel:store.relationships.find(p=>p.id===event.personId)!.personLabel}];
+    return [{event,id:moment.id,createdAt:moment.createdAt,personLabel:store.relationships.find(p=>p.id===event.personId)!.personLabel}];
   }).sort((a,b)=>a.event.start.localeCompare(b.event.start))[0]??null;
+}
+
+export async function upcomingCalendarMeeting(personId?:string) {
+  if (!connectedPreview()) return null;
+  return nextReviewedMeeting(await readRenderStore(),personId);
+}
+
+export async function privatePreparationContext(personId:string):Promise<PreparationParagraph[]> {
+  if (!connectedPreview()) return [];
+  const store=await readRenderStore(), person=store.relationships.find(p=>p.id===personId);
+  if (!person) return [];
+  const paragraphs:PreparationParagraph[]=[];
+  const meeting=nextReviewedMeeting(store,personId);
+  if (meeting) {
+    const {event}=meeting, observedAt=captureLocalDay(meeting.createdAt);
+    paragraphs.push({text:"Your calendar has "+event.title+" planned for "+calendarWhen(event)+".",evidence:[
+      {id:meeting.id,label:"Reviewed calendar entry",value:event.title,observedAt,relationshipId:personId,
+       sources:[{id:meeting.id,source:"calendar",observedAt,label:event.calendar+" calendar",href:"/moments#moment-"+meeting.id}]}]});
+  }
+  const item=selectPlanConnection(store.moments,store.relationships,relationshipToday()).item;
+  if (item?.relationshipId===personId) {
+    paragraphs.push({text:item.topic+". "+item.context,evidence:item.evidence.map(s=>({
+      id:s.id,label:s.label,value:item.topic,observedAt:s.observedAt,relationshipId:personId,
+      sources:[{...s,source:person.sources.find(source=>source.id===s.id)?.source??"manual"}]}))});
+  }
+  return paragraphs;
+}
+
+export async function reconsiderHomePlan(id:string,basis:string,decision:PlanDecision) {
+  requireConnectedPreview();
+  await mutateStore(store=>{
+    const plan=store.moments.find(m=>m.id===id)?.homePlan;
+    if (!plan?.feedback || plan.feedback.basis!==basis || plan.feedback.decision!==decision) throw Error("This decision changed.");
+    delete plan.feedback;
+  });
 }
 
 export async function saveHomePlan(requestId:string, description:string, day:string) {

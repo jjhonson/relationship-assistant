@@ -32,7 +32,7 @@ export async function saveUserMoment(formData: FormData) {
 export async function reviewUserMoment(momentId: string) {
   requirePrivateAlphaRuntime();
   const moment = await getPersonalMoment(momentId);
-  if (!moment) throw new Error("Saved moment not found.");
+  if (!moment || moment.selectedEvent || moment.submissionDigest?.startsWith("home-plan:")) throw new Error("This source is unavailable for on-demand matching.");
   const people = moment.consideration === "consider-people" ? await listRelationships() : [];
   const timeZone = process.env.RELATIONSHIP_USER_TIME_ZONE ?? "America/Denver";
   const reviewedAt = new Intl.DateTimeFormat("sv-SE", {

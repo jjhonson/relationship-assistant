@@ -3,7 +3,7 @@
 import { requireFictionalOrigin } from "@/lib/fictional-review";
 import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
-import { recordPlanDecision, retireHomePlan, saveHomePlan } from "@/lib/relationship-store";
+import { reconsiderHomePlan, recordPlanDecision, retireHomePlan, saveHomePlan } from "@/lib/relationship-store";
 import type { PlanDecision } from "@/lib/connected-plan";
 
 export async function authorizePlan(requestId:string, form:FormData) {
@@ -25,5 +25,12 @@ export async function cancelPlan(id:string,day:string) {
 export async function respondToPlan(token:string, form:FormData) {
   await requireFictionalOrigin();
   await recordPlanDecision(token,String(form.get("decision")??"") as PlanDecision);
+  revalidatePath("/");
+}
+
+export async function reconsiderPlan(id:string,basis:string,decision:PlanDecision) {
+  await requireFictionalOrigin();
+  await reconsiderHomePlan(id,basis,decision);
+  revalidatePath("/moments");
   revalidatePath("/");
 }

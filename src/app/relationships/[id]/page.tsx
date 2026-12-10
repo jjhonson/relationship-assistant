@@ -9,8 +9,7 @@ import { updateRelationshipIntention, updateRelationshipLabels } from "../action
 import { correctRelationshipName, dismissInferredConnection } from "../capture-actions";
 import { connectedPreview } from "@/lib/connected-plan";
 import { matchesAttendee } from "@/lib/granola/meeting";
-import { calendarWhen } from "@/lib/selected-calendar";
-import { renderPersonDetail, upcomingCalendarMeeting } from "@/lib/relationship-store";
+import { renderPersonDetail, privatePreparationContext } from "@/lib/relationship-store";
 import type { RelationshipContextValue, RelationshipRoleValue } from "@/lib/inference-benchmark";
 import { relationshipIntentionModes } from "@/lib/relationship-record";
 import ConnectionSubjectsReview from "./ConnectionSubjectsReview";
@@ -94,8 +93,7 @@ export default async function RelationshipDetailPage({
   }).format(new Date());
   const contactFields = relationshipContactFields(relationship, today, localCityLookup);
   const primaryContact = contactFields.filter(field=>(field.label === "Email" || field.label === "Phone") && field.primary);
-  const upcoming = await upcomingCalendarMeeting(id);
-  const preparation = prepareConversation(relationship,capturedNotes,today);
+  const preparation = prepareConversation(relationship,capturedNotes,today,await privatePreparationContext(id));
   const homeField = contactFields.find(field=>field.label==="Location");
   const homeLocation = homeField?.primary;
   const geography=homeLocation?.geography;
@@ -224,11 +222,6 @@ export default async function RelationshipDetailPage({
 
       <details id="preparation" open={prepare==="1"} className="ra-history">
         <summary>Prepare for a conversation</summary>
-        {upcoming && <p className="mt-3">Your calendar has {upcoming.event.title} planned for {calendarWhen(upcoming.event)}.{" "}
-          <Link className="underline" href={"/moments#moment-"+upcoming.id}>Reviewed calendar entry</Link></p>}
-        {data.connectionPlan && <div className="mt-3"><strong>{data.connectionPlan.topic}</strong>
-          <p>{data.connectionPlan.context}</p>{data.connectionPlan.evidence.map(s=><Link key={s.id} className="block text-sm underline"
-            href={s.href??savedEvidenceHref(id,s.id)}>{s.label} · {homeInteractionDate(s.observedAt)}</Link>)}</div>}
         <div aria-label="Preparation evidence" className="mt-3 space-y-3 text-sm">
           {preparation.paragraphs.map((part,index)=><div key={index}><p>{part.text}</p>
             {part.evidence.length>0 && <div className="text-xs text-stone-600">

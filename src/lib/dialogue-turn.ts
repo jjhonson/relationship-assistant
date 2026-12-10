@@ -2,7 +2,7 @@ import { clarifiedName, addPattern, personalNote, prepPattern, starterFor, start
 import { localAnswer, prepareConversation } from "./dialogue-recall";
 import { reportsRoleAcceptance } from "./meeting-observations";
 import { isPersonName } from "./framed-meeting";
-import { confirmHouseholdRole, addNamedPerson, saveHowWeMet, saveRoleUpdate, listCapturesForRelationship, savePersonalMoment } from "./relationship-store";
+import { privatePreparationContext, confirmHouseholdRole, addNamedPerson, saveHowWeMet, saveRoleUpdate, listCapturesForRelationship, savePersonalMoment } from "./relationship-store";
 import type { RelationshipRecord } from "./relationship-record";
 import { looksLikePastedConversation } from "./conversational-capture";
 import { scopedInputGuard } from "./relationship-entry";
@@ -89,7 +89,7 @@ export async function handleDialogueTurn(input:Input, people:RelationshipRecord[
         label ? "I couldn’t find that person here. What is their saved full name?" : "Who are you meeting?",{awaiting:"Prepare for a conversation"});
     const selected = matches[0];
     const captures = await listCapturesForRelationship(selected.id);
-    return {...prepareConversation(localCaptureEvidence(selected,captures),captures,today),dialogue:{personId:selected.id,personLabel:selected.personLabel}};
+    return {...prepareConversation(localCaptureEvidence(selected,captures),captures,today,await privatePreparationContext(selected.id)),dialogue:{personId:selected.id,personLabel:selected.personLabel}};
   }
   const add = addPattern.exec(line);
   if (!person && !input.moments && (add || state?.awaiting === "Add someone")) {

@@ -2,7 +2,7 @@ import { AskHere } from "../ConversationEntry";
 import PlanForm from "./PlanForm";
 import { calendarWhen } from "@/lib/selected-calendar";
 import { withdrawSelectedCalendar } from "../home/calendar-actions";
-import { cancelPlan } from "../home/plan-actions";
+import { reconsiderPlan, cancelPlan } from "../home/plan-actions";
 import { connectedPreview } from "@/lib/connected-plan";
 import { homeInteractionDate } from "@/lib/home-view";
 import { captureLocalDay } from "@/lib/capture-calendar";
@@ -100,6 +100,9 @@ export default async function MomentsPage({
                 {connectedPreview() && moment.homePlan && <form action={cancelPlan.bind(null,moment.id,moment.homePlan.day)}>
                   <p>Planned for {homeInteractionDate(moment.homePlan.day)} · authorized for Home</p>
                   <button className="ra-inline-link underline">Cancel plan and withdraw suggestion</button></form>}
+                {connectedPreview() && moment.homePlan?.feedback && <form action={reconsiderPlan.bind(null,moment.id,moment.homePlan.feedback.basis,moment.homePlan.feedback.decision)}>
+                  <p>{{"not-relevant":"Marked not relevant",incorrect:"Marked incorrect",later:"Snoozed for three days",acted:"Marked as acted on"}[moment.homePlan.feedback.decision]}</p>
+                  <button className="underline">Reconsider on Home</button></form>}
                 {moment.submissionDigest?.startsWith("home-plan:") && !moment.homePlan && <p>Plan withdrawn from Home</p>}
                 {moment.reflection && (
                   <p className="mt-2 whitespace-pre-wrap text-sm text-stone-700">
