@@ -200,6 +200,7 @@ export async function submitHomeText(input: {
   considerMoment?: boolean;
   useRoleForHome?: boolean;
   importedTextFile?: boolean;
+  pasted?: boolean;
   contextRelationshipId?: string;
 }) {
   requirePrivateAlphaRuntime();

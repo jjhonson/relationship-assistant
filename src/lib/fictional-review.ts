@@ -8,14 +8,14 @@ import { requireConnectedPreview } from "./connected-plan";
 // minimized review metadata can enter either flow.
 const registry=globalThis as typeof globalThis & {connectedReviews?:Map<string,{value:unknown;until:number;purpose:string}>};
 const entries=registry.connectedReviews??=new Map();
-type Purpose="calendar"|"calendar-setup"|"introduction"|"gmail";
+type Purpose="saved-plan"|"calendar"|"calendar-setup"|"introduction"|"gmail";
 export async function requireFictionalOrigin() {
   requireConnectedPreview();
   try {await checkOrigin(true);} catch {throw Error("Open the fictional review in the private loopback browser.");}
 }
-export function invalidateFictionalReviews(purpose:Purpose) {
+export function invalidateFictionalReviews(purpose:Purpose,subjectId?:string) {
   requireConnectedPreview();
-  for (const [id,entry] of entries) if (entry.purpose===purpose) entries.delete(id);
+  for (const [id,entry] of entries) if (entry.purpose===purpose && (!subjectId || (entry.value as {id?:string})?.id===subjectId)) entries.delete(id);
 }
 export async function closeFictionalReview(purpose:Purpose) {
   await requireFictionalOrigin();
@@ -41,5 +41,5 @@ export async function getFictionalReview<T>(purpose:Purpose,id:string) {
     if (!entry || cookie!==id || entry.purpose!==purpose || entry.until<=Date.now()) throw Error("Review changed or expired. Refresh and select again.");
     return entry.value as T;
   };
-  return {value:check(),check};
+  return {value:check(),check,take(){const value=check();entries.delete(id);return value;}};
 }

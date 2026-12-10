@@ -119,7 +119,7 @@ export default async function MomentsPage({
                     Open saved reference ↗
                   </a>
                 )}
-                {!moment.submissionDigest?.startsWith("home-plan:") && <form action={changeMomentConsideration.bind(null, moment.id)} className="mt-3">
+                {!moment.homePlan && !moment.submissionDigest?.startsWith("home-plan:") && <form action={changeMomentConsideration.bind(null, moment.id)} className="mt-3">
                   <input type="hidden" name="consideration"
                     value={moment.consideration === "private" ? "consider-people" : "private"} />
                   <button type="submit" className="text-xs font-medium text-stone-700 hover:underline">

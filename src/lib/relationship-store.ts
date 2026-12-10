@@ -1,3 +1,4 @@
+import {invalidateFictionalReviews} from "./fictional-review";
 import { possibleIntroduction, type SourceChoice } from "./private-introduction";
 import { earlierRelatedMoment, type EarlierMoment } from "./related-moment";
 import "server-only";
@@ -34,7 +35,7 @@ import { relationshipEditBasis, type EditableRelationshipField, createManualRela
   type RelationshipSource, type ActionableMemoryTarget,
   type ActionableMemoryDisposition, type RelationshipRecord } from "./relationship-record";
 import { createPersonalMoment, type PersonalMoment, type PersonalMomentInput } from "./personal-moment";
-import { randomBytes, randomUUID } from "node:crypto";
+import { createHash, randomBytes, randomUUID } from "node:crypto";
 import { buildConnectionCandidates, dismissConnectionCandidate } from "./connection-subjects";
 import { applyCadencePreference, dismissCadenceCycle, relationshipToday } from "./relationship-cadence";
 import { earlierRoleIntention, roleEventHref, roleOpportunities, type RoleAcceptance } from "./role-acceptance";
@@ -487,7 +488,7 @@ export async function getPersonalMoment(id: string) {
   return store.moments.find((moment) => moment.id === id) ?? null;
 }
 
-export async function savePersonalMoment(input: PersonalMomentInput): Promise<PersonalMoment & {relatedMoment?:EarlierMoment}> {
+export async function savePersonalMoment(input: PersonalMomentInput): Promise<PersonalMoment & {relatedMoment?:EarlierMoment;replayed?:true}> {
   validateSubmissionId(input.requestId);
   const moment = createPersonalMoment(input);
   return mutateStore((store) => {
@@ -501,7 +502,7 @@ export async function savePersonalMoment(input: PersonalMomentInput): Promise<Pe
             (existing.submissionDigest && existing.submissionDigest !== moment.submissionDigest)) {
           throw new Error("This save request was already used for different text.");
         }
-        return existing;
+        return {...existing,replayed:true as const};
       }
 
     }
@@ -526,7 +527,8 @@ export async function setPersonalMomentConsideration(
     const index = store.moments.findIndex((moment) => moment.id === id);
     if (index < 0) throw new Error("Saved moment not found.");
     const current = store.moments[index];
-    if (current.selectedEvent || current.submissionDigest?.startsWith("home-plan:")) throw Error("Use the original plan review to change its purpose.");
+    if (current.homePlan || current.selectedEvent || current.submissionDigest?.startsWith("home-plan:")) throw Error("Use the original plan review to change its purpose.");
+    if(connectedPreview() && current.consideration!==consideration) invalidateFictionalReviews("saved-plan",id);
     store.moments[index] = { ...current, consideration,
       ...(current.requestId ? { submittedConsideration: current.submittedConsideration ?? current.consideration } : {}),
     };
@@ -1211,6 +1213,25 @@ export async function reconsiderHomePlan(id:string,basis:string,decision:PlanDec
   });
 }
 
+function activateHomePlan(store:StoreFile,moment:PersonalMoment,day:string) {
+  for(const prior of store.moments) delete prior.homePlan;
+  moment.homePlan={day};
+}
+
+export function savedPlanBinding(moment:PersonalMoment) {
+  return createHash("sha256").update(JSON.stringify([moment.id,moment.createdAt,moment.requestId,moment.description,moment.reflection,moment.url,moment.consideration])).digest("hex");
+}
+
+export async function activateSavedPlan(id:string,binding:string,day:string) {
+  requireConnectedPreview();
+  if(!eligiblePlanDay(day,relationshipToday())) throw Error("Choose a date in the next 14 days.");
+  await mutateStore(store=>{
+    const moment=store.moments.find(m=>m.id===id);
+    if(!moment || moment.homePlan || moment.selectedEvent || moment.submissionDigest || moment.consideration!=="private" || savedPlanBinding(moment)!==binding) throw Error("This saved moment changed.");
+    activateHomePlan(store,moment,day);
+  });
+}
+
 export async function saveHomePlan(requestId:string, description:string, day:string) {
   requireConnectedPreview();
   validateSubmissionId(requestId);
@@ -1223,8 +1244,7 @@ export async function saveHomePlan(requestId:string, description:string, day:str
       if (prior.description!==moment.description || prior.submissionDigest!==moment.submissionDigest) throw Error("Plan selection changed.");
       return prior.id;
     }
-    for (const priorPlan of store.moments) delete priorPlan.homePlan;
-    moment.homePlan={day};
+    activateHomePlan(store,moment,day);
     store.moments.push(moment);
     return moment.id;
   });

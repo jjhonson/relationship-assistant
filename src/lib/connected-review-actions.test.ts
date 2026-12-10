@@ -6,7 +6,9 @@ import { randomUUID } from "node:crypto";
 import { connectedContextFixture } from "../../fixtures/connected-context";
 import {introductionOptions} from "./private-introduction";
 import {reviewIntroduction,closeIntroduction,dismissIntroduction} from "../app/moments/introduction-actions";
-import { authorizePlan } from "../app/home/plan-actions";
+import {handleDialogueTurn} from "./dialogue-turn";
+import {dialogueInputLabel} from "./dialogue-input-label";
+import { authorizePlan,authorizeSavedPlan,keepSavedPlanPrivate } from "../app/home/plan-actions";
 import { saveHomePlan,retireHomePlan,recordPlanDecision,homeAttention,listPersonalMoments,listRelationships,upcomingCalendarMeeting,setPersonalMomentConsideration,reconsiderHomePlan,privatePreparationContext } from "./relationship-store";
 import { homeOpportunityToken } from "./home-opportunity-feedback";
 import { reviewCalendarPermission,connectCalendarForPreparation,refreshConnectedCalendar,disconnectConnectedCalendar,cancelCalendarPermission,withdrawSelectedCalendar,refreshSelectedCalendar,saveSelectedCalendar,disconnectSelectedCalendar } from "../app/home/calendar-actions";
@@ -27,6 +29,37 @@ beforeEach(async()=>{
   for(const [k,v] of Object.entries({NODE_ENV:"development",RA_DATASET_MODE:"fictional",RA_STORAGE_BACKEND:"json",RA_RELEASE_PREVIEW:"fictional",RA_CONNECTED_CONTEXT_FIXTURE:"yes"})) vi.stubEnv(k,v);
 });
 afterEach(async()=>{vi.useRealTimers();vi.unstubAllEnvs();jar.clear();process.chdir(initial);await rm(folder,{recursive:true,force:true});});
+it("preserves authored words and requires a current, single-use permission for the existing saved Moment",async()=>{
+  const text="I'm organizing a neighborhood seed exchange.",submissionId=randomUUID();
+  const request={text,submissionId,dialogue:{awaiting:"Remember something" as const}};
+  expect(dialogueInputLabel(text,{privateNote:true})).toBe(text);
+  for(const protectedText of ["I'm organizing a secret exchange.","I liked the code 120193.","I liked a book. Forwarded from Gia.","I enjoyed my password manager.","I liked the draft\nFrom: Ana"]){
+    expect(dialogueInputLabel(protectedText,{privateNote:true})).not.toBe(protectedText);
+  }
+  for(const input of [{pasted:true},{file:true},{photo:true}]) expect(dialogueInputLabel(text,{privateNote:true,...input})).not.toBe(text);
+  const save=()=>handleDialogueTurn(request,[],"2026-12-09",()=>{});
+  const receipt=await save();
+  if(!receipt || !("planOffer" in receipt) || !receipt.planOffer) throw Error("Missing saved plan review");
+  const {handle}=receipt.planOffer;
+  const rows=()=>listPersonalMoments().then(all=>all.filter(m=>m.requestId===submissionId));
+  const [saved]=await rows(); expect(saved.homePlan).toBeUndefined();
+  expect(receipt.destination).toContain("#moment-"+saved.id);
+  await expect(authorizeSavedPlan(handle,"2026-12-11",false)).rejects.toThrow();
+  await expect(authorizeSavedPlan("invented","2026-12-11",true)).rejects.toThrow();
+  await authorizeSavedPlan(handle,"2026-12-11",true);
+  expect((await rows())[0].homePlan?.day).toBe("2026-12-11");
+  await retireHomePlan(saved.id,"2026-12-11");
+  await expect(authorizeSavedPlan(handle,"2026-12-11",true)).rejects.toThrow();
+  expect(await save()).toMatchObject({destination:receipt.destination,planOffer:undefined});
+  expect(await rows()).toHaveLength(1);
+  expect((await rows())[0].homePlan).toBeUndefined();
+  const other=await handleDialogueTurn({...request,submissionId:randomUUID(),text:"I am visiting Oslo."},[],"2026-12-09",()=>{});
+  if(!other || !("planOffer" in other) || !other.planOffer) throw Error("Missing other plan review");
+  await keepSavedPlanPrivate(other.planOffer.handle);
+  await expect(authorizeSavedPlan(other.planOffer.handle,"2026-12-11",true)).rejects.toThrow();
+  vi.stubEnv("RA_DATASET_MODE","personal");
+  await expect(authorizeSavedPlan(handle,"2026-12-11",true)).rejects.toThrow(/isolated/);
+});
 it("guards direct invocation, verifies the currently rendered basis and never records contact on feedback",async()=>{
   expect((await homeAttention("Owner")).opportunities).toEqual([]);
   await expect(authorizePlan(randomUUID(),new FormData())).rejects.toThrow(/whether/);

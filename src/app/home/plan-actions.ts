@@ -1,9 +1,9 @@
 "use server";
 
-import { requireFictionalOrigin } from "@/lib/fictional-review";
+import { getFictionalReview, requireFictionalOrigin } from "@/lib/fictional-review";
 import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
-import { reconsiderHomePlan, recordPlanDecision, retireHomePlan, saveHomePlan } from "@/lib/relationship-store";
+import { activateSavedPlan, reconsiderHomePlan, recordPlanDecision, retireHomePlan, saveHomePlan } from "@/lib/relationship-store";
 import type { PlanDecision } from "@/lib/connected-plan";
 
 export async function authorizePlan(requestId:string, form:FormData) {
@@ -13,6 +13,19 @@ export async function authorizePlan(requestId:string, form:FormData) {
   revalidatePath("/moments");
   revalidatePath("/");
   redirect("/");
+}
+
+export async function authorizeSavedPlan(handle:string,day:string,approved:boolean) {
+  if(approved!==true) throw Error("Choose whether Home may use this plan.");
+  const offer=await getFictionalReview<{id:string;binding:string}>("saved-plan",handle);
+  const {id,binding}=offer.take();
+  await activateSavedPlan(id,binding,day);
+  revalidatePath("/moments");
+  revalidatePath("/");
+}
+
+export async function keepSavedPlanPrivate(handle:string) {
+  (await getFictionalReview("saved-plan",handle)).take();
 }
 
 export async function cancelPlan(id:string,day:string) {
