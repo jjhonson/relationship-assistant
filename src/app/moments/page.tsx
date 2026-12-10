@@ -94,7 +94,7 @@ export default async function MomentsPage({
                 <p className="text-xs font-medium text-stone-500">
                   Saved {homeInteractionDate(captureLocalDay(moment.createdAt))}
                   {" · "}
-                  {moment.consideration === "private" ? "Private moment" : "Eligible for optional private matching"}
+                  {moment.homePlan ? "Your upcoming plan" : moment.consideration === "private" ? "Private moment" : "Eligible for optional private matching"}
                 </p>
                 <p className="mt-2 whitespace-pre-wrap text-sm font-medium text-stone-900">{moment.description}</p>
                 {connectedPreview() && moment.homePlan && <form action={cancelPlan.bind(null,moment.id,moment.homePlan.day)}>
@@ -112,7 +112,7 @@ export default async function MomentsPage({
                     Open saved reference ↗
                   </a>
                 )}
-                <form action={changeMomentConsideration.bind(null, moment.id)} className="mt-3">
+                {!moment.submissionDigest?.startsWith("home-plan:") && <form action={changeMomentConsideration.bind(null, moment.id)} className="mt-3">
                   <input type="hidden" name="consideration"
                     value={moment.consideration === "private" ? "consider-people" : "private"} />
                   <button type="submit" className="text-xs font-medium text-stone-700 hover:underline">
@@ -120,7 +120,7 @@ export default async function MomentsPage({
                       ? "Allow private connection review for this moment"
                       : "Keep private (disable future connection reviews)"}
                   </button>
-                </form>
+                </form>}
                 {moment.consideration === "consider-people" && (
                   <MomentPeopleReview momentId={moment.id} />
                 )}

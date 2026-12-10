@@ -126,6 +126,14 @@ it("rejects a swapped actor and omits a definite outcome attributed to Rowan's c
   expect(()=>selectedObservations({observations:[{...row,turn:455}]},hour,"Rowan")).toThrow();
 });
 
+it("rejects the actual read-aloud misattribution at turn 272 while retaining the first-person account at 275",()=>{
+  const result=selectedObservations({observations:[
+    {turn:272,kind:"Project update",topic:"Ferry walks",value:"Making a folding sound map of the ferry walks"},
+    {turn:275,kind:"Owner project",topic:"",value:"a pocket sound map of the ferry walks"},
+  ]},hour,"Rowan");
+  expect(result.extraction.activeThreads).toEqual([]);
+  expect(result.owner).toEqual([{kind:"Project",value:"a pocket sound map of the ferry walks"}]);
+});
 it("withholds a reattributed story and confidential material while keeping the other speaker’s own plan",()=>{
   const turns=[
     {actor:"them" as const,text:"I taught the route mapping class in Lisbon."},

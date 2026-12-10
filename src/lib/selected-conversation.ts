@@ -84,6 +84,8 @@ export function selectedObservations(raw:unknown, turns:SelectedTurn[], personLa
     // nouns ("that was my colleague, not me"). Decline earlier claims from
     // that speaker when the precise scope of the correction is unknown.
     const reattribution=/\b(?:that (?:was|wasn['’]t) (?:my (?:friend|sister|brother|colleague|neighbor)|me)\b|not (?:my experience|me)(?:[.!?,]|$)|I (?:misspoke|take that back)|I was (?:quoting|retelling)|correction[:,])/i;
+    const nextOwn=turns.slice(row.turn+1,row.turn+5).find(t=>t.actor===turn.actor);
+    if (nextOwn && /\b(?:that was yours|that was your (?:story|project)|I was reading .* aloud)\b/i.test(nextOwn.text)) continue;
     if (reattribution.test(turn.text) || turns.slice(row.turn+1).some(t=>t.actor===turn.actor && reattribution.test(t.text))) continue;
     if (/\b(?:off the record|between us|in confidence|keep this private|medical invoice|diagnosis)\b/i.test(turn.text)) continue;
     const dated=kind==="Project update" || kind==="Tentative plan";

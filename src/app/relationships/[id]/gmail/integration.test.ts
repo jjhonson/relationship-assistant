@@ -148,7 +148,7 @@ describe("fictional end-to-end Gmail review and memory import", () => {
     expect(withdrawn.openLoops).toEqual(updated.openLoops);
     const fresh = await preparePersonGmailReview(person.id, [contact], true);
     if (fresh.kind !== "review") throw Error("Expected fresh approval for removed message");
-    expect(fresh.review.messages).toEqual([{subject:"Catch up",day:"2025-10-18", direction:"sent"}]);
+    expect(fresh.review.messages).toEqual([{messageId:"delivery",subject:"Catch up",day:"2025-10-18", direction:"sent"}]);
     expect(await importPersonGmailReview(person.id, fresh.review.token, true, true)).toMatchObject({saved:1});
     const restored = (await getRelationship(person.id))!;
     expect(restored.openLoops).toEqual(updated.openLoops);

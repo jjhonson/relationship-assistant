@@ -1,6 +1,6 @@
 # One selected conversation to relationship memory
 
-The owner can review an existing one-to-one relationship, see an earlier receipt or possible same-day overlap, then authorize interpretation and saving together. The offer names the meeting, person, day, range, turn count, withheld-turn count (when applicable) and model. **Choose another meeting** or **Close review and disconnect** leaves the review. After saving, the receipt links to the retained interpretation. The person's portrait and preparation use dated evidence. **Moments → Your world** holds the owner's observations and allows a correction. The original source can be withdrawn through **Review local removal**.
+The owner can review an existing one-to-one relationship, see an earlier receipt or possible same-day overlap, then authorize interpretation and saving together. The offer names the meeting, person, day, range, turn count, withheld-turn count (when applicable) and model. **Choose another meeting** or **Close review and disconnect** leaves the review. After saving, the receipt links to the retained interpretation. **Import another conversation** returns to selection, exact replay opens the existing receipt and **Done** returns to Home. The person's portrait and preparation use dated evidence. **Moments → Your world** holds the owner's observations and allows a correction. The original source can be withdrawn through **Review local removal**.
 
 ## What was exercised
 

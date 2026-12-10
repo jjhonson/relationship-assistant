@@ -23,6 +23,7 @@ The launcher verifies its own Git blob, exports the specified commit into a temp
 
 | Mode | What the fixture exercises | Browser check |
 | --- | --- | --- |
+| `connected-context` | One authorized upcoming plan, optional calendar preparation, two mailboxes and a workshop memory | [Integrated rehearsal](../scripts/connected-context-acceptance.py) |
 | `people-map` | Thirteen people with recorded, possible and unresolved homes | [People map](../scripts/people-map-acceptance.py) · [Expected coverage](geography.md#fictional-acceptance) |
 | `full` (default) | People, directory filters, map, commitments, correction and lost acknowledgement | [General preview](../scripts/preview-acceptance.py) |
 | `granola-read-only` | Meeting metadata review | [Read-only pilot](../scripts/granola-pilot-acceptance.py) |
@@ -31,6 +32,21 @@ The launcher verifies its own Git blob, exports the specified commit into a temp
 | `relationship-depth` | Cross-channel evidence, sparse records and two same-day receipts | [Relationship depth](../scripts/relationship-depth-acceptance.py) · [Historical receipts](../scripts/historical-evidence-acceptance.py) |
 
 Browser checks need Python Playwright and Chromium. For the integrated rehearsal, use the sequence and expected observations in [relationship depth](product/relationship-depth-outcomes.md). Each fresh release preview can be discarded and recreated.
+
+## Connected-context owner rehearsal
+
+Start a fresh `connected-context` preview with the local launcher and full reviewed SHA. The named mode uses the existing loopback supervisor on port 3002. The Mac launcher retains its existing mode list. For automated rehearsal run `python3 -B scripts/connected-context-acceptance.py` against a fresh preview.
+
+1. Open Home. Luz, Rowan, Kit and a long-name record are already in People. Home should say “Nothing worth suggesting yet.”
+2. In Moments, open **Use an upcoming plan on Home**, enter **I am visiting Lisbon**, select a date in the next 14 days and authorize. Inspect Luz’s tram accessibility workshop and dated plan via the question-mark button. Prepare, return to Home and choose a response. Reload, then withdraw the plan in Moments. For a correction, save a replacement plan. Only the latest authorized plan is active.
+3. On Home choose **Review a fictional calendar**, select the studio account and calendar and refresh. Select Rowan’s workshop. Prepare from the upcoming entry. Switch the fictional schedule to rescheduled and refresh, then review the new time. Try cancelled or partial. Disconnect to withdraw the receipts. Private and unidentified invitees stay out of People.
+4. Open Rowan’s **Import from Gmail**. Try expired archive access and cancel. Review both accounts, inspect recent and historical headers and held possible copies, then explicitly allow the selected fictional bodies and simulated interpretation. Inspect saved receipts by account. Repeat to check deduplication.
+5. Select **Harbor listening workshop** in Granola, then approve the fictional interpretation. Its short takeaways omit the photograph technique. Reopen the receipt, or choose **Done**. Authorize **I am planning a listening class** in Moments. Prepare with Rowan and inspect the dated paraphrase about showing the photograph after listening. Compare Kit’s sparse preparation. Remove the workshop source and refresh Home.
+6. Exercise the keyboard and the two viewport widths in the browser rehearsal. Open the long name, filter People, use the map to enter an unrecognized city and retry with Boulder, CO. Reopen Moments and Home. The local JSON and review handles belong to this disposable preview.
+
+The controlled judgment recognizes two intent families and exact supported work observations. The frozen cases yielded two useful matches, fifteen correct silences, no spurious matches and one missed opportunity (“the Portuguese capital”). This counts the labeled Lisbon controls and the workshop case, not real-world accuracy. A tie, unclear speaker, insufficient evidence or superseding work information yields silence. Relevance is limited to one plan within 14 days and evidence within 180 days. At 20, 100 and 250 managed people the matcher visits 20, 100 and 250 records, respectively, and presents one candidate; there are zero providers, model requests or person-pair comparisons in that read. It abstains beyond 250 people or for a record with over 128 facts or 256 sources. The dated workshop rehearsal depends on the November 30, 2026 fixture staying inside the evidence window. The Lisbon example uses the seed date.
+
+The introduction design test checks two explicitly selected people with complementary workshop needs, two independent sources, reversed-pair suppression and refused private material. A usable introduction flow still needs separate permissions for each person’s context, refreshed evidence and owner review of any proposed disclosure. [Design example](../fixtures/introduction-design.test.ts)
 
 ## Development Codespace lifecycle
 
