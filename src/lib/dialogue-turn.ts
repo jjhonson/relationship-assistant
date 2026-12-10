@@ -1,5 +1,5 @@
 import {authoredMoment} from "./authored-moment";
-import {connectedPreview} from "./connected-plan";
+import {connectedPreview,eligiblePlanDay} from "./connected-plan";
 import {newFictionalReview} from "./fictional-review";
 import { clarifiedName, addPattern, personalNote, prepPattern, starterFor, starterQuestions, type DialogueContext } from "./dialogue-intents";
 import { localAnswer, prepareConversation } from "./dialogue-recall";
@@ -119,10 +119,12 @@ export async function handleDialogueTurn(input:Input, people:RelationshipRecord[
     const authored=authoredMoment(note,input.pasted);
     const message=authored ? (authored.plan?"I’ve saved your plan for ":"I’ve saved your memory of ")+authored.subject+" in Moments." : "Saved your moment.";
     let planOffer;
-    if(connectedPreview() && authored?.plan && !saved.replayed && !saved.submissionDigest && saved.consideration==="private") {
+    const timing=authored?.timing;
+    const statedDay=timing==="today" ? today : timing==="tomorrow" ? new Date(Date.parse(today)+86400000).toISOString().slice(0,10) : timing;
+    if(connectedPreview() && authored?.plan && (!statedDay || eligiblePlanDay(statedDay,today)) && !saved.replayed && !saved.submissionDigest && saved.consideration==="private") {
       // A failed optional review must not change the receipt for an already saved note.
       const handle=await newFictionalReview("saved-plan",{id:saved.id,binding:savedPlanBinding(saved)}).catch(()=>null);
-      if(handle) planOffer={handle,today,lastDay:new Date(Date.parse(today)+14*86400000).toISOString().slice(0,10)};
+      if(handle) planOffer={handle,today,statedDay,lastDay:new Date(Date.parse(today)+14*86400000).toISOString().slice(0,10)};
     }
     return {state:"saved" as const,destination:"/moments?saved="+encodeURIComponent(saved.id)+"#moment-"+encodeURIComponent(saved.id),
       relatedMoment:saved.relatedMoment,message,planOffer};

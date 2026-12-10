@@ -1151,14 +1151,15 @@ function reviewedMeetings(store:StoreFile,personId?:string) {
         moment.submissionDigest!==calendarGrantTag(store.calendarPreparation.id) || !freshCalendarCoverage(store.calendarPreparation))) return [];
     if (!event || event.needsRefresh || (personId && event.personId!==personId) || Date.parse(event.start)<=Date.now() ||
         !calendarIdentityCurrent(event,store.relationships,relationshipToday())) return [];
-    return [{event,id:moment.id,createdAt:moment.createdAt,personLabel:store.relationships.find(p=>p.id===event.personId)!.personLabel}];
+    const checkedAt=moment.submissionDigest?.startsWith("calendar-grant:") ? store.calendarPreparation!.refreshedAt : null;
+    return [{event,id:moment.id,checkedAt:checkedAt??moment.createdAt,personLabel:store.relationships.find(p=>p.id===event.personId)!.personLabel}];
   }).sort((a,b)=>a.event.start.localeCompare(b.event.start));
 }
 
 function calendarParagraph(meeting:ReturnType<typeof reviewedMeetings>[number]):PreparationParagraph {
-  const {event,id,personLabel}=meeting, observedAt=captureLocalDay(meeting.createdAt);
+  const {event,id,personLabel}=meeting, observedAt=captureLocalDay(meeting.checkedAt);
   return {meetingWhen:calendarWhen(event),text:"You’re scheduled to meet "+personLabel+" for "+event.title+" on "+calendarWhen(event)+".",
-    evidence:[{id,label:"Reviewed calendar entry",value:event.title,observedAt,relationshipId:event.personId,
+    evidence:[{id,label:"Reviewed calendar entry",value:event.title,status:calendarWhen(event),observedAt,relationshipId:event.personId,
       sources:[{id,source:"calendar",observedAt,label:event.calendar+" calendar",href:"/moments#moment-"+id}]}]};
 }
 

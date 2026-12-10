@@ -149,11 +149,14 @@ def check(browser, width, captures):
         visible = answer.inner_text()
         assert "book the studio and send the field guide" in visible
         assert "interview notes" not in visible
-        closed_sources()
+        evidence = answer.get_by_role("button", name=re.compile("Evidence for")).first
+        expect(evidence).to_have_attribute("aria-expanded", "false")
+        expect(answer.get_by_role("link", name="View saved memory")).to_have_count(0)
         screenshot("preparation")
-        answer.locator("summary").press("Enter")
-        expect(answer.get_by_role("link").first).to_be_visible()
-        answer.get_by_role("link").first.click()
+        evidence.press("Enter")
+        source = answer.get_by_role("region",name="Why I know this").get_by_role("link",name="View saved memory").first
+        expect(source).to_be_visible()
+        source.click()
         expect(page.get_by_role("heading", name="Saved evidence")).to_be_visible()
         page.get_by_role("button", name=re.compile("Resume Home conversation")).click()
         expect(answer).to_contain_text("book the studio")

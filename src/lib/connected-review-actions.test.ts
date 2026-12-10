@@ -64,6 +64,16 @@ it("preserves authored words and requires a current, single-use permission for t
   vi.stubEnv("RA_DATASET_MODE","personal");
   await expect(authorizeSavedPlan(handle,"2026-12-11",true)).rejects.toThrow(/isolated/);
 });
+it("uses an explicit calendar day without assigning permission or guessing an ambiguous date",async()=>{
+  const save=(text:string)=>handleDialogueTurn({text,submissionId:randomUUID(),dialogue:{awaiting:"Remember something"}},[],"2026-12-09",()=>{});
+  const dated="I’m going to host a reading on 2026-12-13!";
+  expect(dialogueInputLabel(dated,{privateNote:true})).toBe(dated);
+  expect(await save(dated)).toMatchObject({planOffer:{statedDay:"2026-12-13"}});
+  expect(await save("I am hosting a reading tomorrow.")).toMatchObject({planOffer:{statedDay:"2026-12-10"}});
+  expect(await save("I am hosting a reading next week.")).toMatchObject({planOffer:{statedDay:undefined}});
+  expect(await save("I am hosting a reading on 2027-02-01.")).toMatchObject({planOffer:undefined});
+  expect((await listPersonalMoments()).some(m=>m.homePlan)).toBe(false);
+});
 it("ends a saved plan review when its purpose changes, even after a return to private",async()=>{
   const request={text:"I am hosting a film night.",submissionId:randomUUID(),dialogue:{awaiting:"Remember something" as const}};
   const receipt=await handleDialogueTurn(request,[],"2026-12-09",()=>{});
@@ -88,7 +98,13 @@ it("withholds a changed source when reopening a claim and binds the date tile's 
   vi.setSystemTime(+now+86400001);
   expect((await calendarHomeView()).expired).toBe(true);
   expect(await currentPreparationEvidence(rowan,digest,second.id)).toBe(false);
-  await disconnectConnectedCalendar(grant,1);
+  await refreshConnectedCalendar(grant,1,"rescheduled");
+  const revised=(await calendarHomeView()).meetings[0];
+  expect(revised.id).toBe(meetings[0].id);
+  expect(revised.calendarEvidence[0].observedAt).toBe("2026-12-10");
+  const previousBasis=createHash("sha256").update(evidenceBasis(meetings[0].calendarEvidence)).digest("hex");
+  expect(await currentPreparationEvidence(rowan,previousBasis,revised.id)).toBe(false);
+  await disconnectConnectedCalendar(grant,2);
   expect(await currentPreparationEvidence(rowan,digest,second.id)).toBe(false);
 });
 it("guards direct invocation, verifies the currently rendered basis and never records contact on feedback",async()=>{

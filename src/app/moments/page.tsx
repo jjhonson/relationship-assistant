@@ -86,7 +86,7 @@ export default async function MomentsPage({
           <ol className="mt-4 grid items-start gap-4 sm:grid-cols-2">
             {moments.map((moment) => moment.selectedEvent ? <li key={moment.id} id={"moment-"+moment.id} className="ra-tile p-5">
               <strong>{moment.description}</strong><p>Selected calendar plan · {calendarWhen(moment.selectedEvent)}</p>
-              <p>{moment.selectedEvent.account} · {moment.selectedEvent.calendar} · checked {homeInteractionDate((standing(moment.submissionDigest)?.refreshedAt ?? moment.createdAt).slice(0,10))}</p>
+              <p>{moment.selectedEvent.account} · {moment.selectedEvent.calendar} · checked {homeInteractionDate(captureLocalDay(standing(moment.submissionDigest)?.refreshedAt ?? moment.createdAt))}</p>
               <p>{moment.selectedEvent.needsRefresh || (standing(moment.submissionDigest) && !freshCalendarCoverage(calendarGrant!)) ? "Changed or unverified. Review again before preparation." : "Scheduled. Attendance is unconfirmed."}</p>
               {connectedPreview() && <form action={withdrawSelectedCalendar.bind(null,moment.id)}><button className="underline">Remove calendar plan</button></form>}
             </li> : (
