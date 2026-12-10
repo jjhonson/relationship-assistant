@@ -15,7 +15,7 @@ export type HomeOpportunity = {
   context: string;
   observedAt: string;
   evidence: (ConnectionEvidence & {href?: string})[];
-  kind: "commitment" | "cadence" | "role-update";
+  kind: "commitment" | "cadence" | "role-update" | "plan-connection";
 };
 
 /** Treat malformed or impossible interaction dates as unknown. */

@@ -38,6 +38,7 @@ import { buildConnectionCandidates, dismissConnectionCandidate } from "./connect
 import { applyCadencePreference, dismissCadenceCycle, relationshipToday } from "./relationship-cadence";
 import { earlierRoleIntention, roleEventHref, roleOpportunities, type RoleAcceptance } from "./role-acceptance";
 import { selectHomeOpportunities } from "./home-view";
+import { connectedPreview, eligiblePlanDay, requireConnectedPreview, selectPlanConnection, type PlanDecision } from "./connected-plan";
 import { homeOpportunityToken, applyHomeOpportunityFeedback, applyHomeDismissalFollowup, homeDismissalReceipt, type HomeFeedbackDecision, type HomeDismissalReceipt, type HomeDismissalFollowup } from "./home-opportunity-feedback";
 import { looksLikePastedConversation } from "./conversational-capture";
 import { applyPersonImportMemory, assessPersonImportMemory, hasPersonImportAddressConflict, type PersonImportMemoryInput } from "./gmail/person-import-memory";
@@ -1028,7 +1029,51 @@ export async function retractRoleUpdate(id: string) {
 
 export async function homeAttention(userLabel: string, forRender = false) {
   const store = forRender ? await readRenderStore() : await readStore();
-  return {people:store.relationships, opportunities:selectHomeOpportunities(store.relationships,userLabel,3,relationshipToday(),store.roleAcceptances)};
+  const today = relationshipToday();
+  const ordinary = selectHomeOpportunities(store.relationships,userLabel,3,today,store.roleAcceptances);
+  const plan = connectedPreview() ? selectPlanConnection(store.moments,store.relationships,today).item : null;
+  return {people:store.relationships, opportunities:plan ? [plan,...ordinary.filter(i=>i.relationshipId!==plan.relationshipId)].slice(0,3) : ordinary};
+}
+
+export async function saveHomePlan(requestId:string, description:string, day:string) {
+  requireConnectedPreview();
+  validateSubmissionId(requestId);
+  if (!requestId || !eligiblePlanDay(day,relationshipToday()) || description.length>140) throw Error("Choose a short plan within the next 14 days.");
+  const moment=createPersonalMoment({description,requestId,submissionDigest:"home-plan:"+day});
+  return mutateStore(store=>{
+    checkSubmissionScope(store,requestId,"moment");
+    const prior=store.moments.find(m=>m.requestId===requestId);
+    if (prior) {
+      if (prior.description!==moment.description || prior.submissionDigest!==moment.submissionDigest) throw Error("Plan selection changed.");
+      return prior.id;
+    }
+    for (const priorPlan of store.moments) delete priorPlan.homePlan;
+    moment.homePlan={day};
+    store.moments.push(moment);
+    return moment.id;
+  });
+}
+
+export async function retireHomePlan(id:string, day:string) {
+  requireConnectedPreview();
+  await mutateStore(store=>{
+    const moment=store.moments.find(m=>m.id===id);
+    if (moment?.homePlan?.day!==day || !moment?.homePlan) throw Error("The plan changed.");
+    delete moment.homePlan;
+  });
+}
+
+export async function recordPlanDecision(token:string, decision:PlanDecision) {
+  requireConnectedPreview();
+  if (!["not-relevant","incorrect","acted","later"].includes(decision)) throw Error("Unknown response.");
+  await mutateStore(store=>{
+    const today=relationshipToday();
+    const current=selectPlanConnection(store.moments,store.relationships,today).item;
+    const person=store.relationships.find(p=>p.id===current?.relationshipId);
+    if (!person || !current || homeOpportunityToken(person,current)!==token) throw Error("The supporting evidence changed.");
+    const plan=store.moments.find(m=>m.id===current.id)!.homePlan!;
+    plan.feedback={basis:current.basisId,decision,day:today};
+  });
 }
 
 /** Compare the displayed observation before changing it, including on CAS

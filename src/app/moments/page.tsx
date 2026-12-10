@@ -1,4 +1,7 @@
 import { AskHere } from "../ConversationEntry";
+import PlanForm from "./PlanForm";
+import { cancelPlan } from "../home/plan-actions";
+import { connectedPreview } from "@/lib/connected-plan";
 import { homeInteractionDate } from "@/lib/home-view";
 import { captureLocalDay } from "@/lib/capture-calendar";
 import {roleIntention} from "@/lib/meeting-observations";
@@ -27,6 +30,7 @@ export default async function MomentsPage({
         <AskHere>Add a moment</AskHere>
       </header>
 
+      {connectedPreview() && <PlanForm/>}
       {events.length > 0 && <section aria-label="Role updates">
         <h2 className="ra-section-title">Role updates</h2>
         {events.map(event => <article id={"role-update-"+event.id} key={event.id} className="ra-tile p-4 mt-2">
@@ -86,6 +90,10 @@ export default async function MomentsPage({
                   {moment.consideration === "private" ? "Private moment" : "Eligible for optional private matching"}
                 </p>
                 <p className="mt-2 whitespace-pre-wrap text-sm font-medium text-stone-900">{moment.description}</p>
+                {connectedPreview() && moment.homePlan && <form action={cancelPlan.bind(null,moment.id,moment.homePlan.day)}>
+                  <p>Planned for {homeInteractionDate(moment.homePlan.day)} · authorized for Home</p>
+                  <button className="ra-inline-link underline">Cancel plan and withdraw suggestion</button></form>}
+                {moment.submissionDigest?.startsWith("home-plan:") && !moment.homePlan && <p>Plan withdrawn from Home</p>}
                 {moment.reflection && (
                   <p className="mt-2 whitespace-pre-wrap text-sm text-stone-700">
                     <strong>What it meant to you:</strong> {moment.reflection}
