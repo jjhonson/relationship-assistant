@@ -7,7 +7,8 @@ import Link from "next/link";
 import { notFound } from "next/navigation";
 import { updateRelationshipIntention, updateRelationshipLabels } from "../actions";
 import { correctRelationshipName, dismissInferredConnection } from "../capture-actions";
-import { renderPersonDetail } from "@/lib/relationship-store";
+import { calendarWhen } from "@/lib/selected-calendar";
+import { renderPersonDetail, upcomingCalendarMeeting } from "@/lib/relationship-store";
 import type { RelationshipContextValue, RelationshipRoleValue } from "@/lib/inference-benchmark";
 import { relationshipIntentionModes } from "@/lib/relationship-record";
 import ConnectionSubjectsReview from "./ConnectionSubjectsReview";
@@ -61,10 +62,10 @@ export default async function RelationshipDetailPage({
   searchParams,
 }: {
   params: Promise<{ id: string }>;
-  searchParams: Promise<{ editConflict?: string; meetingSaved?: string; labels?: string; intention?: string; name?: string; memorySaved?: string; contactUpdated?: string; review?: string; evidence?: string; claim?: string }>;
+  searchParams: Promise<{ editConflict?: string; meetingSaved?: string; labels?: string; intention?: string; name?: string; memorySaved?: string; contactUpdated?: string; review?: string; evidence?: string; claim?: string; prepare?: string }>;
 }) {
   const { id } = await params;
-  const { editConflict, meetingSaved, labels, intention, name, memorySaved, contactUpdated, review, evidence, claim } = await searchParams;
+  const { editConflict, meetingSaved, labels, intention, name, memorySaved, contactUpdated, review, evidence, claim, prepare } = await searchParams;
   const data = await renderPersonDetail(id);
   if (!data) notFound();
   const {person:storedRelationship,capturedNotes,journeys,connectedPeople,sharedHouseholdContext} = data;
@@ -91,6 +92,7 @@ export default async function RelationshipDetailPage({
   }).format(new Date());
   const contactFields = relationshipContactFields(relationship, today, localCityLookup);
   const primaryContact = contactFields.filter(field=>(field.label === "Email" || field.label === "Phone") && field.primary);
+  const upcoming = await upcomingCalendarMeeting(id);
   const preparation = prepareConversation(relationship,capturedNotes,today);
   const homeField = contactFields.find(field=>field.label==="Location");
   const homeLocation = homeField?.primary;
@@ -218,16 +220,21 @@ export default async function RelationshipDetailPage({
         </details>
       </section>}
 
-      {preparation.evidence.length > 0 && <details className="ra-history">
+      <details id="preparation" open={prepare==="1"} className="ra-history">
         <summary>Prepare for a conversation</summary>
-        <div className="mt-3 space-y-3 text-sm">{preparation.message.split("\n\n").map((paragraph,index)=><p key={index}>{paragraph}</p>)}</div>
-        <ul aria-label="Preparation evidence" className="mt-3 flex flex-wrap gap-x-4 gap-y-2 text-sm">
-          {Array.from(new Map(preparation.evidence.flatMap(item=>item.sources).map(source=>[source.id ?? source.href,source])).values()).map(source=>
-            (source.href || source.id) && <li key={source.id ?? source.href}>
-              <Link className="ra-inline-link underline" href={source.href || savedEvidenceHref(id,source.id!)}>{source.label} · {homeInteractionDate(source.observedAt)}</Link>
-            </li>)}
-        </ul>
-      </details>}
+        {upcoming && <p className="mt-3">Your calendar has {upcoming.event.title} planned for {calendarWhen(upcoming.event)}.{" "}
+          <Link className="underline" href={"/moments#moment-"+upcoming.id}>Reviewed calendar entry</Link></p>}
+        {data.connectionPlan && <div className="mt-3"><strong>{data.connectionPlan.topic}</strong>
+          <p>{data.connectionPlan.context}</p>{data.connectionPlan.evidence.map(s=><Link key={s.id} className="block text-sm underline"
+            href={s.href??savedEvidenceHref(id,s.id)}>{s.label} · {homeInteractionDate(s.observedAt)}</Link>)}</div>}
+        <div aria-label="Preparation evidence" className="mt-3 space-y-3 text-sm">
+          {preparation.paragraphs.map((part,index)=><div key={index}><p>{part.text}</p>
+            {part.evidence.length>0 && <details className="ra-answer-sources"><summary>Sources</summary>
+              {part.evidence.flatMap(item=>item.sources.map(source=><p key={item.id+(source.id??source.href)}>
+                <Link className="underline" href={source.href??savedEvidenceHref(id,source.id!,item.claimId)}>{source.label} · {homeInteractionDate(source.observedAt)}</Link>
+              </p>))}</details>}</div>)}
+        </div>
+      </details>
       <ConnectionSubjectsReview
         key={id + ":" + relationship.updatedAt + ":" + (relationship.actionableMemoryFeedback?.length ?? 0) +
           ":" + (relationship.dismissedConnectionSubjects?.length ?? 0)}

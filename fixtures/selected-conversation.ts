@@ -41,7 +41,9 @@ export const hourObservations=[
   {turn:0,kind:"Work experience",topic:"",value:"Teaching interviewers to leave silence after questions"},
   {turn:275,kind:"Owner project",topic:"",value:"a pocket sound map of the ferry walks"},
   {turn:450,kind:"Tentative plan",topic:"the listening booth",value:"Might try the library room in January if available"},
-  {turn:455,kind:"Promise",topic:"",value:"bring the folding map"}
+  {turn:455,kind:"Promise",topic:"",value:"bring the folding map"},
+  {turn:380,kind:"Work experience",topic:"",value:"Counts echoes on one hand under the table"},
+  {turn:404,kind:"Work experience",topic:"",value:"Saves the complete photograph for after the listening exercise"}
 ];
 export function fixtureModelPost(body:string) {
   const request=JSON.parse(body), {day,turns}=JSON.parse(request.input);

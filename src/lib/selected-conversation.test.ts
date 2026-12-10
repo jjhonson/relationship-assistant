@@ -126,6 +126,23 @@ it("rejects a swapped actor and omits a definite outcome attributed to Rowan's c
   expect(()=>selectedObservations({observations:[{...row,turn:455}]},hour,"Rowan")).toThrow();
 });
 
+it("withholds a reattributed story and confidential material while keeping the other speaker’s own plan",()=>{
+  const turns=[
+    {actor:"them" as const,text:"I taught the route mapping class in Lisbon."},
+    {actor:"me" as const,text:"I am building a folding sound map for a workshop."},
+    {actor:"them" as const,text:"Correction: that was my sister, not me."},
+    {actor:"them" as const,text:"Between us, I am planning a studio move."},
+  ];
+  const result=selectedObservations({observations:[
+    {turn:0,kind:"Work experience",topic:"",value:"Taught a Lisbon mapping class"},
+    {turn:1,kind:"Owner project",topic:"",value:"a folding sound map"},
+    {turn:3,kind:"Tentative plan",topic:"Studio move",value:"Planning a studio move"},
+  ]},turns,"Rowan");
+  expect(result.extraction.durableFacts).toEqual([]);
+  expect(result.extraction.activeThreads).toEqual([]);
+  expect(result.owner).toEqual([{kind:"Project",value:"a folding sound map"}]);
+});
+
 it("aborts a stalled model response stream without retry",async()=>{
   const cancel=vi.fn(),send=vi.fn(async()=>new Response(new ReadableStream({cancel})));
   const controller=new AbortController();

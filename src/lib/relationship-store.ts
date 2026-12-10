@@ -244,7 +244,9 @@ export async function renderPersonDetail(id:string) {
   const store = await readRenderStore();
   const person = store.relationships.find(p=>p.id===id);
   if (!person) return null;
+  const plan=connectedPreview() ? selectPlanConnection(store.moments,store.relationships,relationshipToday()).item : null;
   return {person,capturedNotes:capturesFor(store,id),journeys:journeysFor(store,id),
+    connectionPlan:plan?.relationshipId===id ? plan : null,
     connectedPeople:connectionsFor(store,id),sharedHouseholdContext:householdFor(store,id)};
 }
 

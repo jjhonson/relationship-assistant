@@ -7,6 +7,9 @@ import { EventEmitter } from "node:events";
 import { request } from "node:https";
 import { Readable } from "node:stream";
 import { selectedRequest } from "../selected-conversation";
+import { createPersonalMoment } from "../personal-moment";
+import { selectPlanConnection } from "../connected-plan";
+import { conversationTakeaways } from "../conversation-takeaways";
 import { earlier, workshop, fixtureModelPost } from "../../../fixtures/selected-conversation";
 import { selectedPreviewRecords } from "../../../fixtures/selected-preview-records";
 import { fixtureOwner, selectedFixtureTransport } from "./fixture";
@@ -280,7 +283,13 @@ it("saves two complete, paginated workshops on Rowan's timeline and preserves th
   expect(pages()).toHaveLength(30); // Review, pre-transfer and pre-write.
   const person=document.relationships[0],source=person.sources.at(-1)!;
   expect(source.observedAt).toBe(full.day);
-  expect(source.granola!.spans).toHaveLength(1);
+  expect(source.granola!.spans).toHaveLength(3);
+  const hidden=person.durableFacts.find(f=>f.value==="Saves the complete photograph for after the listening exercise")!;
+  expect(source.granola!.spans.some(s=>s.factId===hidden.id)).toBe(true);
+  expect(conversationTakeaways(person,source).some(t=>t.value===hidden.value)).toBe(false);
+  const moment={...createPersonalMoment({description:"I am planning a listening class"},new Date(full.day)),homePlan:{day:"2026-12-08"}};
+  const connection=selectPlanConnection([moment],[person],full.day).item;
+  expect(connection?.evidence[1].href).toContain(encodeURIComponent(hidden.id));
   expect(source.granola!.spans[0].from).toContain("T17:00:00");
   expect(source.ownerObservations).toEqual([{kind:"Project",value:"a pocket sound map of the ferry walks"}]);
   expect(source.granola!.observations?.threads).toEqual([{topic:"the listening booth",state:"Might try the library room in January if available"}]);
@@ -296,6 +305,7 @@ it("saves two complete, paginated workshops on Rowan's timeline and preserves th
   const removal=await reviewGranolaRemoval(person.id,source.id);
   await removeGranolaSource(person.id,source.id,removal.version,()=>{});
   const remaining=document.relationships[0];
+  expect(selectPlanConnection([moment],[remaining],full.day).item).toBeNull();
   expect(remaining.sources.some(s=>s.id===early.id)).toBe(true);
   expect(prepareConversation(remaining,[],full.day).message).toContain("On hold pending a quiet room");
   expect(remaining.sources.flatMap(s=>s.granola?.observations?.promises ?? []).some(p=>p.commitment==="bring the folding map")).toBe(false);
