@@ -1,3 +1,4 @@
+import SavedMomentFocus from "./SavedMomentFocus";
 import { AskHere } from "../ConversationEntry";
 import IntroductionReview from "./IntroductionReview";
 import { introductionOptions } from "@/lib/private-introduction";
@@ -92,6 +93,7 @@ export default async function MomentsPage({
               <li id={"moment-"+moment.id} tabIndex={-1} key={moment.id} className={"ra-tile min-w-0 scroll-mt-4 break-words p-5 target:outline-2 "+(moment.reflection || moment.description.length>360 ? "sm:col-span-2" : "")}>
                 {(params.saved === moment.id || params.updated === moment.id) && (
                   <p className="mb-3 text-sm font-medium text-green-800">
+                    {params.saved===moment.id && <SavedMomentFocus id={moment.id}/>}
                     {params.saved === moment.id ? "Saved this moment." : "Updated how this moment can be considered."}
                   </p>
                 )}

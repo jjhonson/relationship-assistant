@@ -56,7 +56,9 @@ export default function ClaimEvidence({items, label, personId}:{
 }
 
 export function PreparationText({paragraphs,personId}:{paragraphs:{text:string;evidence:AnswerEvidence[]}[];personId?:string}){
-  return <div className="ra-prep-text" aria-label="Preparation evidence">{paragraphs.map((part,index)=>
-    <p key={index}><span>{part.text}</span><ClaimEvidence items={part.evidence} personId={personId}
-      label={part.evidence[0]?.label.toLowerCase()??"this statement"}/></p>)}</div>;
+  return <div className="ra-prep-text" aria-label="Preparation evidence">{paragraphs.map((part,index)=>{
+    const last=part.text.lastIndexOf(" ")+1;
+    return <p key={index}>{part.text.slice(0,last)}<span className="ra-claim-ending">{part.text.slice(last)}
+      <ClaimEvidence items={part.evidence} personId={personId} label={part.evidence[0]?.label.toLowerCase()??"this statement"}/></span></p>;
+  })}</div>;
 }

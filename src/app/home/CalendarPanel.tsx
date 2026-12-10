@@ -13,7 +13,7 @@ export default function CalendarPanel({grant,expired}:{grant:Pick<PreparationGra
     start(async()=>{try {await fn();} catch {setHandle("");setApprove(false);setNotice("The calendar review changed. Reopen settings and try again.");}});
   }
   const needsRefresh=grant && (expired || grant.coverage!=="complete");
-  return <><details className="ra-calendar-settings"><summary><InterfaceIcon name="calendar"/>Calendar settings</summary><div className="ra-calendar-settings-body">
+  return <><details className="ra-calendar-settings"><summary><InterfaceIcon name="calendar"/><span>Calendar settings</span></summary><div className="ra-calendar-settings-body">
     {!grant && !handle && <button disabled={busy} className="ra-inline-link underline justify-self-start" onClick={()=>act(async()=>{setHandle(await reviewCalendarPermission());setApprove(false);})}>Connect fictional studio calendar</button>}
     {!grant && handle && <>
       <p>Use the studio calendar owned by studio@example.test to prepare for upcoming conversations. Each manual refresh checks up to 20 headers over 14 days. Only confirmed one-to-one meetings with someone in People qualify.</p>

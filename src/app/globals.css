@@ -319,3 +319,10 @@ body {
   .ra-meeting-card { grid-template-columns:3.1rem minmax(0,1fr); gap:.75rem; padding:.85rem; }
   .ra-meeting-date b { font-size:25px; }
 }
+.ra-claim-ending { white-space:nowrap; }
+.ra-claim-ending .ra-claim-popover { white-space:normal; }
+@media (max-width:480px) {
+  .ra-calendar-settings:not([open]) > summary { width:44px; justify-content:center; }
+  .ra-calendar-settings:not([open]) > summary span { position:absolute; width:1px; height:1px; overflow:hidden; clip-path:inset(50%); }
+  .ra-calendar-settings:not([open]) > summary::after { content:none; }
+}

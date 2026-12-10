@@ -224,7 +224,7 @@ export default async function RelationshipDetailPage({
       </section>}
 
       <details id="preparation" open={prepare==="1"} className="ra-history">
-        <summary>Prepare for a conversation</summary>
+        <summary>{prepare==="1"?"Prepare for your conversation with "+relationship.personLabel:"Prepare for a conversation"}</summary>
         {selectedMeeting && <div className="ra-meeting-brief"><h3>{selectedMeeting.evidence[0].value}</h3>
           <p>{selectedMeeting.meetingWhen}<ClaimEvidence label="this scheduled meeting" items={selectedMeeting.evidence}/></p></div>}
         {meeting!==undefined && !selectedMeeting && <p role="status">This calendar entry is no longer available.</p>}
