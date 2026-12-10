@@ -247,3 +247,23 @@ body {
 .ra-world-group { background:var(--ra-sage-tile); }
 .ra-world-group:nth-child(2n) { background:var(--ra-ochre-tile); }
 @media (max-width:500px) { .ra-portrait { grid-template-columns: minmax(0,1fr); } }
+
+.ra-map-header { display: flex; flex-wrap: wrap; align-items: end; justify-content: space-between; gap: .65rem 1rem; }
+.ra-map-header h2 { font-size: 1.25rem; font-weight: 650; letter-spacing: -.03em; }
+.ra-map-header p, .ra-map-legend { color: var(--ra-secondary); font-size: .8rem; }
+.ra-map-legend { display: flex; flex-wrap: wrap; gap: .85rem; }
+.ra-map-legend span { display: inline-flex; align-items: center; gap: .35rem; }
+.ra-map-legend i { width: .68rem; height: .68rem; border-radius: 50%; background: var(--ra-accent); }
+.ra-map-legend i.possible { border: 2px dashed var(--ra-accent); background: white; }
+.ra-map-surface { --map-water: #dae7e7; --map-land: #f6f2e7; --map-coast: #849b98; --map-border: #abac9d;
+  background: var(--map-water); box-shadow: inset 0 0 0 1px var(--map-coast); }
+.ra-city-marker { position: absolute; transform: translate(-50%, -50%); height: 2.25rem; min-width: 2.25rem;
+  padding-inline: .35rem; border: 2px solid white; border-radius: 99px; background: var(--ra-accent); color: white;
+  box-shadow: 0 1px 5px #37372e55; font-weight: 700; font-size: .85rem; cursor: pointer; }
+.ra-city-marker::before { content: ''; position: absolute; inset: -6px; border-radius: inherit; }
+.ra-city-marker.possible { background: white; color: var(--ra-accent); border: 2px dashed currentColor; }
+.ra-city-marker.mixed { border-style: dashed; outline: 1px solid var(--ra-accent); }
+.ra-city-marker[aria-pressed="true"], .ra-city-marker:focus-visible { outline: 3px solid var(--ra-text); outline-offset: 2px; }
+.ra-map-coverage { padding: .8rem 1rem; background: var(--ra-surface); border: 1px solid var(--ra-divider); border-radius: .75rem; }
+.ra-map-coverage summary { cursor: pointer; font-weight: 600; }
+.ra-map-coverage summary span { display: block; font-weight: 400; font-size: .8rem; color: var(--ra-secondary); }

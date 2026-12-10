@@ -42,7 +42,7 @@ import { homeOpportunityToken, applyHomeOpportunityFeedback, applyHomeDismissalF
 import { looksLikePastedConversation } from "./conversational-capture";
 import { applyPersonImportMemory, assessPersonImportMemory, hasPersonImportAddressConflict, type PersonImportMemoryInput } from "./gmail/person-import-memory";
 import { planGmailMemoryRemoval } from "./gmail/person-import-removal";
-import { applyContactAssertion, priorContactAssertionReceipt, parseContactAssertions, ContactAssertionEmailConflictError } from "./contact-assertions";
+import { applyContactAssertion, priorContactAssertionReceipt, parseContactAssertions, ContactAssertionChangedError, ContactAssertionEmailConflictError } from "./contact-assertions";
 import {
   addConnectionEvent, makeConnectionJourney, type ConnectionJourney,
   type ConfirmedConnectionEvent,
@@ -926,15 +926,18 @@ export async function followUpSavedHomeDismissal(relationshipId:string,receipt:H
 }
 
 /** Explicit selected-person contact assertion; atomic and independent of inferred memory. */
-export async function saveContactAssertion(relationshipId:string,text:string,requestId:string,expectedPersonLabel:string) {
+export async function saveContactAssertion(relationshipId:string,text:string,requestId:string,expectedPersonLabel:string,expectedMemoryVersion?:string) {
   validateSubmissionId(requestId);
   return mutateStore(store=>{
     checkSubmissionScope(store,requestId,"contact-assertion",relationshipId);
     const index=store.relationships.findIndex(person=>person.id===relationshipId);
-    if(index<0||store.relationships[index].personLabel!==expectedPersonLabel)throw new Error("Relationship changed.");
+    if(index<0||store.relationships[index].personLabel!==expectedPersonLabel)throw new ContactAssertionChangedError("Relationship changed.");
     const prior=priorContactAssertionReceipt(store.relationships,{text,submissionId:requestId,contextRelationshipId:relationshipId});
     if(prior.kind==="conflict")throw new Error("This save request belongs to different material.");
     if(prior.kind==="none"){
+      if (expectedMemoryVersion !== undefined && relationshipMemoryVersion(store.relationships[index]) !== expectedMemoryVersion) {
+        throw new ContactAssertionChangedError("Relationship changed.");
+      }
       const parsed=parseContactAssertions(text,expectedPersonLabel);
       if(parsed.kind==="assertions"){
         const addresses=parsed.assertions.filter(item=>item.field==="Email").map(item=>item.value);

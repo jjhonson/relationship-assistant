@@ -35,6 +35,8 @@ export function safeContactEmail(value:string):boolean {
     labels.every(label=>label.length<=63&&/^[A-Z0-9](?:[A-Z0-9-]*[A-Z0-9])?$/i.test(label));
 }
 
+export class ContactAssertionChangedError extends Error {}
+
 export class ContactAssertionEmailConflictError extends Error {
   constructor(){super("This email address is already associated with another saved person.");this.name="ContactAssertionEmailConflictError";}
 }

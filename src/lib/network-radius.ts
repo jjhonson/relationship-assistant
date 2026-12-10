@@ -2,20 +2,12 @@ import type {RelationshipRecord} from "./relationship-record";
 import type {CityLookup, GeoCity} from "./geonames-lookup";
 import type {DirectoryQuestionResult} from "./network-directory";
 import {projectDirectoryEntry} from "./network-directory-projection";
-import {mapPoint,type DirectoryMapCity} from "./network-map";
+import {mapPoint} from "./network-map";
 import {parseNetworkRadiusQuery} from "./network-query-intent";
+import { radiusCoverage } from "./radius-coverage";
+export { cityDistanceKm } from "./radius-coverage";
 export {parseNetworkRadiusQuery};
 
-/** Mean spherical Earth approximation, using city reference points, not
- * addresses or driving distances. Handles antimeridian crossings. */
-export function cityDistanceKm(a:DirectoryMapCity,b:DirectoryMapCity):number|null{
-  if(!mapPoint(a)||!mapPoint(b))return null;
-  const radians=Math.PI/180;
-  const latA=a.latitude*radians,latB=b.latitude*radians;
-  const dlat=(b.latitude-a.latitude)*radians,dlon=(b.longitude-a.longitude)*radians;
-  const h=Math.sin(dlat/2)**2+Math.cos(latA)*Math.cos(latB)*Math.sin(dlon/2)**2;
-  return 6371.0088*2*Math.asin(Math.sqrt(Math.min(1,Math.max(0,h))));
-}
 // Common search centers only. A bare name outside this bounded list always
 // needs a choice, even when a small preview reference returns only one hit.
 const commonCenters = new Map([
@@ -58,15 +50,11 @@ export function resolveNetworkRadiusQuery(text:string,records:readonly Relations
       " search?" + (result.total > options.length ? " More places match. Enter a state or country to narrow the choices." : "")};
   }
   if(!mapPoint(origin))return unsupported("The destination has no usable city reference. No criteria changed.");
-  const matches:{id:string;distance:number}[]=[],unknownIds:string[]=[];
-  for(const record of records){
-    const entry=projectDirectoryEntry(record,today,lookup);
-    const km=entry.cityPoint?cityDistanceKm(origin,entry.cityPoint):null;
-    if(km===null){unknownIds.push(entry.person.id);continue;}
-    const distance=query.unit==="mi"?km/1.609344:km;
-    if(distance<=query.distance)matches.push({id:entry.person.id,distance});
-  }
+  const entries = records.map(record => projectDirectoryEntry(record,today,lookup));
+  const center = {id:origin.id, label:origin.display, latitude:origin.latitude, longitude:origin.longitude};
+  const coverage = radiusCoverage({origin:center, distance:query.distance, unit:query.unit},
+    entries.map(entry => entry.person), entries.flatMap(entry => entry.cityPoint ? [entry.cityPoint] : []));
   return {state:"applied",criterion:{kind:"radius",key:"radius:"+origin.id+":"+query.distance+":"+query.unit,
-    label:"Within "+query.distance+" "+query.unit+" of "+origin.display,origin:{id:origin.id,label:origin.display},
-    distance:query.distance,unit:query.unit,matches,unknownIds}};
+    label:"Within "+query.distance+" "+query.unit+" of "+origin.display,origin:center,
+    distance:query.distance,unit:query.unit,...coverage}};
 }

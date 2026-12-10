@@ -61,10 +61,10 @@ export default async function RelationshipDetailPage({
   searchParams,
 }: {
   params: Promise<{ id: string }>;
-  searchParams: Promise<{ editConflict?: string; meetingSaved?: string; labels?: string; intention?: string; name?: string; memorySaved?: string; contactUpdated?: string; evidence?: string; claim?: string }>;
+  searchParams: Promise<{ editConflict?: string; meetingSaved?: string; labels?: string; intention?: string; name?: string; memorySaved?: string; contactUpdated?: string; review?: string; evidence?: string; claim?: string }>;
 }) {
   const { id } = await params;
-  const { editConflict, meetingSaved, labels, intention, name, memorySaved, contactUpdated, evidence, claim } = await searchParams;
+  const { editConflict, meetingSaved, labels, intention, name, memorySaved, contactUpdated, review, evidence, claim } = await searchParams;
   const data = await renderPersonDetail(id);
   if (!data) notFound();
   const {person:storedRelationship,capturedNotes,journeys,connectedPeople,sharedHouseholdContext} = data;
@@ -92,8 +92,9 @@ export default async function RelationshipDetailPage({
   const contactFields = relationshipContactFields(relationship, today, localCityLookup);
   const primaryContact = contactFields.filter(field=>(field.label === "Email" || field.label === "Phone") && field.primary);
   const preparation = prepareConversation(relationship,capturedNotes,today);
-  const homeLocation=contactFields.find(field=>field.label==="Location")?.primary;
-  const geography=homeLocation?localCityLookup(homeLocation.value):undefined;
+  const homeField = contactFields.find(field=>field.label==="Location");
+  const homeLocation = homeField?.primary;
+  const geography=homeLocation?.geography;
   const confirmedSource=relationship.sources.find(source=>source.id==="contact-assertion:"+contactUpdated);
   const confirmedDetails=confirmedSource?contactAssertionsOfSource(confirmedSource):[];
   const contextLabel = relationshipContextLabel(relationship, today);
@@ -175,7 +176,7 @@ export default async function RelationshipDetailPage({
             {recordedTitles && recordedTitles.values.length>1 && !recordedTitles.userConfirmedOn &&
               <p className="text-sm text-stone-600">{recordedTitles.primary ? "Other recorded titles" : "Exact title unconfirmed"} · {
                 recordedTitles.values.filter(v=>v!==recordedTitles.primary).slice(0,2).map(v=>v.value).join(" / ")}</p>}
-            {homeLocation && <p className="mt-1 text-sm text-stone-600">Home · {homeLocation.value}</p>}
+            {homeLocation && <p className="mt-1 text-sm text-stone-600">{homeField?.newerContradiction ? "Home observations disagree" : "Home · " + homeLocation.value}</p>}
             {shared && <p className="mt-2 text-sm">{wording(shared.value,true)} {shared.sourceId && <Link className="ra-inline-link underline" href={savedEvidenceHref(id,shared.sourceId)}>Source</Link>}</p>}
             {contextLabel && <p className="mt-1 text-sm text-stone-600" title={contextLabel.inferred ? "Suggested relationship context" : "Confirmed relationship context"}>
               {contextLabel.value}{contextLabel.inferred && <span className="sr-only"> (suggested)</span>}
@@ -195,8 +196,8 @@ export default async function RelationshipDetailPage({
         <div className="ra-person-tools">
           <AskHere>Ask or update · {relationship.personLabel}</AskHere>
         </div>
-        <details className="ra-contact-details"><summary>Contact details</summary>
-          <ContactCard fields={contactFields} geography={geography} />
+        <details className="ra-contact-details" open={review==="home" || undefined}><summary>Contact details</summary>
+          <ContactCard fields={contactFields} geography={geography} reviewHome={review==="home"} />
         </details>
         {getDatasetMode() === "personal" && (
           <div className="mt-4 border-t border-stone-100 pt-3">

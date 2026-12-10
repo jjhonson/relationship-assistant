@@ -44,7 +44,7 @@ function AttachmentThumbnail({file}: {file:File}) {
 }
 
 type Turn = {earlier?:EarlierMoment; user:string; message:string; href?:string; answer?:PersonEntryAnswer; personId?:string};
-export type ComposerHandle = { start: (starter: Starter) => void; unfinished: () => boolean; task: string };
+export type ComposerHandle = { draftHomeCity: () => void; start: (starter: Starter) => void; unfinished: () => boolean; task: string };
 const prompts: Record<Starter, string> = {
   "Add someone": "Enter their name",
   "Prepare for a conversation": "Who are you meeting?",
@@ -415,6 +415,7 @@ export default function HomeCapture({
   }
 
   useImperativeHandle(ref, () => ({
+    draftHomeCity: () => { if (originPersonId && !text) changeText("Home location: "); },
     start: starter => send(starter, true), task,
     unfinished: () => !!(saving || importing || text || photo || clarification || contactReview || momentUrl ||
       considerMoment || dialogue.household || dialogue.awaiting || dialogue.introductionSource || dialogue.offeredGmail),

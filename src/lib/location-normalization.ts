@@ -42,7 +42,7 @@ export function normalizePlace(raw:string):PlaceProjection{
   const city=parts[0];
   if(!/^[\p{L}\p{M}][\p{L}\p{M} .'\u2019-]*$/u.test(city))return unresolved;
   const regionText=parts[1].replace(/\.$/,"");
-  const regionKey=keyText(regionText);
+  const regionKey=keyText(regionText).normalize("NFKD").replace(/\p{M}/gu, "");
   const explicitCountry=parts.length===3?countryLabel(parts[2].replace(/\.$/,"")):undefined;
   if(parts.length===3&&!explicitCountry)return unresolved;
   // A conventional North American region designation. "Georgia" can be a

@@ -23,6 +23,7 @@ The launcher verifies its own Git blob, exports the specified commit into a temp
 
 | Mode | What the fixture exercises | Browser check |
 | --- | --- | --- |
+| `people-map` | Thirteen people with recorded, possible and unresolved homes | [People map](../scripts/people-map-acceptance.py) · [Expected coverage](geography.md#fictional-acceptance) |
 | `full` (default) | People, directory filters, map, commitments, correction and lost acknowledgement | [General preview](../scripts/preview-acceptance.py) |
 | `granola-read-only` | Meeting metadata review | [Read-only pilot](../scripts/granola-pilot-acceptance.py) |
 | `granola-personal-import` | Fictional selected import | [Import preview](../scripts/granola-preview-acceptance.py) |

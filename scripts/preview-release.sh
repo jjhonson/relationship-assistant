@@ -10,8 +10,9 @@ revision=${1:?Supply the full release commit from the release PR}
   echo "Use the preview launcher from the specified commit." >&2; exit 1;
 }
 preview_mode=${2:-full}
-[[ "$preview_mode" == full || "$preview_mode" == granola-read-only || "$preview_mode" == granola-personal-import || "$preview_mode" == conversation-memory || "$preview_mode" == relationship-depth ]] || exit 1
+[[ "$preview_mode" == full || "$preview_mode" == granola-read-only || "$preview_mode" == granola-personal-import || "$preview_mode" == conversation-memory || "$preview_mode" == relationship-depth || "$preview_mode" == people-map ]] || exit 1
 fixture_args=()
+if [[ "$preview_mode" == people-map ]]; then fixture_args+=(RA_PEOPLE_MAP_FIXTURE=yes); fi
 if [[ "$preview_mode" == granola-read-only ]]; then fixture_args+=(RA_GRANOLA_PILOT_FIXTURE=yes); fi
 if [[ "$preview_mode" == granola-personal-import ]]; then fixture_args+=(RA_GRANOLA_IMPORT_FIXTURE=selected-import); fi
 if [[ "$preview_mode" == relationship-depth ]]; then fixture_args+=(RA_RELATIONSHIP_DEPTH_FIXTURE=yes); fi
@@ -56,7 +57,7 @@ private_npm ci
 isolated node scripts/seed-release-preview.mjs
 echo "Fictional release $revision"
 preview_path=/relationships
-if [[ "$preview_mode" != full ]]; then preview_path=/; fi
+if [[ "$preview_mode" != full && "$preview_mode" != people-map ]]; then preview_path=/; fi
 if [[ -z "${RA_PREVIEW_OVER_SSH:-}" ]]; then
   echo "After the readiness check, open http://127.0.0.1:3002$preview_path in a private window. Control+C closes the preview."
 fi

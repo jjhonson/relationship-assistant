@@ -2,13 +2,13 @@ import { sourceObservations, supportsClaim } from "./source-observations";
 import { datedSourceTopics } from "./message-exchange";
 import { resolvedDevelopment, selectPortrait } from "./portrait-selection";
 import { currentFamilyFacts } from "./household-clarification";
-import type { CityLookup } from "./geonames-lookup";
+import type { CityLookup, GeoMatch, HomeQualifier } from "./geonames-lookup";
 import type { CaptureEvent } from "./capture";
 import { captureLocalDay } from "./capture-calendar";
 import { connectionEventLabel, validPastDate, type ConnectionJourney } from "./connection-journey";
 import type { DurableRelationshipFact, RelationshipRecord, RelationshipSource } from "./relationship-record";
 import { homeInteractionDate } from "./home-view";
-import { locationMeaning, locationDisplayLabel } from "./location-meaning";
+import { locationMeaning, locationDisplayLabel, explicitLocationMeaning, homeQualifier, residencePrefix } from "./location-meaning";
 import { normalizedContactValue, professionalRole, WORK_TITLE_ALIASES, WORK_COMPANY_ALIASES } from "./contact-normalization";
 import { latestContactAssertions, contactAssertionsOfSource } from "./contact-assertions";
 
@@ -41,8 +41,10 @@ export type ContactObservation = Pick<RelationshipSource, "id" | "source" | "lab
   /** Unmodified wording of the linked fact, if the display projection normalized it. */
   originalValue?: string;
   originalValues?: string[];
+  explicitResidence?: boolean;
+  homeQualifiers?: HomeQualifier[];
 };
-export type ContactValue = ContactDetail & { observations: ContactObservation[] };
+export type ContactValue = ContactDetail & { observations: ContactObservation[]; geography?: GeoMatch };
 export type ContactField = {
   label: ContactDetail["label"];
   primary: ContactValue | null;
@@ -107,6 +109,7 @@ function newestUnambiguous(values: ContactValue[]): ContactValue | undefined {
   const latest = sorted[0];
   if (!latest) return;
   const equallyCurrent = sorted.filter((item) => item.observedAt === latest.observedAt);
+  if (equallyCurrent.length > 1 && latest.label === "Location") return;
   if (equallyCurrent.some((item) => item.value !== latest.value)) return;
   return latest;
 }
@@ -142,6 +145,19 @@ function factValue(fact: DurableRelationshipFact, known: Map<string, Relationshi
 export function relationshipContactFields(record: RelationshipRecord, today: string, lookup?: CityLookup): ContactField[] {
   const known = new Map(record.sources.map((source) => [source.id, source]));
   const assertions = latestContactAssertions(record,today);
+  // A qualifier may narrow a city only when the same dated source supports
+  // both exact observations. A region from another interaction can be stale.
+  const qualifiersBySource = new Map<string, HomeQualifier[]>();
+  if (lookup) for (const fact of record.durableFacts) {
+    const kind = homeQualifier(fact);
+    if (!kind || !fact.value.trim()) continue;
+    for (const source of evidenceFor(fact.sourceIds, known, today)) {
+      if (source.speakerAttribution || source.uncertainInteractionDate || !supportsClaim(fact, source, known)) continue;
+      const qualifiers = qualifiersBySource.get(source.id) ?? [];
+      qualifiers.push({kind, value:fact.value.trim()});
+      qualifiersBySource.set(source.id, qualifiers);
+    }
+  }
   return fields.map((field) => {
     const values: ContactValue[] = [];
     for (const fact of record.durableFacts) {
@@ -153,10 +169,20 @@ export function relationshipContactFields(record: RelationshipRecord, today: str
       const observations = evidenceFor(value.sourceIds, known, today).map((source): ContactObservation => ({
         id: source.id, source: source.source, label: source.label, observedAt: source.observedAt,
         ...(source.speakerAttribution || source.uncertainInteractionDate ? {uncertain:true} : {}),
+        ...(field.label === "Location" && (explicitLocationMeaning(fact) === "home" || residencePrefix.test(fact.value.trim()))
+          ? {explicitResidence:true} : {}),
         attribution: supportsClaim(fact,source,known) ? "value" : "earlier-context",
         ...(display.value !== value.value ? { originalValue: value.value } : {}),
       }));
-      values.push({ label: field.label, ...value, value: display.value, observations });
+      for (const obs of observations) {
+        const qualifiers = qualifiersBySource.get(obs.id);
+        if (field.label === "Location" && obs.attribution === "value" && !obs.uncertain && qualifiers?.length) {
+          obs.homeQualifiers = qualifiers;
+        }
+      }
+      const qualifiers = observations.flatMap(obs => obs.homeQualifiers ?? []);
+      const geography = field.label === "Location" ? lookup?.(value.value, qualifiers) : undefined;
+      values.push({ label: field.label, ...value, value: display.value, observations, geography });
     }
     // Confirmations are independent immutable sources, so model-issued fact
     // IDs, later imports and removal of provider evidence cannot rewrite them.
@@ -164,8 +190,8 @@ export function relationshipContactFields(record: RelationshipRecord, today: str
       if(assertion.field!==field.label||!dateLabel(source.observedAt,today)||!plausibleContactValue(field.label,assertion.value))continue;
       const display=normalizedContactValue(field.label,assertion.value);
       values.push({label:field.label,value:display.value,observedAt:source.observedAt,
-        sourceIds:[source.id],factIds:[],observations:[{id:source.id,source:source.source,label:source.label,
-          observedAt:source.observedAt,attribution:"value",...(display.value!==assertion.value?{originalValue:assertion.value}:{})}]});
+        sourceIds:[source.id],factIds:[],geography:field.label==="Location"?lookup?.(assertion.value):undefined,observations:[{id:source.id,source:source.source,label:source.label,
+          observedAt:source.observedAt,attribution:"value",explicitResidence:field.label==="Location",...(display.value!==assertion.value?{originalValue:assertion.value}:{})}]});
     }
     if (field.label === "Email") {
       for (const identity of record.identities ?? []) {
@@ -196,10 +222,21 @@ export function relationshipContactFields(record: RelationshipRecord, today: str
         appointments.set(item.value, roles);
       }
     }
+    const qualifiedHomes = new Map<string, GeoMatch>();
+    if (field.label === "Location") for (const item of values) {
+      const match = item.geography;
+      if (match?.kind === "qualified" && match.total === 1 && match.candidates.length === 1 &&
+          item.observations.some(obs => obs.attribution === "value" && !obs.uncertain && obs.observedAt === item.observedAt)) {
+        qualifiedHomes.set(item.observedAt + ":" + match.candidates[0].id, match);
+      }
+    }
     for (const item of values) {
+      if (item.geography?.kind === "suggested" && item.geography.total === 1 && item.geography.candidates.length === 1) {
+        item.geography = qualifiedHomes.get(item.observedAt + ":" + item.geography.candidates[0].id) ?? item.geography;
+      }
       // Canonicalize only unambiguous role synonyms and compact formatting.
       // Preserve genuine distinct values and every underlying dated source.
-      const city = field.label === "Location" ? lookup?.(item.value) : undefined;
+      const city = item.geography;
       const qualified = city?.kind === "qualified" && city.total === 1 ? city.candidates[0] : undefined;
       const key = qualified ? "geonames:" + qualified.id : normalizedContactValue(field.label, item.value).key;
       if (qualified) {
