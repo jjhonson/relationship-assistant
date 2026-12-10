@@ -95,7 +95,7 @@ it("uses the protected personal action, validates model output, rebases a CAS co
   expect(person.actionableMemoryFeedback).toContainEqual(expect.objectContaining({originalText:"send the field guide",completionEvidence:expect.objectContaining({sourceId:source.id})}));
   const rendered=prepareConversation(person,[],offer.day);
   expect(rendered.message).toContain("Where do things stand with the listening booth?");
-  expect(rendered.message).toContain("On hold pending a quiet space");
+  expect(rendered.message).toContain("the listening booth, which was on hold pending a quiet space");
   expect(rendered.evidence.some(e=>e.sources.some(s=>s.id===source.id))).toBe(true);
   const memory=relationshipMemory(person,offer.day);
   expect(memory).toContainEqual(expect.objectContaining({section:"Earlier chapters",sourceId:"pasted:workshop",value:expect.stringContaining("Might open")}));
@@ -296,7 +296,7 @@ it("saves two complete, paginated workshops on Rowan's timeline and preserves th
   expect(source.granola!.observations?.promises).toEqual([{owner:"User",commitment:"bring the folding map"}]);
   expect(inspectSavedEvidence(person,source.id)?.details).toContainEqual(expect.objectContaining({label:"Promise reported at this meeting · You",value:"bring the folding map"}));
   const prep=prepareConversation(person,[],full.day);
-  expect(prep.message).toMatch(/Might try the library room in January if available/);
+  expect(prep.message).toContain("whether to try the library room in January if available");
   expect(prep.message).toContain("Where do things stand with the listening booth?");
   expect(prep.evidence.some(e=>e.sources.some(s=>s.id===source.id))).toBe(true);
   expect(JSON.stringify(source)).not.toMatch(/example\.test|contact omitted|booked|picture of the lock|wooden tray/i);
@@ -307,7 +307,7 @@ it("saves two complete, paginated workshops on Rowan's timeline and preserves th
   const remaining=document.relationships[0];
   expect(selectPlanConnection([moment],[remaining],full.day).item).toBeNull();
   expect(remaining.sources.some(s=>s.id===early.id)).toBe(true);
-  expect(prepareConversation(remaining,[],full.day).message).toContain("On hold pending a quiet room");
+  expect(prepareConversation(remaining,[],full.day).message).toContain("the listening booth, which was on hold pending a quiet room");
   expect(remaining.sources.flatMap(s=>s.granola?.observations?.promises ?? []).some(p=>p.commitment==="bring the folding map")).toBe(false);
 },15000);
 

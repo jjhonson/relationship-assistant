@@ -41,7 +41,7 @@ describe("shared relationship understanding", () => {
   it("keeps both sides of a conversation, dates a plan and leaves its outcome open", () => {
     const {person,source} = scenario();
     source.label = "Planning call";
-    expect(prepareConversation(person,[],today).message).toMatch(/Rowan Vale’s open promises.*share the cabin map/i);
+    expect(prepareConversation(person,[],today).message).toMatch(/Rowan offered to share the cabin map\. That promise is still open/i);
     expect(prepareConversation(person,[],today).message).toContain("Did the Cabin trip go ahead?");
     expect(prepareConversation(person,[],"2026-11-21").message).toContain("How are plans for the Cabin trip coming along?");
     source.observedAt = "2026-12-07";

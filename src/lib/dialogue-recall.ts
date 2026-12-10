@@ -1,12 +1,13 @@
 import { selectPortrait } from "./portrait-selection";
+import { sourceObservations } from "./source-observations";
 import { relationshipVoice } from "./relationship-wording";
 import { datedPlanWording, planFollowUp } from "./conversation-plans";
-import type { RelationshipRecord } from "./relationship-record";
+import type { RelationshipRecord, RelationshipSource } from "./relationship-record";
 import { promiseActor } from "./commitment-evidence";
 import { isConditionalIntention, isRoutineCourtesy } from "./contact-normalization";
 import { validPastDate } from "./connection-journey";
 import { conversationTakeaways } from "./conversation-takeaways";
-import { undatedSourceWording, relationshipInteractionHistory, relationshipMemory } from "./relationship-overview";
+import { relationshipInteractionHistory, relationshipMemory } from "./relationship-overview";
 import type { AnswerEvidence, PersonEntryAnswer } from "./relationship-entry";
 import { homeInteractionDate } from "./home-view";
 import { integrationTerm } from "./dialogue-intents";
@@ -17,82 +18,107 @@ export function localAnswer(message: string, evidence: AnswerEvidence[] = []): P
 }
 
 export type PreparationParagraph={text:string;evidence:AnswerEvidence[]};
+const sentence=(value:string)=>value.replace(/[.!?]+$/,"")+".";
+const lowerFirst=(value:string)=>value.charAt(0).toLowerCase()+value.slice(1);
+const administrative=/\b(?:address|signature|scheduling|calendar invite|availability|email address|phone number|fulfillment|appointment time)\b/i;
+function topicNarrative(topic:string,state:string) {
+  const subject=topic.replace(/^the /i,"");
+  if (/^Might open (.+)/i.test(state)) return "You talked about "+topic+", which might open "+state.replace(/^Might open /i,"")+".";
+  if (/^On hold /i.test(state)) return "You talked about "+topic+", which was "+lowerFirst(state).replace(/[.!]$/,"")+".";
+  if (/^Might /i.test(state)) return "You talked about "+topic+" and whether to "+state.slice(6).replace(/[.!]$/,"")+".";
+  return "You talked about "+subject+". "+sentence(datedPlanWording(state));
+}
 export function prepareConversation(person: RelationshipRecord, captures: CaptureEvent[], today: string, context:PreparationParagraph[] = []) {
-  const wording = relationshipVoice(person);
-  const evidence: AnswerEvidence[] = context.flatMap(p=>p.evidence);
-  const paragraphs=[...context];
-  const add = (text:string, support:AnswerEvidence[]=[])=>{
-    paragraphs.push({text,evidence:support});
-    evidence.push(...support);
-  };
-  const sources = new Map(person.sources.map(source => [source.id, source]));
-  const observations = relationshipMemory(person, today);
-  const history = relationshipInteractionHistory(person, captures, [], today);
-  const last = history.find(item => {
-    if (!item.countsAsContact) return false;
-    if (item.captureId) {
-      const capture = captures.find(c => c.id === item.captureId);
-      return capture?.status === "interpreted" && capture.people.every(p => p.relationshipId === person.id && p.resolution !== "needs-review");
+  const wording=relationshipVoice(person), paragraphs:PreparationParagraph[]=[];
+  const name=person.personLabel, first=name.split(/\s/)[0];
+  const sources=new Map(person.sources.map(s=>[s.id,s]));
+  const support=(s:RelationshipSource,id:string,label:string,value:string):AnswerEvidence=>({
+    id,label,value,relationshipId:person.id,observedAt:s.observedAt,sources:[{id:s.id,source:s.source,label:s.label,observedAt:s.observedAt}]});
+  const add=(text:string,evidence:AnswerEvidence[])=>paragraphs.push({text,evidence});
+  const usable=(s:RelationshipSource|undefined):s is RelationshipSource=>!!s && !s.speakerAttribution && !s.uncertainInteractionDate && validPastDate(s.observedAt,today);
+  const observations=relationshipMemory(person,today);
+  const portrait=selectPortrait(observations);
+  const shared=portrait.find(g=>g.label==="Shared history")?.items.find(i=>usable(sources.get(i.sourceId??"")));
+  if(shared){
+    const source=sources.get(shared.sourceId!)!, value=wording(shared.value);
+    add(/^Met /i.test(value) ? "You and "+first+" met "+value.slice(4).replace(/^recording /,"while recording ").replace(/[.!]$/,"")+"." : sentence(value),
+      [support(source,shared.id,"Shared history",value)]);
+  }
+
+  const history=relationshipInteractionHistory(person,captures,[],today);
+  const encounter=history.find(row=>{
+    if(!row.countsAsContact) return false;
+    if(row.captureId) {
+      const c=captures.find(c=>c.id===row.captureId);
+      return c?.status==="interpreted" && !!c.summary && !administrative.test(c.summary) && c.people.length>0 &&
+        c.people.every(p=>p.relationshipId===person.id && p.resolution!=="needs-review");
     }
-    const source = sources.get(item.sourceId ?? "");
-    return source && !source.speakerAttribution && !source.uncertainInteractionDate &&
-      conversationTakeaways(person,source).length > 0;
+    const source=sources.get(row.sourceId??"");
+    if(!usable(source) || source.source==="gmail" || source.messageExchange) return false;
+    return conversationTakeaways(person,source).some(t=>!administrative.test(t.label+" "+t.value) && !/^(?:Your |.+’s )?promise$|later evidence/i.test(t.label));
   });
-  const shown = new Set<string>();
-  if (last) {
-    const source = sources.get(last.sourceId ?? "");
-    const discussion = source ? conversationTakeaways(person,source)
-      .filter(item => !/promise/i.test(item.label)).slice(0,2) : [];
-    const detail = discussion.map(item => item.label + " · " + item.value).join(". ");
-    discussion.forEach(item => shown.add(item.value));
-    const opening="Your last substantive discussion on record with " + person.personLabel + " was " +
-      homeInteractionDate(last.date) + (source?.assumedMeetingYear ? " (year inferred)." : ".") +
-      (detail ? " " + detail : last.captureId ? " " + wording(last.detail) : "");
-    add(opening,[{id:"last", label:"Last recorded contact", value:detail || last.detail, observedAt:last.date, relationshipId:person.id,
-      sources:[{id:last.sourceId,label:last.label,source:source?.source ?? "capture",observedAt:last.date,
-        ...(last.captureId ? {href:"/captures/"+encodeURIComponent(last.captureId)} : {})}]}]);
+  let discussed="",state="";
+  if(encounter){
+    const s=sources.get(encounter.sourceId??"");
+    if(s) {
+      const obs=sourceObservations(person,s);
+      const thread=[...obs.threads,...obs.topics].find(t=>!administrative.test(t.topic+" "+t.state));
+      const detail=conversationTakeaways(person,s).find(i=>i.label==="Shared history" && i.value!==shared?.value);
+      if(thread){
+        discussed=thread.topic;state=thread.state;
+        add("On "+homeInteractionDate(s.observedAt)+(s.assumedMeetingYear?" (year inferred)":"")+", "+lowerFirst(topicNarrative(discussed,state)),[support(s,"last","Last recorded contact",state)]);
+      } else if(detail || shared?.sourceId!==s.id) {
+        const fact=detail??conversationTakeaways(person,s).find(i=>!administrative.test(i.label+" "+i.value) && !/promise|fulfillment/i.test(i.label));
+        if(fact) add("In your "+homeInteractionDate(s.observedAt)+" conversation with "+first+", "+(/^(?:you|they|he|she)\b/i.test(fact.value)?lowerFirst(sentence(fact.value)):"you discussed "+fact.label.toLowerCase()+". "+sentence(fact.value)),[support(s,"last","Last recorded contact",fact.value)]);
+      }
+    } else if(encounter.captureId) add("In your "+homeInteractionDate(encounter.date)+" conversation with "+first+", your note recalls "+wording(encounter.detail).replace(/[.!]$/,"")+".",
+      [{id:"last",label:"Last recorded contact",value:encounter.detail,relationshipId:person.id,observedAt:encounter.date,sources:[{source:"capture",label:encounter.label,observedAt:encounter.date,href:"/captures/"+encodeURIComponent(encounter.captureId)}]}]);
   }
-  const promises = person.openLoops.flatMap((loop,index) => {
-    const actor = promiseActor(loop.owner,person.personLabel);
-    if (!actor || loop.status === "Unclear" || (!loop.userConfirmed &&
-      (isRoutineCourtesy(loop.commitment) || isConditionalIntention(loop.commitment)))) return [];
-    const support = loop.sourceIds.flatMap(id => {
-      const s = sources.get(id);
-      return s && !s.speakerAttribution && !s.uncertainInteractionDate && validPastDate(s.observedAt,today)
-        ? [{id:s.id,label:s.label,source:s.source,observedAt:s.observedAt}] : [];
-    }).sort((a,b) => b.observedAt.localeCompare(a.observedAt));
-    return support.length ? [{actor, item:{id:"promise:"+index,label:actor === "user" ? "Your open promise" : person.personLabel + "’s open promise",
-      value:loop.commitment, status:loop.status, observedAt:support[0].observedAt,relationshipId:person.id,sources:support}}] : [];
+
+  const promises=person.openLoops.flatMap((loop,index)=>{
+    const actor=promiseActor(loop.owner,name);
+    if(!actor || loop.status==="Unclear" || (!loop.userConfirmed && (isRoutineCourtesy(loop.commitment)||isConditionalIntention(loop.commitment)))) return [];
+    const source=loop.sourceIds.map(id=>sources.get(id)).filter(usable).sort((a,b)=>b.observedAt.localeCompare(a.observedAt))[0];
+    return source?[{actor,source,text:wording(loop.commitment,actor==="user").replace(/[.!]$/,""),index}]:[];
   });
-  for (const actor of ["user","contact"]) {
-    const open = promises.filter(p => p.actor === actor).slice(0,3).map(p => p.item);
-    if (!open.length) continue;
-    const commitments = open.map(item => wording(item.value,actor === "user").replace(/[.!]$/,"").replace(/^(Send|Book|Return|Share)\b/,verb => verb.toLowerCase()) +
-      (item.status === "Overdue" ? " (recorded as overdue)" : ""));
-    add((actor === "user" ? "Your open promises" : person.personLabel + "’s open promises") + " · " + new Intl.ListFormat("en").format(commitments) + ".",open);
+  for(const actor of ["user","contact"]){
+    const open=promises.filter(p=>p.actor===actor).slice(0,3);
+    if(!open.length) continue;
+    const subject=actor==="user"?"You":first;
+    const verbs=open.map(p=>lowerFirst(p.text).replace(/^(?:i will |i['’]ll |to )/i,""));
+    const latest=open.map(p=>p.source.observedAt).sort().at(-1)!;
+    add(subject+" offered to "+new Intl.ListFormat("en").format(verbs)+". "+(open.length>1?"Those promises are":"That promise is")+" still open."+
+      (encounter && latest>encounter.date ? " The latest promise was recorded on "+homeInteractionDate(latest)+"." : ""),
+      open.map(p=>support(p.source,"promise:"+p.index,subject+" promised",p.text)));
   }
-  const sections = ["Looking ahead", "Shared history", "Family & life", "Work & projects", "Interests & activities"];
-  const portrait = selectPortrait(observations);
-  const displayMemory = (row:{id:string;value:string}) => wording(row.id.startsWith("thread:") ? datedPlanWording(row.value) : row.value);
-  const topics = sections.flatMap(section => portrait.find(group => group.label===section)?.items.find(row => !shown.has(displayMemory(row))) ?? []).slice(0,2);
-  for (const item of topics) {
-    const source = item.sourceId ? sources.get(item.sourceId) : undefined;
-    const lead=item.label==="Shared history" ? "A shared memory from " : "You recorded this on ";
-    add(lead+homeInteractionDate(item.date)+" · "+wording(item.label)+" · "+displayMemory(item)+(source?"":" ("+undatedSourceWording+")"),[{id:item.id,claimId:item.id, label:item.label, value:item.value, observedAt:item.date, relationshipId:person.id,
-      sources:source ? [{id:source.id,label:source.label,source:source.source,observedAt:source.observedAt}] : [], ...(source ? {} : {status:undatedSourceWording})}]);
+
+  const completion=(person.actionableMemoryFeedback??[]).filter(f=>f.disposition==="Done" && f.kind==="open-loop" && f.completionEvidence &&
+    (!encounter || f.completionEvidence.observedAt>=encounter.date) && !promises.some(p=>p.source.observedAt>f.completionEvidence!.observedAt) && !promises.some(p=>p.text.toLowerCase()===f.originalText.toLowerCase()))
+    .sort((a,b)=>b.completionEvidence!.observedAt.localeCompare(a.completionEvidence!.observedAt))
+    .find(f=>{const s=sources.get(f.completionEvidence!.sourceId);return usable(s) && s.observedAt===f.completionEvidence!.observedAt && s.gmailImport;});
+  if(completion){
+    const source=sources.get(completion.completionEvidence!.sourceId)!;
+    const actor=promiseActor(completion.originalContext,name);
+    const verb=/^(send|share|submit|book|return|finish|complete|email|schedule) (.+?)[.!]?$/i.exec(completion.originalText);
+    const past:Record<string,string>={send:"sent",share:"shared",submit:"submitted",book:"booked",return:"returned",finish:"finished",complete:"completed",email:"emailed",schedule:"scheduled"};
+    if(verb && actor===(source.gmailImport!.direction==="sent"?"user":"contact")) add((actor==="user"?"You":first)+" later wrote that "+(actor==="user"?"you":"they")+" "+past[verb[1].toLowerCase()]+" "+verb[2]+".",[support(source,"completed","Follow-through by email",completion.originalText)]);
   }
-  const developments = observations.filter(item => item.sourceId && item.section === "Looking ahead");
-  const events = [...developments,...observations.filter(item=>item.sourceId && item.category==="Thread" && item.section==="Earlier chapters")];
-  const followUp = events.map(item => ({item,question:planFollowUp(item.label,item.value,sources.get(item.sourceId ?? "")?.assumedMeetingYear ? "" : item.date,today)})).find(row=>row.question);
-  const question=followUp?.question;
-  const latestTopic=sources.get(last?.sourceId ?? "")?.granola?.observations?.threads[0]?.topic;
-  const follow = latestTopic ? sources.get(last?.sourceId ?? "") : sources.get((followUp?.item ?? developments[0])?.sourceId ?? "");
-  const support:AnswerEvidence[]=follow ? [{id:"follow-up",label:"Follow-up topic",value:latestTopic??followUp?.item.value??"",relationshipId:person.id,observedAt:follow.observedAt,sources:[{id:follow.id,label:follow.label,source:follow.source,observedAt:follow.observedAt}]}] : [];
-  if (latestTopic) add("You could ask, “Where do things stand with " + wording(latestTopic) + "?”",support);
-  else if (question) add("You could ask, “" + wording(question) + "”",support);
-  else if (developments[0]) add("You could ask, “How are things going with " + wording(developments[0].label) + "?”",support);
-  if (!last && !promises.length && !topics.length) add("I don’t have a specific topic or open promise to bring into your conversation with " + person.personLabel + " yet.");
-  return {...localAnswer(paragraphs.map(p=>p.text).join("\n\n"),evidence),paragraphs};
+  for(const part of context) add(part.text,part.evidence);
+  const development=observations.filter(row=>row.category==="Thread" && usable(sources.get(row.sourceId??"")) && (row.section==="Looking ahead" || row.section==="Earlier chapters"));
+  const selected=development.map(row=>({row,question:planFollowUp(row.label,row.value,sources.get(row.sourceId!)?.assumedMeetingYear?"":row.date,today)})).find(x=>x.question);
+  const conversationSource=sources.get(encounter?.sourceId??"");
+  if(discussed && conversationSource && (!selected || conversationSource.granola || discussed===selected.row.label)){
+    const question=discussed===selected?.row.label ? selected.question : "Where do things stand with "+discussed+"?";
+    add(question!,[support(conversationSource,"follow-up","Something to ask",state)]);
+  } else if(selected){
+    add(selected.question!,[support(sources.get(selected.row.sourceId!)!,"follow-up","Something to ask",selected.row.value)]);
+  }
+  if(!shared && !discussed && !context.length){
+    const item=portrait.find(g=>g.label==="Family & life")?.items.find(i=>usable(sources.get(i.sourceId??"")) && i.value.split(" ").length>=4);
+    if(item && !paragraphs.some(p=>p.text.includes(item.value))) add("On "+homeInteractionDate(item.date)+", your note recorded that "+wording(item.value)+".",[support(sources.get(item.sourceId!)!,item.id,item.label,item.value)]);
+  }
+  if(!paragraphs.length) add("I don’t have a specific topic or open promise to bring into your conversation with "+name+" yet.",[]);
+  return {...localAnswer(paragraphs.map(p=>p.text).join("\n\n"),paragraphs.flatMap(p=>p.evidence)),paragraphs};
 }
 
 export function integrationMatches(people: RelationshipRecord[], today: string, leadersOnly: boolean, limit = 5) {

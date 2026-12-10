@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { relationshipDepthFixture } from "../../fixtures/relationship-depth";
 import { releasePreviewRecords } from "../../fixtures/release-preview";
 import { integrationMatches, prepareConversation } from "./dialogue-recall";
 import { dialogueInputLabel } from "./dialogue-input-label";
@@ -14,6 +15,19 @@ describe("conversation results", () => {
     expect(result.message).not.toMatch(/budget|interview notes|return the recorder/i);
     expect(result.message).toContain("recording workshop");
     expect(result.evidence.every(item => item.sources.length)).toBe(true);
+  });
+  it("grounds the latest discussion and subsequent correspondence in their distinct sources",()=>{
+    const [rowan]=relationshipDepthFixture().relationships;
+    const brief=prepareConversation(rowan,[],today);
+    const discussion=brief.paragraphs.find(p=>p.text.includes("you talked about the listening booth"));
+    expect(discussion?.text).toContain("which might open in December if volunteers are available");
+    expect(discussion?.evidence[0].sources[0]).toMatchObject({id:"pasted:workshop",observedAt:"2026-11-15"});
+    const sent=brief.paragraphs.find(p=>p.text.includes("you sent the field guide"));
+    expect(sent?.evidence[0].sources[0]).toMatchObject({source:"gmail",observedAt:"2026-11-19"});
+    expect(brief.message).not.toMatch(/your open promise|Later evidence suggests|Email ·/i);
+    expect(brief.message).toContain("You and Rowan met while recording the ferry interviews.");
+    rowan.sources=rowan.sources.filter(s=>!s.gmailImport);
+    expect(prepareConversation(rowan,[],today).message).not.toContain("you sent the field guide");
   });
   it("keeps earlier circumstances dated and gives a candid sparse answer", () => {
     const rich = people[0];
