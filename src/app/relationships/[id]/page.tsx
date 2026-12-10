@@ -1,3 +1,4 @@
+import {PreparationText} from "../../ClaimEvidence";
 import { prepareConversation } from "@/lib/dialogue-recall";
 import GranolaEvidence from "@/app/home/granola/GranolaEvidence";
 import { relationshipVoice } from "@/lib/relationship-wording";
@@ -222,13 +223,7 @@ export default async function RelationshipDetailPage({
 
       <details id="preparation" open={prepare==="1"} className="ra-history">
         <summary>Prepare for a conversation</summary>
-        <div aria-label="Preparation evidence" className="mt-3 space-y-3 text-sm">
-          {preparation.paragraphs.map((part,index)=><div key={index}><p>{part.text}</p>
-            {part.evidence.length>0 && <div className="text-xs text-stone-600">
-              {part.evidence.flatMap(item=>item.sources.map(source=><p key={item.id+(source.id??source.href)}>
-                <Link className="underline" href={source.href??savedEvidenceHref(id,source.id!,item.claimId)}>{source.label} · {homeInteractionDate(source.observedAt)}</Link>
-              </p>))}</div>}</div>)}
-        </div>
+        <PreparationText paragraphs={preparation.paragraphs} personId={id}/>
       </details>
       <ConnectionSubjectsReview
         key={id + ":" + relationship.updatedAt + ":" + (relationship.actionableMemoryFeedback?.length ?? 0) +

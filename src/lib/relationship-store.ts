@@ -1179,9 +1179,15 @@ export async function privatePreparationContext(personId:string):Promise<Prepara
   }
   const item=selectPlanConnection(store.moments,store.relationships,relationshipToday()).item;
   if (item?.relationshipId===personId) {
-    paragraphs.push({text:item.topic+". "+item.context,evidence:item.evidence.map(s=>({
-      id:s.id,label:s.label,value:item.topic,observedAt:s.observedAt,relationshipId:personId,
-      sources:[{...s,source:person.sources.find(source=>source.id===s.id)?.source??"manual"}]}))});
+    paragraphs.push({text:item.topic+". "+item.context,evidence:item.evidence.flatMap(s=>{
+      const plan=store.moments.find(m=>m.id===s.id);
+      const source=person.sources.find(row=>row.id===s.id);
+      const claimId=s.href && new URL(s.href,"http://localhost").searchParams.get("claim");
+      const fact=person.durableFacts.find(f=>"fact:"+f.id===claimId && f.sourceIds.includes(s.id));
+      if(!plan && (!source || !fact)) return [];
+      return [{id:s.id,label:plan?"your upcoming plan":"relevant experience",value:plan?.description??fact!.value,
+        observedAt:s.observedAt,relationshipId:personId,sources:[{...s,label:plan?"Your plan":source!.label,source:source?.source??"manual"}]}];
+    })});
   }
   return paragraphs;
 }

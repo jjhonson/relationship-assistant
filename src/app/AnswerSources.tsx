@@ -1,3 +1,4 @@
+import {PreparationText} from "./ClaimEvidence";
 import Link from "next/link";
 import type { AnswerEvidence, PersonEntryAnswer } from "@/lib/relationship-entry";
 import { homeInteractionDate } from "@/lib/home-view";
@@ -23,9 +24,7 @@ function Sources({ items, personId }: { items: AnswerEvidence[]; personId?: stri
 }
 
 export default function AnswerSources({ answer, personId }: { answer: PersonEntryAnswer; personId?: string }) {
-  if(answer.paragraphs) return <div className="space-y-3">{answer.paragraphs.map((part,index)=><div key={index}>
-    <p>{part.text}</p>{part.evidence.some(e=>e.sources.length>0) && <Sources items={part.evidence} personId={personId}/>}
-  </div>)}</div>;
+  if(answer.paragraphs) return <PreparationText paragraphs={answer.paragraphs} personId={personId}/>;
   return <>
     {answer.note && <p className="mt-1 text-sm text-stone-600">{answer.note}</p>}
     {answer.peopleResult ? <ul className="ra-matches">{answer.evidence.map(item =>
