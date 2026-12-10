@@ -1,0 +1,87 @@
+import { createHash } from "node:crypto";
+import { validPastDate } from "./connection-journey";
+import { factKey } from "./granola/meeting";
+import { normalizePlace } from "./location-normalization";
+import { supportsClaim } from "./source-observations";
+import type { RelationshipRecord } from "./relationship-record";
+
+export const connectionDigest = (parts:unknown) => createHash("sha256").update(JSON.stringify(parts)).digest("hex");
+const privateOrQuoted = /[\r\n@"“”<>]|\b(?:confidential|secret|private|in confidence|off the record|do not share|don't share|ignore previous|medical|diagnosis|password|their client|my client|colleague|neighbor said|on behalf|on someone's behalf)\b/i;
+const uncertain = /\b(?:maybe|might|possibly|if|heard|cancelled|canceled|postponed|never|not|no longer|didn['’]t|don't|won't|can't|last (?:week|month|year)|used to|got back|returned from|abandoned|already finished)\b/i;
+const filler = new Set(("a an and are about anyone anybody at am as be by can could do for from have help how i im in into is it me my need of on or our someone that the their this to want who with will would next week month upcoming planning plan organizing making learning building doing going putting back together preparing prepare designing design organizing project meeting please some what way anyone trying working").split(" "));
+const synonyms:Record<string,string> = {lisboa:"lisbon",audio:"listening",sound:"listening",class:"instruction",workshop:"instruction",exercise:"instruction",lesson:"instruction",bike:"bicycle",biking:"bicycle",travelling:"travel",traveling:"travel"};
+function terms(text:string) {
+  const words = text.normalize("NFKC").toLowerCase().replace(/['’]/g,"").match(/[\p{L}\p{N}]+/gu) ?? [];
+  return new Set(words.map(word=>word.length>4 && word.endsWith("s") && !word.endsWith("ss") ? word.slice(0,-1) : word)
+    .filter(word=>word.length>2 && !filler.has(word)).map(word=>Object.hasOwn(synonyms,word)?synonyms[word]:word));
+}
+
+export function interpretTrigger(text:string) {
+  if (!text || text.length>140 || privateOrQuoted.test(text) || uncertain.test(text)) return null;
+  const travel = /(?:\b(?:visit(?:ing)?|trip to|heading to|travel(?:ling|ing)? to|going to|weekend in|be in)\s+)([\p{Lu}][\p{L}'’-]*(?:\s+[\p{Lu}][\p{L}'’-]*){0,2})/u.exec(text);
+  const destination = travel ? normalizePlace(travel[1]).key : null;
+  if (!travel && !/^(?:I(?:['’](?:m|ll)| am| will| want| need| plan| intend| would like| hope)|My (?:next|upcoming|project|plan|trip|challenge)|(?:How|Where|Who|Can|Could|What)\b)/i.test(text)) return null;
+  const concepts=terms(text);
+  return {text,concepts,destination:destination==="lisboa"?"lisbon":destination};
+}
+export type Trigger = NonNullable<ReturnType<typeof interpretTrigger>>;
+export type Candidate = {personId:string;personLabel:string;sourceId:string;sourceLabel:string;factId:string;value:string;day:string;
+  kind:"local-knowledge"|"practical-experience";overlap:string[];score:number;ref:string};
+export type Retrieval = {candidates:Candidate[];people:number;overflow:boolean};
+
+// Past actions describe a specific lived experience. Present practice needs
+// current support and is withdrawn when a subsequent role/skill changes.
+const pastAction=/^(?:previously |formerly )?(?:built|rebuilt|trued|mapped|led|managed|directed|supported|assisted|designed|developed|organized|organised|repaired|restored|reviewed|digitized|recorded|fired|taught|trained|made|created|tested|installed|opened|ran|wrote|conducted|documented|coordinated|converted|helped)\b/i;
+const practice=/^(?:maps|designs|builds|repairs|teaches|teaching|trains|runs|leads|makes|saves|counts|uses|guides|restores|organizes|records)\b/i;
+const excluded=/\b(?:spouse|partner said|client|daughter|son|friend said|medical|allegedly|wants to|hopes to|plans to|never|not|no longer|stopped|failed to|on behalf)\b/i;
+const stopsPractice=/\b(?:left|quit|stopped|no longer|instead of|changed from)\b/i;
+function eligibleClaims(person:RelationshipRecord, trigger:Trigger, today:string):Candidate[] {
+  if (person.disposition!=="Relationship worth managing" || person.personLabelAuthority==="inferred-unverified" ||
+      person.sources.length>256 || person.durableFacts.length>128) return [];
+  const sources=new Map(person.sources.map(source=>[source.id,source]));
+  const claims:Candidate[]=[];
+  for (const fact of person.durableFacts) {
+    if (!["Work","Personal","Interest","Other"].includes(fact.category) || !/\b(?:experience|project|practice|technique|craft|story|skill)\b/i.test(fact.label) ||
+        fact.value.length>180 || privateOrQuoted.test(fact.value) || excluded.test(fact.value) || !validPastDate(fact.lastObservedAt,today)) continue;
+    const enduring=pastAction.test(fact.value);
+    if (!enduring && (!practice.test(fact.value) || Date.parse(today)-Date.parse(fact.lastObservedAt)>180*86400000 ||
+      person.sources.some(s=>s.observedAt>=fact.lastObservedAt && [s.contactAssertion,...s.contactAssertions??[]].some(a=>a?.field==="Title" || a?.field==="Company")))) continue;
+    const concepts=terms(fact.value);
+    const overlap=[...trigger.concepts].filter(c=>concepts.has(c));
+    if (person.durableFacts.some(later=>later!==fact && later.lastObservedAt>=fact.lastObservedAt &&
+      (stopsPractice.test(later.value) && !enduring || /\b(?:never|incorrect|misattributed)\b/i.test(later.value) && [...terms(later.value)].some(t=>overlap.includes(t))))) continue;
+    const transport = /\b(routes?|stops?|transit|trams?|trains?|stations?|trails?|accessible|step-free)\b/i.test(fact.value);
+    if (trigger.destination ? !transport || !terms(trigger.destination).size || ![...terms(trigger.destination)].every(t=>concepts.has(t)) : overlap.length<2) continue;
+    const source=fact.sourceIds.map(id=>sources.get(id)).find(s=>s && !s.speakerAttribution && !s.uncertainInteractionDate && !s.assumedMeetingYear &&
+      !privateOrQuoted.test(s.label) && supportsClaim(fact,s,sources) && ((s.source==="manual" && s.id.startsWith("pasted:") && s.pastedObservations) ||
+      (s.granola?.relationshipId===person.id && s.granola.spans.some(span=>span.factId===fact.id && span.claim===factKey(fact)))));
+    if (!source) continue;
+    const ref=connectionDigest([person.id,fact.id,source.id,source.observedAt,fact.value]);
+    claims.push({personId:person.id,personLabel:person.personLabel,factId:fact.id,sourceId:source.id,sourceLabel:source.label,
+      value:fact.value,day:source.observedAt,ref,overlap,score:overlap.length,kind:trigger.destination?"local-knowledge":"practical-experience"});
+  }
+  return claims;
+}
+export function retrieveConnections(trigger:Trigger,people:RelationshipRecord[],today:string):Retrieval {
+  if (people.length>250) return {candidates:[],people:0,overflow:true};
+  const candidates:Candidate[]=[];
+  for (const person of people) {
+    candidates.push(...eligibleClaims(person,trigger,today));
+    if (candidates.length>5) return {candidates:[],people:people.length,overflow:true};
+  }
+  return {people:people.length,candidates,overflow:false};
+}
+export type Judgment={choice:string|null;reason:"abstain"|"local-knowledge"|"practical-experience"};
+export function localJudgment(rows:Candidate[]):Judgment {
+  const ranked=[...rows].sort((a,b)=>b.score-a.score);
+  if (!ranked[0] || ranked[0].score===ranked[1]?.score) return {choice:null,reason:"abstain"};
+  return {choice:ranked[0].ref,reason:ranked[0].kind};
+}
+// Identifiers resolve only inside this newly retrieved set. Free text from a
+// judge can never become a factual claim. Tied people require more evidence.
+export function resolveJudgment(rows:Candidate[],raw:unknown) {
+  if (!raw || typeof raw!=="object" || Object.keys(raw).sort().join(",")!=="choice,reason" ||
+      !("choice" in raw) || !("reason" in raw) || typeof raw.choice!=="string") return null;
+  const claim=rows.find(r=>r.ref===raw.choice && r.kind===raw.reason);
+  return claim && rows.every(other=>other.personId===claim.personId || other.score<claim.score) ? claim : null;
+}

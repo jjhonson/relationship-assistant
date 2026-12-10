@@ -11,9 +11,17 @@ export function lisbonGuide(now:Date) {
   person.durableFacts.push({...fact,id:"tram-routes",sourceIds:[source],firstObservedAt:day,lastObservedAt:day});
   return person;
 }
+export function experiencedPerson(name:string,value:string,now:Date) {
+  const person=createManualRelationshipRecord(name,undefined,undefined,now);
+  const day=captureLocalDay(now.toISOString()), id="pasted:"+person.id;
+  const fact={category:"Work" as const,label:"Work experience",value};
+  person.sources.push({id,source:"manual",label:"Project conversation",observedAt:day,pastedObservations:{facts:[fact],topics:[]}});
+  person.durableFacts.push({...fact,id:"experience:"+person.id,sourceIds:[id],firstObservedAt:day,lastObservedAt:day});
+  return person;
+}
 export function connectedContextFixture(now=new Date()) {
   const base=relationshipDepthFixture();
-  base.relationships.push(lisbonGuide(now));
+  base.relationships.push(lisbonGuide(now),experiencedPerson("Inez Hart","Organized a neighborhood seed exchange at the library",now));
   for (const person of base.relationships) person.contactCadenceDays=0;
   return base;
 }
