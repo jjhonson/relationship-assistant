@@ -21,6 +21,8 @@ export function experiencedPerson(name:string,value:string,now:Date) {
 }
 export function connectedContextFixture(now=new Date()) {
   const base=relationshipDepthFixture();
+  const longName=base.relationships.find(p=>p.personLabel.startsWith("Alexandria "))!;
+  longName.identities.push({id:"fixture-calendar-address",kind:"email",value:"garden@example.test",source:"capture",confirmed:true,sourceIds:[],label:"Confirmed address"});
   const inez=experiencedPerson("Inez Hart","Organized a neighborhood seed exchange at the library",now);
   const mira=experiencedPerson("Mira Elm","Built tactile trail maps for a public garden",now);
   for (const [person,state] of [[inez,"Needs help making tactile trail maps"],[mira,"Needs help organizing a neighborhood seed exchange"]] as const){

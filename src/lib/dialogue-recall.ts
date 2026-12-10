@@ -32,8 +32,8 @@ export function prepareConversation(person: RelationshipRecord, captures: Captur
   const wording=relationshipVoice(person), paragraphs:PreparationParagraph[]=[];
   const name=person.personLabel, first=name.split(/\s/)[0];
   const sources=new Map(person.sources.map(s=>[s.id,s]));
-  const support=(s:RelationshipSource,id:string,label:string,value:string):AnswerEvidence=>({
-    id,label,value,relationshipId:person.id,observedAt:s.observedAt,sources:[{id:s.id,source:s.source,label:s.label,observedAt:s.observedAt}]});
+  const support=(s:RelationshipSource,id:string,label:string,value:string,claimId?:string):AnswerEvidence=>({
+    id,label,value,claimId,relationshipId:person.id,observedAt:s.observedAt,sources:[{id:s.id,source:s.source,label:s.label,observedAt:s.observedAt}]});
   const add=(text:string,evidence:AnswerEvidence[])=>paragraphs.push({text,evidence});
   const usable=(s:RelationshipSource|undefined):s is RelationshipSource=>!!s && !s.speakerAttribution && !s.uncertainInteractionDate && validPastDate(s.observedAt,today);
   const observations=relationshipMemory(person,today);
@@ -42,7 +42,7 @@ export function prepareConversation(person: RelationshipRecord, captures: Captur
   if(shared){
     const source=sources.get(shared.sourceId!)!, value=wording(shared.value);
     add(/^Met /i.test(value) ? "You and "+first+" met "+value.slice(4).replace(/^recording /,"while recording ").replace(/[.!]$/,"")+"." : sentence(value),
-      [support(source,shared.id,"Shared history",value)]);
+      [support(source,shared.id,"Shared history",shared.value,shared.id)]);
   }
 
   const history=relationshipInteractionHistory(person,captures,[],today);
@@ -66,7 +66,7 @@ export function prepareConversation(person: RelationshipRecord, captures: Captur
       const detail=conversationTakeaways(person,s).find(i=>i.label==="Shared history" && i.value!==shared?.value);
       if(thread){
         discussed=thread.topic;state=thread.state;
-        add("On "+homeInteractionDate(s.observedAt)+(s.assumedMeetingYear?" (year inferred)":"")+", "+lowerFirst(topicNarrative(discussed,state)),[support(s,"last",discussed+" update",state)]);
+        add("On "+homeInteractionDate(s.observedAt)+(s.assumedMeetingYear?" (year inferred)":"")+", "+lowerFirst(topicNarrative(discussed,state)),[support(s,"last",discussed+" update",state,"id" in thread?"thread:"+thread.id:"thread:"+s.id+":"+obs.topics.indexOf(thread))]);
       } else if(detail || shared?.sourceId!==s.id) {
         const fact=detail??conversationTakeaways(person,s).find(i=>!administrative.test(i.label+" "+i.value) && !/promise|fulfillment/i.test(i.label));
         if(fact) add("In your "+homeInteractionDate(s.observedAt)+" conversation with "+first+", "+(/^(?:you|they|he|she)\b/i.test(fact.value)?lowerFirst(sentence(fact.value)):"you discussed "+fact.label.toLowerCase()+". "+sentence(fact.value)),[support(s,"last","Last recorded contact",fact.value)]);

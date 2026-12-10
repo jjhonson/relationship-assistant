@@ -13,7 +13,8 @@ export function fictionalCalendar(binding:CalendarBinding,scenario:string,seeded
       attendees:[{self:true,email:calendarAccount,responseStatus:"accepted"},{email:"rowan@example.test",responseStatus:"accepted"}]};
     if (scenario==="partial") throw Error("Fictional calendar unavailable.");
     const other:CalendarEvent={...event,id:"studio-evening",iCalUID:"studio-evening@example.test",summary:"Recording equipment review",start:{dateTime:at(5,2),timeZone:"America/Denver"},end:{dateTime:at(5,3)}};
-    return {items:[event,...(scenario==="two meetings"?[other]:[]),{...event,id:"hidden",iCalUID:"hidden",visibility:"private",summary:undefined},
+    const garden:CalendarEvent={...other,id:"garden",iCalUID:"garden@example.test",summary:"Planning accessible recording stations for the community garden workshop and its neighborhood listening walk",start:{dateTime:at(6,17),timeZone:"America/Denver"},end:{dateTime:at(6,18)},attendees:[event.attendees![0],{email:"garden@example.test",responseStatus:"accepted"}]};
+    return {items:[event,...(scenario==="two meetings"?[other,garden]:[]),{...event,id:"hidden",iCalUID:"hidden",visibility:"private",summary:undefined},
       {...event,id:"unknown",iCalUID:"unresolved",attendees:[event.attendees![0],{email:"shared@example.test",responseStatus:"accepted"}]}]};
   };
 }
