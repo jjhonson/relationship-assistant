@@ -248,9 +248,27 @@ export function validateRecordCollections(document) {
   for (const j of document.connectionJourneys ?? []) checkRefs(j.basisSourceIds,j.relationshipId);
   for (const e of document.roleAcceptances ?? []) for (const m of e.matches ?? []) checkRefs([m.sourceId],m.personId);
   for (const capture of document.captures ?? []) validateCapture(capture);
+  const calendarKeys=new Set();
   for (const moment of document.moments ?? []) {
     textFields(moment, ["id", "createdAt", "description", "reflection", "url", "consideration"]);
     optionalFields(moment, ["requestId", "submissionDigest", "submittedConsideration"]);
+    if (moment.homePlan !== undefined) {
+      const plan=moment.homePlan;
+      const dated=day=>typeof day==="string" && canonicalInstant(day+"T00:00:00.000Z");
+      if (!keysOnly(plan,plan && Object.hasOwn(plan,"feedback")?["day","feedback"]:["day"]) || !dated(plan.day) || moment.selectedEvent) throw Error("Invalid authorized Home plan.");
+      if (Object.hasOwn(plan,"feedback") && (!keysOnly(plan.feedback,["basis","decision","day"]) || !granolaHash(plan.feedback.basis) ||
+          !dated(plan.feedback.day) || !["incorrect","not-relevant","later","acted"].includes(plan.feedback.decision))) throw Error("Invalid Home plan response.");
+    }
+    if (moment.selectedEvent !== undefined) {
+      const event=moment.selectedEvent, keys=["account","calendar","key","eventId","personId","addressHash","title","start","zone"];
+      if (!keysOnly(event,event && Object.hasOwn(event,"needsRefresh")?[...keys,"needsRefresh"]:keys) ||
+          !keys.every(k=>typeof event[k]==="string" && event[k].length>0 && event[k].length<=256) ||
+          (event.needsRefresh!==undefined && event.needsRefresh!==true) || event.title!==moment.description || event.title.length>120 ||
+          !granolaHash(event.key) || !granolaHash(event.addressHash) || !canonicalInstant(event.start) || calendarKeys.has(event.key) ||
+          !document.relationships.some(person=>person.id===event.personId)) throw Error("Invalid selected calendar receipt.");
+      try {new Intl.DateTimeFormat("en",{timeZone:event.zone});} catch {throw Error("Invalid selected calendar time zone.");}
+      calendarKeys.add(event.key);
+    }
   }
   for (const journey of document.connectionJourneys ?? []) {
     textFields(journey, ["id", "relationshipId", "subject", "basisId", "startedAt"]);

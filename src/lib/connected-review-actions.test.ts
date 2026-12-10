@@ -12,7 +12,7 @@ import { reviewFictionalMail,importFictionalMail,cancelFictionalMail } from "../
 import { fictionalMailboxes } from "../../fixtures/connected-gmail";
 
 const jar=vi.hoisted(()=>new Map<string,string>());
-vi.mock("next/headers",()=>({cookies:async()=>({get:(k:string)=>({value:jar.get(k)}),set:(k:string,v:string)=>jar.set(k,v),delete:(k:string)=>jar.delete(k)})}));
+vi.mock("next/headers",()=>({headers:async()=>new Headers({host:"localhost:3002",origin:"http://localhost:3002"}),cookies:async()=>({get:(k:string)=>({value:jar.get(k)}),set:(k:string,v:string)=>jar.set(k,v),delete:(k:string)=>jar.delete(k)})}));
 vi.mock("next/cache",()=>({revalidatePath:vi.fn()}));
 const initial=process.cwd(), now=new Date("2026-12-09T20:00:00Z");
 let folder:string, rowan:string;

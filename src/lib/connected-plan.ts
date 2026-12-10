@@ -4,6 +4,7 @@ import type { RelationshipRecord } from "./relationship-record";
 import type { HomeOpportunity } from "./home-view";
 import { supportsClaim } from "./source-observations";
 import { validPastDate } from "./connection-journey";
+import { captureLocalDay } from "./capture-calendar";
 
 export function connectedPreview(env = process.env) {
   return env.NODE_ENV === "development" && env.RA_DATASET_MODE === "fictional" &&
@@ -42,7 +43,8 @@ function eligibleEvidence(person:RelationshipRecord, factValue:string, today:str
     Date.parse(today)-Date.parse(f.lastObservedAt)<=180*dayMs).sort((a,b)=>b.lastObservedAt.localeCompare(a.lastObservedAt));
   for (const fact of candidates) {
     // Later work evidence may supersede the skill. Defer ambiguous changes to review.
-    if (facts.some(f=>f.lastObservedAt>fact.lastObservedAt && f.value!==factValue) ||
+    if (facts.some(f=>f.value!==factValue && (f.lastObservedAt>fact.lastObservedAt ||
+        (f.lastObservedAt===fact.lastObservedAt && !f.sourceIds.some(id=>fact.sourceIds.includes(id))))) ||
         person.sources.some(s=>s.observedAt>=fact.lastObservedAt && [s.contactAssertion,...(s.contactAssertions??[])]
           .some(a=>a?.field==="Title" || a?.field==="Company"))) return;
     const source = person.sources.find(s=>!s.assumedMeetingYear && !s.uncertainInteractionDate && !s.speakerAttribution &&
@@ -73,7 +75,7 @@ export function selectPlanConnection(moments:PersonalMoment[], people:Relationsh
     const basis=createHash("sha256").update(JSON.stringify([moment.description,moment.homePlan.day,person.id,fact.value])).digest("hex");
     winner={kind:"plan-connection",id:moment.id,relationshipId:person.id,personLabel:person.personLabel,basisId:basis,
       observedAt:source.observedAt,topic:rule.headline,context:rule.reason,
-      evidence:[{id:moment.id,label:moment.description+" · planned "+moment.homePlan.day,observedAt:moment.createdAt.slice(0,10),
+      evidence:[{id:moment.id,label:moment.description+" · planned "+moment.homePlan.day,observedAt:captureLocalDay(moment.createdAt),
         href:"/moments#moment-"+encodeURIComponent(moment.id)},
         {id:source.id,label:source.label+" · "+fact.value,observedAt:source.observedAt,
          href:"/relationships/"+encodeURIComponent(person.id)+"?evidence="+encodeURIComponent(source.id)+"&claim="+encodeURIComponent("fact:"+fact.id)+"#saved-evidence"}]};

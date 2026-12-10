@@ -1,5 +1,6 @@
 import "server-only";
 import { randomUUID } from "node:crypto";
+import { checkOrigin } from "./granola/origin";
 import { cookies } from "next/headers";
 import { requireConnectedPreview } from "./connected-plan";
 
@@ -8,12 +9,16 @@ import { requireConnectedPreview } from "./connected-plan";
 const registry=globalThis as typeof globalThis & {connectedReviews?:Map<string,{value:unknown;until:number;purpose:string}>};
 const entries=registry.connectedReviews??=new Map();
 type Purpose="calendar"|"gmail";
+export async function requireFictionalOrigin() {
+  requireConnectedPreview();
+  try {await checkOrigin(true);} catch {throw Error("Open the fictional review in the private loopback browser.");}
+}
 export function invalidateFictionalReviews(purpose:Purpose) {
   requireConnectedPreview();
   for (const [id,entry] of entries) if (entry.purpose===purpose) entries.delete(id);
 }
 export async function closeFictionalReview(purpose:Purpose) {
-  requireConnectedPreview();
+  await requireFictionalOrigin();
   const jar=await cookies(), name="ra-fixture-"+purpose;
   entries.delete(jar.get(name)?.value??"");
   jar.delete(name);
@@ -28,7 +33,7 @@ export async function newFictionalReview<T>(purpose:Purpose,value:T) {
   return id;
 }
 export async function getFictionalReview<T>(purpose:Purpose,id:string) {
-  requireConnectedPreview();
+  await requireFictionalOrigin();
   const cookie=(await cookies()).get("ra-fixture-"+purpose)?.value;
   const check=()=>{
     requireConnectedPreview();

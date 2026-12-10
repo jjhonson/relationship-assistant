@@ -1,8 +1,9 @@
 import { relationshipDepthFixture } from "./relationship-depth";
+import { captureLocalDay } from "../src/lib/capture-calendar";
 import { createManualRelationshipRecord } from "../src/lib/relationship-record";
 
 export function lisbonGuide(now:Date) {
-  const day=now.toISOString().slice(0,10);
+  const day=captureLocalDay(now.toISOString());
   const person=createManualRelationshipRecord("Luz Vale",undefined,undefined,now);
   const source="pasted:tram-workshop";
   const fact={category:"Work" as const,label:"Work experience",value:"Maps step-free routes between Lisbon tram stops"};

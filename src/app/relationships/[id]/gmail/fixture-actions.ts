@@ -1,7 +1,7 @@
 "use server";
 
 import { revalidatePath } from "next/cache";
-import { requireConnectedPreview } from "@/lib/connected-plan";
+import { requireFictionalOrigin } from "@/lib/fictional-review";
 import { newFictionalReview,getFictionalReview,closeFictionalReview } from "@/lib/fictional-review";
 import { selectAcrossMailboxes,type AccountMessage } from "@/lib/gmail/combined-selection";
 import { retrievePersonImportContent } from "@/lib/gmail/person-import-content";
@@ -12,14 +12,14 @@ import { fictionalGmail,fictionalMailboxes,fictionalMailObservation } from "../.
 type Review={id:string;label:string;unavailable:string;rows:AccountMessage[];used:boolean};
 const address="rowan@example.test";
 async function selectedPerson(id:string) {
-  requireConnectedPreview();
+  await requireFictionalOrigin();
   const people=await listRelationships();
   const exact=people.filter(p=>matchesAttendee(p,address,new Date().toISOString().slice(0,10)));
   if (exact.length!==1 || exact[0].id!==id || exact[0].disposition!=="Relationship worth managing") throw Error("Choose the confirmed fictional correspondent.");
   return exact[0];
 }
 export async function reviewFictionalMail(id:string,accounts:string[],unavailable:string,confirmed:boolean) {
-  requireConnectedPreview();
+  await requireFictionalOrigin();
   if (confirmed!==true || !Array.isArray(accounts) || accounts.some(a=>!fictionalMailboxes.includes(a)) ||
       !["",...fictionalMailboxes].includes(unavailable)) throw Error("Confirm the accounts and correspondent.");
   const person=await selectedPerson(id);

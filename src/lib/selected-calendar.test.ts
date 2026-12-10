@@ -1,5 +1,6 @@
 import {expect,it,vi} from "vitest";
 import {selectedPreviewRecords} from "../../fixtures/selected-preview-records";
+import {googleCalendarReader} from "./google-calendar-request";
 import {reviewCalendar,calendarIdentityCurrent,calendarWhen,calendarFields,type CalendarEvent} from "./selected-calendar";
 
 const now=new Date("2026-10-28T09:00:00Z"),binding={account:"studio@example.test",calendar:"studio"};
@@ -47,6 +48,19 @@ it("deduplicates copies, distinguishes recurring instances and withholds conflic
   expect((await review([moved])).rows[0].key).toEqual(result.rows[0].key);
   expect((await review([first,moved])).rows).toEqual([]);
   expect((await reviewCalendar({...binding,calendar:"second"},selectedPreviewRecords(),async()=>({items:[first]}),now)).rows[0].key).toBe(result.rows[0].key);
+});
+it("builds only a bound read-only events request and refuses extra fields or wider windows",async()=>{
+  const get=vi.fn(async(_request:{account:string;method:"GET";url:string})=>({items:[event]}));
+  const reader=googleCalendarReader(binding,get);
+  expect((await reviewCalendar(binding,selectedPreviewRecords(),reader,now)).rows).toHaveLength(1);
+  const [request]=get.mock.calls[0], url=new URL(request.url);
+  expect(request).toMatchObject({account:binding.account,method:"GET"});
+  expect(url.origin+url.pathname).toBe("https://www.googleapis.com/calendar/v3/calendars/studio/events");
+  expect(Object.fromEntries(url.searchParams)).toEqual({fields:calendarFields,singleEvents:"true",showDeleted:"true",eventTypes:"default",maxResults:"10",timeMin:now.toISOString(),timeMax:"2026-11-11T09:00:00.000Z"});
+  const query={...binding,timeMin:now.toISOString(),timeMax:"2026-11-11T09:00:00.000Z",fields:calendarFields,singleEvents:true as const,showDeleted:true as const,maxResults:10 as const};
+  for(const changed of [{calendar:"all"},{account:"other"},{fields:"items(description)"},{timeMax:"2027-01-01T00:00:00Z"}])
+    expect(()=>reader({...query,...changed})).toThrow(/changed/);
+  expect(get).toHaveBeenCalledOnce();
 });
 it("reports failed and oversized refreshes as partial",async()=>{
   expect((await reviewCalendar(binding,[],async()=>{throw Error("unavailable");},now)).coverage).toBe("partial");

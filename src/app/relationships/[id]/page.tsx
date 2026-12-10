@@ -231,10 +231,10 @@ export default async function RelationshipDetailPage({
             href={s.href??savedEvidenceHref(id,s.id)}>{s.label} · {homeInteractionDate(s.observedAt)}</Link>)}</div>}
         <div aria-label="Preparation evidence" className="mt-3 space-y-3 text-sm">
           {preparation.paragraphs.map((part,index)=><div key={index}><p>{part.text}</p>
-            {part.evidence.length>0 && <details className="ra-answer-sources"><summary>Sources</summary>
+            {part.evidence.length>0 && <div className="text-xs text-stone-600">
               {part.evidence.flatMap(item=>item.sources.map(source=><p key={item.id+(source.id??source.href)}>
                 <Link className="underline" href={source.href??savedEvidenceHref(id,source.id!,item.claimId)}>{source.label} · {homeInteractionDate(source.observedAt)}</Link>
-              </p>))}</details>}</div>)}
+              </p>))}</div>}</div>)}
         </div>
       </details>
       <ConnectionSubjectsReview

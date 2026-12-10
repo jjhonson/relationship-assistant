@@ -112,7 +112,7 @@ describe("fictional end-to-end Gmail review and memory import", () => {
     const plan = await preparePersonGmailReview(person.id, [contact], true);
     expect(plan.kind).toBe("review");
     if (plan.kind !== "review") throw new Error("Expected review");
-    expect(plan.review.messages).toEqual([{ subject:"Catch up", day: "2025-10-03", direction: "received" }, { subject:"Catch up", day: "2025-10-18", direction: "sent" }, { subject:"Catch up", day: "2025-10-19", direction: "received" }, { subject:"Catch up", day: "2025-10-20", direction: "sent" }]);
+    expect(plan.review.messages).toEqual([{ messageId:"older", subject:"Catch up", day: "2025-10-03", direction: "received" }, { messageId:"delivery", subject:"Catch up", day: "2025-10-18", direction: "sent" }, { messageId:"returned", subject:"Catch up", day: "2025-10-19", direction: "received" }, { messageId:"later", subject:"Catch up", day: "2025-10-20", direction: "sent" }]);
     expect(plan.review.reviewNeeded).toBe(1);
     expect(plan.review.excluded).toBe(1);
     expect(fullReads).toEqual([]);

@@ -2,13 +2,13 @@
 
 import { revalidatePath } from "next/cache";
 import { fictionalCalendar } from "../../../fixtures/selected-calendar";
-import { requireConnectedPreview } from "@/lib/connected-plan";
+import { requireFictionalOrigin } from "@/lib/fictional-review";
 import { reviewCalendar, type CalendarReview } from "@/lib/selected-calendar";
 import { getFictionalReview, newFictionalReview, invalidateFictionalReviews, closeFictionalReview } from "@/lib/fictional-review";
 import { listRelationships, reconcileCalendarReview, retainCalendarSelection, removeCalendarSelections } from "@/lib/relationship-store";
 
 export async function refreshSelectedCalendar(account:string,calendar:string,schedule:string) {
-  requireConnectedPreview();
+  await requireFictionalOrigin();
   const people=await listRelationships();
   const seed=people.find(p=>p.sources.some(s=>s.id==="pasted:tram-workshop"));
   if (!seed) throw Error("The fictional schedule is unavailable.");
@@ -34,7 +34,7 @@ export async function saveSelectedCalendar(handle:string,key:string) {
   revalidatePath("/moments");
 }
 export async function withdrawSelectedCalendar(id:string) {
-  requireConnectedPreview();
+  await requireFictionalOrigin();
   if (typeof id!=="string" || !id) throw Error("Choose a calendar receipt.");
   invalidateFictionalReviews("calendar");
   await removeCalendarSelections(id);
@@ -42,7 +42,7 @@ export async function withdrawSelectedCalendar(id:string) {
   revalidatePath("/moments");
 }
 export async function disconnectSelectedCalendar() {
-  requireConnectedPreview();
+  await requireFictionalOrigin();
   invalidateFictionalReviews("calendar");
   await closeFictionalReview("calendar");
   await removeCalendarSelections();
