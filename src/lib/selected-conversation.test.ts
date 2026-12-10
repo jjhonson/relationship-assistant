@@ -151,6 +151,13 @@ it("withholds a reattributed story and confidential material while keeping the o
   expect(result.owner).toEqual([{kind:"Project",value:"a folding sound map"}]);
 });
 
+it("keeps the teller of an anecdote distinct from the person who did the work",()=>{
+  const claim={observations:[{turn:0,kind:"Work experience",topic:"",value:"Rebuilt bicycle wheels for a touring club"}]};
+  const firsthand=[{actor:"them" as const,text:"I rebuilt bicycle wheels at the touring club after the storm."}];
+  expect(selectedObservations(claim,firsthand,"Rowan").extraction.durableFacts).toHaveLength(1);
+  const retold=[{actor:"them" as const,text:"I retold the story of how the touring club rebuilt bicycle wheels."}];
+  expect(selectedObservations(claim,retold,"Rowan").extraction.durableFacts).toEqual([]);
+});
 it("aborts a stalled model response stream without retry",async()=>{
   const cancel=vi.fn(),send=vi.fn(async()=>new Response(new ReadableStream({cancel})));
   const controller=new AbortController();

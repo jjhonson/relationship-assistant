@@ -15,6 +15,7 @@ export type AnswerEvidence = {
   sources: Array<Pick<RelationshipSource, "label" | "observedAt"> & {source:RelationshipSource["source"]|"calendar"; id?:string; href?:string}>;
 };
 export type PersonEntryAnswer = {
+  paragraphs?:{text:string;evidence:AnswerEvidence[]}[];
   state: "answer"; peopleResult?: boolean; message: string; note?: string; evidence: AnswerEvidence[]; offline: boolean; retainInput: boolean;
 };
 export type PersonEntryResult = PersonEntryAnswer | ContactEditReview | {state:"interpretation"; interpretation:CaptureInterpretation};

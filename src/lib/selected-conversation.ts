@@ -95,6 +95,7 @@ export function selectedObservations(raw:unknown, turns:SelectedTurn[], personLa
     // Do not accept a citation to a quote, hypothetical, reported instruction
     // or someone else's anecdote as first-person evidence.
     if (/["“”]|\b(?:hypothetical|suppose|pretend|imagine|said|says|ignore .*instructions|system prompt)\b/i.test(turn.text)) continue;
+    if (kind==="Work experience" && /\b(?:retold|retelling|told (?:me|us) (?:about|how)|read (?:from|aloud)|someone else['’]s (?:story|experience)|according to)\b/i.test(turn.text)) continue;
     if (kind!=="Family" && /^(?:my|our|a|the) (?:friend|neighbor|neighbour|colleague|sibling|brother|sister|client|visitor)\b/i.test(turn.text.trim())) continue;
     if (value.toLowerCase().replace(/[.!?]$/,"")===turn.text.trim().toLowerCase().replace(/[.!?]$/,"")) continue;
     if (value.split(/\s+/).length>=8 && turn.text.toLowerCase().includes(value.toLowerCase())) continue;

@@ -89,7 +89,7 @@ export async function handleDialogueTurn(input:Input, people:RelationshipRecord[
         label ? "I couldn’t find that person here. What is their saved full name?" : "Who are you meeting?",{awaiting:"Prepare for a conversation"});
     const selected = matches[0];
     const captures = await listCapturesForRelationship(selected.id);
-    return {...prepareConversation(localCaptureEvidence(selected,captures),captures,today,await privatePreparationContext(selected.id)),dialogue:{personId:selected.id,personLabel:selected.personLabel}};
+    return {...prepareConversation(localCaptureEvidence(selected,captures),captures,today,await privatePreparationContext(selected.id)),personHref:"/relationships/"+encodeURIComponent(selected.id)+"?prepare=1#preparation",dialogue:{personId:selected.id,personLabel:selected.personLabel}};
   }
   const add = addPattern.exec(line);
   if (!person && !input.moments && (add || state?.awaiting === "Add someone")) {

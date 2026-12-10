@@ -443,7 +443,7 @@ export default function HomeCapture({
       {history.length > 0 && <ol className="ra-turns" aria-live="polite" aria-label="Session replies">
         {history.map((item,index)=><li key={index} ref={index===history.length-1 ? turnsEnd : undefined}>
           <p className="ra-user-turn"><strong>You</strong> {item.user}</p>
-          <div className="ra-agent-turn"><strong>Assistant</strong> {item.message} {item.href && <Link href={item.href} className="ra-inline-link underline">View record</Link>}{item.earlier && <RelatedMomentNotice earlier={item.earlier}/>} {item.answer && <AnswerSources answer={item.answer} personId={item.personId}/>}</div></li>)}
+          <div className="ra-agent-turn"><strong>Assistant</strong> {item.answer?.paragraphs ? null : item.message} {item.href && <Link href={item.href} className="ra-inline-link underline">View record</Link>}{item.earlier && <RelatedMomentNotice earlier={item.earlier}/>} {item.answer && <AnswerSources answer={item.answer} personId={item.personId}/>}</div></li>)}
       </ol>}
       {focused && originPersonId && !history.length && <p className="ra-scoped-hint">
         Ask about a saved memory or update contact details. Try “Email: name@example.test” or “Title: Studio Director”.

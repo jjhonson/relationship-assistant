@@ -284,7 +284,12 @@ it("saves two complete, paginated workshops on Rowan's timeline and preserves th
   const person=document.relationships[0],source=person.sources.at(-1)!;
   expect(source.observedAt).toBe(full.day);
   expect(source.granola!.spans).toHaveLength(3);
-  const hidden=person.durableFacts.find(f=>f.value==="Saves the complete photograph for after the listening exercise")!;
+  // Independent expectations about purpose, attribution and provenance. The
+  // authored response is allowed to paraphrase the reason in different words.
+  const hidden=person.durableFacts.find(f=>/photograph.*after.*listening/i.test(f.value))!;
+  expect(hidden.value).toMatch(/paint.*distract.*recording/i);
+  expect(hidden.sourceIds).toEqual([source.id]);
+  expect(source.ownerObservations?.some(o=>o.value.includes("paint"))).toBe(false);
   expect(source.granola!.spans.some(s=>s.factId===hidden.id)).toBe(true);
   expect(conversationTakeaways(person,source).some(t=>t.value===hidden.value)).toBe(false);
   const moment={...createPersonalMoment({description:"I am planning a listening class"},new Date(full.day)),homePlan:{day:"2026-12-08"}};
