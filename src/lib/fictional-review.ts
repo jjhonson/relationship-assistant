@@ -8,7 +8,7 @@ import { requireConnectedPreview } from "./connected-plan";
 // minimized review metadata can enter either flow.
 const registry=globalThis as typeof globalThis & {connectedReviews?:Map<string,{value:unknown;until:number;purpose:string}>};
 const entries=registry.connectedReviews??=new Map();
-type Purpose="calendar"|"gmail";
+type Purpose="calendar"|"calendar-setup"|"gmail";
 export async function requireFictionalOrigin() {
   requireConnectedPreview();
   try {await checkOrigin(true);} catch {throw Error("Open the fictional review in the private loopback browser.");}

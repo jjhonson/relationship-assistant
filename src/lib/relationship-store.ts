@@ -39,7 +39,7 @@ import { applyCadencePreference, dismissCadenceCycle, relationshipToday } from "
 import { earlierRoleIntention, roleEventHref, roleOpportunities, type RoleAcceptance } from "./role-acceptance";
 import { selectHomeOpportunities } from "./home-view";
 import type { PreparationParagraph } from "./dialogue-recall";
-import { calendarWhen, calendarIdentityCurrent, type SelectedEvent, type CalendarReview } from "./selected-calendar";
+import { calendarWhen, calendarIdentityCurrent, freshCalendarCoverage, type PreparationGrant, type CalendarBinding, type SelectedEvent, type CalendarReview } from "./selected-calendar";
 import { connectedPreview, eligiblePlanDay, requireConnectedPreview, selectPlanConnection, type PlanDecision } from "./connected-plan";
 import { homeOpportunityToken, applyHomeOpportunityFeedback, applyHomeDismissalFollowup, homeDismissalReceipt, type HomeFeedbackDecision, type HomeDismissalReceipt, type HomeDismissalFollowup } from "./home-opportunity-feedback";
 import { looksLikePastedConversation } from "./conversational-capture";
@@ -54,6 +54,7 @@ import {
 type StoreFile = {
   version: 1;
   roleAcceptances?: RoleAcceptance[];
+  calendarPreparation?: PreparationGrant;
   relationships: RelationshipRecord[];
   // Optional in older version-1 files. No destructive migration required.
   captures: CaptureEvent[];
@@ -1039,10 +1040,62 @@ export async function homeAttention(userLabel: string, forRender = false) {
   return {people:store.relationships, opportunities:plan ? [plan,...ordinary.filter(i=>i.relationshipId!==plan.relationshipId)].slice(0,3) : ordinary};
 }
 
+const calendarGrantTag=(id:string)=>"calendar-grant:"+id;
+export async function currentCalendarGrant() {
+  if (!connectedPreview()) return null;
+  return (await readStore()).calendarPreparation??null;
+}
+export async function startCalendarGrant(binding:CalendarBinding,check:()=>void) {
+  requireConnectedPreview();
+  return mutateStore(store=>{
+    check();
+    if (store.calendarPreparation) throw Error("A calendar is already connected.");
+    const grant:PreparationGrant={...binding,purpose:"upcoming-preparation-v1",id:randomUUID(),createdAt:new Date().toISOString(),revision:0,refreshedAt:null,coverage:null,excluded:[]};
+    store.calendarPreparation=grant;
+    return grant;
+  },check);
+}
+function currentGrant(store:StoreFile,id:string,revision:number) {
+  const grant=store.calendarPreparation;
+  if (!grant || grant.id!==id || grant.revision!==revision) throw Error("The calendar connection changed. Reopen settings.");
+  return grant;
+}
+export async function replaceCalendarCoverage(id:string,revision:number,review:CalendarReview) {
+  requireConnectedPreview();
+  return mutateStore(store=>{
+    const grant=currentGrant(store,id,revision);
+    if(review.binding.account!==grant.account || review.binding.calendar!==grant.calendar || review.rows.length>20) throw Error("Calendar selection changed.");
+    const tag=calendarGrantTag(id), old=new Map(store.moments.filter(m=>m.submissionDigest===tag).map(m=>[m.selectedEvent!.key,m]));
+    store.moments=store.moments.filter(m=>m.submissionDigest!==tag);
+    const occupied=new Set(store.moments.flatMap(m=>m.selectedEvent?[m.selectedEvent.key]:[]));
+    if(review.coverage==="complete") for(const row of review.rows) {
+      if (row.account!==grant.account || row.calendar!==grant.calendar || occupied.has(row.key) || grant.excluded.includes(row.key) ||
+          Date.parse(row.start)<=Date.now() || !calendarIdentityCurrent(row,store.relationships,relationshipToday())) continue;
+      const moment=old.get(row.key)??createPersonalMoment({description:row.title,submissionDigest:tag});
+      moment.selectedEvent={...row};
+      moment.description=row.title;
+      store.moments.push(moment);
+      occupied.add(row.key);
+    }
+    grant.revision++;
+    grant.refreshedAt=new Date().toISOString();
+    grant.coverage=review.coverage;
+  });
+}
+export async function endCalendarGrant(id:string,revision:number) {
+  requireConnectedPreview();
+  return mutateStore(store=>{
+    currentGrant(store,id,revision);
+    store.moments=store.moments.filter(m=>m.submissionDigest!==calendarGrantTag(id));
+    delete store.calendarPreparation;
+  });
+}
+
 export async function reconcileCalendarReview(review:CalendarReview, check:()=>void) {
   requireConnectedPreview();
   return mutateStore(store=>{
     check();
+    if (store.calendarPreparation) throw Error("Use the connected calendar's refresh.");
     for(const moment of store.moments) {
       const saved=moment.selectedEvent;
       if (!saved || saved.account!==review.binding.account || saved.calendar!==review.binding.calendar) continue;
@@ -1060,6 +1113,7 @@ export async function retainCalendarSelection(row:SelectedEvent,check:()=>void) 
   requireConnectedPreview();
   return mutateStore(store=>{
     check();
+    if (store.calendarPreparation) throw Error("Use the connected calendar's refresh.");
     if (Date.parse(row.start)<=Date.now() || !calendarIdentityCurrent(row,store.relationships,relationshipToday())) throw Error("The selected meeting or person changed.");
     const prior=store.moments.find(m=>m.selectedEvent?.key===row.key);
     if (prior?.selectedEvent && (prior.selectedEvent.calendar!==row.calendar || prior.selectedEvent.account!==row.account))
@@ -1075,22 +1129,37 @@ export async function retainCalendarSelection(row:SelectedEvent,check:()=>void) 
 export async function removeCalendarSelections(id?:string) {
   requireConnectedPreview();
   await mutateStore(store=>{
+    const grant=store.calendarPreparation;
+    if(grant && !id) throw Error("Disconnect through the current grant.");
+    const row=store.moments.find(m=>m.id===id);
+    if(grant && row?.selectedEvent && row.submissionDigest===calendarGrantTag(grant.id)) {
+      if(grant.excluded.length>=100) throw Error("Disconnect the calendar to clear all meetings.");
+      grant.excluded.push(row.selectedEvent.key);
+      grant.revision++;
+    }
     store.moments=store.moments.filter(m=>!m.selectedEvent || (id!==undefined && m.id!==id));
   });
 }
 
-function nextReviewedMeeting(store:StoreFile,personId?:string) {
+function reviewedMeetings(store:StoreFile,personId?:string) {
   return store.moments.flatMap(moment=>{
     const event=moment.selectedEvent;
+    if (moment.submissionDigest?.startsWith("calendar-grant:") && (!store.calendarPreparation ||
+        moment.submissionDigest!==calendarGrantTag(store.calendarPreparation.id) || !freshCalendarCoverage(store.calendarPreparation))) return [];
     if (!event || event.needsRefresh || (personId && event.personId!==personId) || Date.parse(event.start)<=Date.now() ||
         !calendarIdentityCurrent(event,store.relationships,relationshipToday())) return [];
     return [{event,id:moment.id,createdAt:moment.createdAt,personLabel:store.relationships.find(p=>p.id===event.personId)!.personLabel}];
-  }).sort((a,b)=>a.event.start.localeCompare(b.event.start))[0]??null;
+  }).sort((a,b)=>a.event.start.localeCompare(b.event.start));
 }
 
+export async function calendarHomeView() {
+  if (!connectedPreview()) return {grant:null,meetings:[]};
+  const store=await readRenderStore();
+  return {grant:store.calendarPreparation??null,meetings:reviewedMeetings(store).slice(0,3)};
+}
 export async function upcomingCalendarMeeting(personId?:string) {
   if (!connectedPreview()) return null;
-  return nextReviewedMeeting(await readRenderStore(),personId);
+  return reviewedMeetings(await readRenderStore(),personId)[0]??null;
 }
 
 export async function privatePreparationContext(personId:string):Promise<PreparationParagraph[]> {
@@ -1098,10 +1167,10 @@ export async function privatePreparationContext(personId:string):Promise<Prepara
   const store=await readRenderStore(), person=store.relationships.find(p=>p.id===personId);
   if (!person) return [];
   const paragraphs:PreparationParagraph[]=[];
-  const meeting=nextReviewedMeeting(store,personId);
+  const meeting=reviewedMeetings(store,personId)[0];
   if (meeting) {
     const {event}=meeting, observedAt=captureLocalDay(meeting.createdAt);
-    paragraphs.push({text:"Your calendar has "+event.title+" planned for "+calendarWhen(event)+".",evidence:[
+    paragraphs.push({text:"You’re scheduled to meet "+person.personLabel+" for "+event.title+" on "+calendarWhen(event)+".",evidence:[
       {id:meeting.id,label:"Reviewed calendar entry",value:event.title,observedAt,relationshipId:personId,
        sources:[{id:meeting.id,source:"calendar",observedAt,label:event.calendar+" calendar",href:"/moments#moment-"+meeting.id}]}]});
   }

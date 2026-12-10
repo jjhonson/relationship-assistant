@@ -3,7 +3,7 @@ import Link from "next/link";
 import HomeAttentionSection from "./home/HomeAttentionActions";
 import { homeOpportunityToken } from "@/lib/home-opportunity-feedback";
 import { homeAttentionReason, homeAttentionSources } from "@/lib/attention-evidence";
-import { homeAttention, upcomingCalendarMeeting } from "@/lib/relationship-store";
+import { homeAttention, calendarHomeView } from "@/lib/relationship-store";
 import { connectedPreview } from "@/lib/connected-plan";
 import { calendarWhen } from "@/lib/selected-calendar";
 import CalendarPanel from "./home/CalendarPanel";
@@ -13,7 +13,8 @@ export const dynamic = "force-dynamic";
 export default async function HomePage() {
   const {people,opportunities} = await homeAttention(process.env.RELATIONSHIP_USER_LABEL ?? "Jason", true);
   const byId = new Map(people.map(person => [person.id, person]));
-  const upcoming=await upcomingCalendarMeeting();
+  const {grant,meetings}=await calendarHomeView();
+  const expired=!!grant?.refreshedAt && Date.now()-Date.parse(grant.refreshedAt)>=86400000;
 
   return (
     <div className="ra-home">
@@ -27,11 +28,16 @@ export default async function HomePage() {
             sources:homeAttentionSources(item)}];
         })} />
       </section>
-      {upcoming && <section className="ra-tile p-4"><h2>Upcoming conversation with {upcoming.personLabel}</h2>
-        <p>{upcoming.event.title} · {calendarWhen(upcoming.event)}</p>
-        <Link className="ra-inline-link underline" href={"/relationships/"+upcoming.event.personId+"?prepare=1#preparation"}>Prepare a conversation</Link>
-        {" · "}<Link className="underline" href={"/moments#moment-"+upcoming.id}>Selected calendar entry</Link></section>}
-      {connectedPreview() && <CalendarPanel/>}
+      {meetings.length>0 && <section aria-label="Upcoming conversations" className="ra-home-section">
+        <h2 className="ra-section-title">Upcoming conversations</h2>
+        {meetings.map(({event,id,personLabel})=><div key={id} className="ra-tile p-4">
+          <h3><Link className="underline" href={"/relationships/"+event.personId}>{personLabel}</Link></h3>
+          <p>{event.title} · {calendarWhen(event)}</p>
+          <Link className="ra-inline-link underline" href={"/relationships/"+event.personId+"?prepare=1#preparation"}>Prepare for this meeting</Link>
+          {" · "}<Link className="underline" href={"/moments#moment-"+id}>Calendar entry</Link>
+        </div>)}</section>}
+      {grant && (expired || grant.coverage && grant.coverage!=="complete") && <p role="status">Upcoming conversations need a calendar refresh.</p>}
+      {connectedPreview() && <CalendarPanel grant={grant} expired={expired}/>}
       <Link href="/home/granola" prefetch={false} className="ra-inline-link underline">{pilotRequested() ? "Preview a Granola conversation" : "Import a Granola conversation"}</Link>
 
 

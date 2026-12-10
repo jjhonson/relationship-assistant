@@ -15,6 +15,12 @@ export const calendarFields="nextPageToken,items(id,iCalUID,recurringEventId,ori
 export type CalendarQuery=CalendarBinding & {timeMin:string;timeMax:string;pageToken?:string;maxResults:10;singleEvents:true;showDeleted:true;fields:string};
 export type CalendarReader=(query:CalendarQuery)=>Promise<{items:CalendarEvent[];nextPageToken?:string}>;
 export type SelectedEvent=CalendarBinding & {key:string;eventId:string;personId:string;addressHash:string;title:string;start:string;zone:string};
+export type PreparationGrant=CalendarBinding & {purpose:"upcoming-preparation-v1";id:string;createdAt:string;revision:number;
+  refreshedAt:string|null;coverage:"complete"|"partial"|"truncated"|null;excluded:string[]};
+export function freshCalendarCoverage(grant:PreparationGrant,now=Date.now()) {
+  const age=grant.refreshedAt ? now-Date.parse(grant.refreshedAt) : Infinity;
+  return age>=0 && age<24*3600000 && grant.coverage==="complete";
+}
 export type CalendarReview={binding:CalendarBinding;rows:SelectedEvent[];coverage:"complete"|"partial"|"truncated";examined:number};
 function instant(text?:string) {
   if (!text || !/^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d(?:\.\d+)?(?:Z|[+-]\d\d:\d\d)$/.test(text)) return NaN;

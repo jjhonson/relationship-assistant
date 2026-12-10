@@ -248,6 +248,16 @@ export function validateRecordCollections(document) {
   for (const j of document.connectionJourneys ?? []) checkRefs(j.basisSourceIds,j.relationshipId);
   for (const e of document.roleAcceptances ?? []) for (const m of e.matches ?? []) checkRefs([m.sourceId],m.personId);
   for (const capture of document.captures ?? []) validateCapture(capture);
+  const grant=document.calendarPreparation;
+  if (grant!==undefined) {
+    if (!keysOnly(grant,["purpose","id","account","calendar","createdAt","revision","refreshedAt","coverage","excluded"]) ||
+        grant.purpose!=="upcoming-preparation-v1" || !/^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/.test(grant.id) ||
+        ![grant.account,grant.calendar].every(s=>typeof s==="string" && s.length>0 && s.length<=256) ||
+        !canonicalInstant(grant.createdAt) || !Number.isSafeInteger(grant.revision) || grant.revision<0 || !Array.isArray(grant.excluded) || grant.excluded.length>100 ||
+        !grant.excluded.every(granolaHash) || new Set(grant.excluded).size!==grant.excluded.length ||
+        !(grant.refreshedAt===null && grant.coverage===null || canonicalInstant(grant.refreshedAt) && ["complete","partial","truncated"].includes(grant.coverage)))
+      throw Error("Invalid calendar preparation permission.");
+  }
   const calendarKeys=new Set();
   for (const moment of document.moments ?? []) {
     textFields(moment, ["id", "createdAt", "description", "reflection", "url", "consideration"]);
@@ -259,6 +269,9 @@ export function validateRecordCollections(document) {
       if (Object.hasOwn(plan,"feedback") && (!keysOnly(plan.feedback,["basis","decision","day"]) || !granolaHash(plan.feedback.basis) ||
           !dated(plan.feedback.day) || !["incorrect","not-relevant","later","acted"].includes(plan.feedback.decision))) throw Error("Invalid Home plan response.");
     }
+    if (moment.submissionDigest?.startsWith("calendar-grant:") && (!grant || moment.submissionDigest!=="calendar-grant:"+grant.id ||
+        grant.coverage!=="complete" || moment.consideration!=="private" || !moment.selectedEvent || moment.selectedEvent.account!==grant.account ||
+        moment.selectedEvent.calendar!==grant.calendar || grant.excluded.includes(moment.selectedEvent.key))) throw Error("Unbound calendar preparation receipt.");
     if (moment.selectedEvent !== undefined) {
       const event=moment.selectedEvent, keys=["account","calendar","key","eventId","personId","addressHash","title","start","zone"];
       if (!keysOnly(event,event && Object.hasOwn(event,"needsRefresh")?[...keys,"needsRefresh"]:keys) ||

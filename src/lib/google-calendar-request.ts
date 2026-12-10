@@ -1,4 +1,25 @@
-import { calendarFields, type CalendarBinding, type CalendarEvent, type CalendarReader } from "./selected-calendar";
+import { calendarFields, type PreparationGrant, type CalendarBinding, type CalendarEvent, type CalendarReader } from "./selected-calendar";
+
+export const ownedEventScope="https://www.googleapis.com/auth/calendar.events.owned.readonly";
+type CalendarReadIdentity={account:string;ownedCalendar:string;scopes:readonly string[];expiresAt:number;grantId:string};
+// The caller must verify ownership and token identity independently. Production
+// has no issuer or transport. This contract is exercised with injected replies.
+export function reviewedGoogleCalendarReader(grant:PreparationGrant,current:()=>CalendarReadIdentity|null,
+  get:Parameters<typeof googleCalendarReader>[1]):CalendarReader {
+  function requireRead() {
+    const identity=current();
+    if (grant.purpose!=="upcoming-preparation-v1" || !identity || identity.grantId!==grant.id ||
+        identity.account!==grant.account || identity.ownedCalendar!==grant.calendar ||
+        !Number.isFinite(identity.expiresAt) || identity.expiresAt<=Date.now() ||
+        identity.scopes.length!==1 || identity.scopes[0]!==ownedEventScope) throw Error("Owned-calendar read permission is unavailable.");
+  }
+  return googleCalendarReader(grant,async request=>{
+    requireRead();
+    const page=await get(request);
+    requireRead();
+    return page;
+  });
+}
 
 // No token, OAuth client, fetch implementation or production construction site.
 // The binding is supplied by the selected account/calendar review.

@@ -67,7 +67,7 @@ describe("fictional Next.js domain operations with remote storage selected", () 
   });
 
   it("preserves reviewed event and plan receipts when writing a legacy person's revisioned document", async () => {
-    const {fixture:recoveryDocument} = await vi.importActual<{fixture:{moments:PersonalMoment[]}}>("../../scripts/test/recovery-document.mjs");
+    const {fixture:recoveryDocument} = await vi.importActual<{fixture:{moments:PersonalMoment[];calendarPreparation:unknown}}>("../../scripts/test/recovery-document.mjs");
     stored = structuredClone(recoveryDocument);
     revision = 3;
     expect(await listPersonalMoments()).toEqual(expect.arrayContaining([
@@ -77,6 +77,7 @@ describe("fictional Next.js domain operations with remote storage selected", () 
     await addNamedPerson("Fixture Reader", "55555555-5555-4555-8555-333333333333");
     expect(revision).toBe(4);
     expect(stored?.moments).toEqual(recoveryDocument.moments);
+    expect(stored?.calendarPreparation).toEqual(recoveryDocument.calendarPreparation);
     expect(stored?.unknownFutureRootProperty).toEqual({retained:true});
   });
 

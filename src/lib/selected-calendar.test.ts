@@ -1,6 +1,6 @@
 import {expect,it,vi} from "vitest";
 import {selectedPreviewRecords} from "../../fixtures/selected-preview-records";
-import {googleCalendarReader} from "./google-calendar-request";
+import {googleCalendarReader,ownedEventScope,reviewedGoogleCalendarReader} from "./google-calendar-request";
 import {reviewCalendar,calendarIdentityCurrent,calendarWhen,calendarFields,type CalendarEvent} from "./selected-calendar";
 
 const now=new Date("2026-10-28T09:00:00Z"),binding={account:"studio@example.test",calendar:"studio"};
@@ -61,6 +61,19 @@ it("builds only a bound read-only events request and refuses extra fields or wid
   for(const changed of [{calendar:"all"},{account:"other"},{fields:"items(description)"},{timeMax:"2027-01-01T00:00:00Z"}])
     expect(()=>reader({...query,...changed})).toThrow(/changed/);
   expect(get).toHaveBeenCalledOnce();
+});
+it("checks exact account, owned calendar, scope, expiry and revocation on both sides of a mock Google read",async()=>{
+  const grant={...binding,id:"fixture-grant",createdAt:now.toISOString(),purpose:"upcoming-preparation-v1" as const,revision:0,refreshedAt:null,coverage:null,excluded:[]};
+  const identity={account:binding.account,ownedCalendar:binding.calendar,scopes:[ownedEventScope],expiresAt:Date.now()+60000,grantId:grant.id};
+  const get=vi.fn(async()=>({items:[event]}));
+  for(const changed of [{grantId:"old"},{account:"other"},{ownedCalendar:"other"},{expiresAt:0},{scopes:[ownedEventScope,"other"]}]){
+    const reader=reviewedGoogleCalendarReader(grant,()=>({...identity,...changed}),get);
+    expect((await reviewCalendar(binding,[],reader,now)).coverage).toBe("partial");
+  }
+  expect(get).not.toHaveBeenCalled();
+  let active=true;
+  const reader=reviewedGoogleCalendarReader(grant,()=>active?identity:null,async()=>{active=false;return {items:[event]};});
+  expect(await reviewCalendar(binding,selectedPreviewRecords(),reader,now)).toMatchObject({coverage:"partial",rows:[]});
 });
 it("reports failed and oversized refreshes as partial",async()=>{
   expect((await reviewCalendar(binding,[],async()=>{throw Error("unavailable");},now)).coverage).toBe("partial");
