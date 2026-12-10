@@ -17,7 +17,7 @@ export function localAnswer(message: string, evidence: AnswerEvidence[] = []): P
   return {state:"answer",message,evidence,offline:false,retainInput:false};
 }
 
-export type PreparationParagraph={text:string;evidence:AnswerEvidence[]};
+export type PreparationParagraph={text:string;evidence:AnswerEvidence[];meetingWhen?:string};
 const sentence=(value:string)=>value.replace(/[.!?]+$/,"")+".";
 const lowerFirst=(value:string)=>value.charAt(0).toLowerCase()+value.slice(1);
 const administrative=/\b(?:address|signature|scheduling|calendar invite|availability|email address|phone number|fulfillment|appointment time)\b/i;

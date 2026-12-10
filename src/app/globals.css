@@ -290,3 +290,32 @@ body {
 .ra-small-primary { padding:.5rem .85rem; min-height:44px; width:fit-content; background:var(--ra-accent); color:var(--ra-on-accent); border-radius:.5rem; font-size:14px; font-weight:650; cursor:pointer; }
 .ra-small-primary:disabled { background:var(--ra-neutral-tile); color:var(--ra-secondary); cursor:default; }
 .ra-agent-turn > a { display:inline-block; font-size:13px; padding-block:.2rem; }
+
+.ra-upcoming { gap:.75rem; }
+.ra-upcoming .ra-section-heading { align-items:center; }
+.ra-calendar-settings { margin-left:auto; color:var(--ra-secondary); font-size:13px; }
+.ra-calendar-settings > summary { display:flex; gap:.4rem; align-items:center; width:fit-content; margin-left:auto; min-height:44px; cursor:pointer; }
+.ra-calendar-settings > summary::after { content:"▾"; }
+.ra-calendar-settings[open] { width:100%; }
+.ra-calendar-settings[open] > summary::after { content:"▴"; }
+.ra-calendar-settings-body { display:grid; gap:.7rem; padding:1rem; background:var(--ra-surface); border:1px solid var(--ra-divider); border-radius:var(--ra-radius); color:var(--ra-text); font-size:14px; max-width:44rem; margin-left:auto; }
+.ra-calendar-settings-body :is(button,summary),.ra-calendar-refresh button { min-height:44px; cursor:pointer; }
+.ra-calendar-refresh,.ra-calendar-notice { flex-basis:100%; color:var(--ra-secondary); font-size:14px; }
+.ra-calendar-refresh button { margin-left:.6rem; text-decoration:underline; color:var(--ra-accent); }
+.ra-meeting-card { display:grid; grid-template-columns:4rem minmax(0,1fr); gap:1.15rem; align-items:start; padding:1.15rem; border:1px solid var(--ra-divider); border-radius:var(--ra-radius); background:var(--ra-surface); }
+.ra-meeting-date { display:grid; justify-items:center; padding:.55rem .25rem; line-height:1.25; border-radius:.5rem; background:var(--ra-ochre-tile); color:var(--ra-ochre-ink); }
+.ra-meeting-date span { text-transform:uppercase; letter-spacing:.045em; font-size:12px; font-weight:650; }
+.ra-meeting-date b { font-size:29px; font-variant-numeric:tabular-nums; }
+.ra-meeting-main { min-width:0; overflow-wrap:anywhere; }
+.ra-meeting-person,.ra-meeting-brief h3 { font-weight:700; font-size:19px; color:var(--ra-text); line-height:1.3; }
+.ra-meeting-person:hover { text-decoration:underline; }
+.ra-meeting-title { margin-top:.12rem; font-size:16px; }
+.ra-meeting-time,.ra-meeting-brief > p { color:var(--ra-secondary); font-size:13px; }
+.ra-meeting-cue { font-size:14px; margin-top:.45rem; max-width:65ch; line-height:1.5; }
+.ra-prepare-link { display:inline-flex; align-items:center; gap:.6rem; margin-top:.7rem; }
+.ra-prepare-link:hover { text-decoration:underline; }
+.ra-meeting-brief { margin-top:1rem; padding-left:.8rem; border-left:3px solid var(--ra-ochre-tile); }
+@media(max-width:480px) {
+  .ra-meeting-card { grid-template-columns:3.1rem minmax(0,1fr); gap:.75rem; padding:.85rem; }
+  .ra-meeting-date b { font-size:25px; }
+}

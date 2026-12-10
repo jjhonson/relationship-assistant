@@ -5,7 +5,7 @@ import { homeOpportunityToken } from "@/lib/home-opportunity-feedback";
 import { homeAttentionReason, homeAttentionSources } from "@/lib/attention-evidence";
 import { homeAttention, calendarHomeView } from "@/lib/relationship-store";
 import { connectedPreview } from "@/lib/connected-plan";
-import { calendarWhen } from "@/lib/selected-calendar";
+import UpcomingConversation from "./home/UpcomingConversation";
 import CalendarPanel from "./home/CalendarPanel";
 
 export const dynamic = "force-dynamic";
@@ -27,17 +27,13 @@ export default async function HomePage() {
             sources:homeAttentionSources(item)}];
         })} />
       </section>
-      {meetings.length>0 && <section aria-label="Upcoming conversations" className="ra-home-section">
-        <h2 className="ra-section-title">Upcoming conversations</h2>
-        {meetings.map(({event,id,personLabel})=><div key={id} className="ra-tile p-4">
-          <h3><Link className="underline" href={"/relationships/"+event.personId}>{personLabel}</Link></h3>
-          <p>{event.title} · {calendarWhen(event)}</p>
-          <Link className="ra-inline-link underline" href={"/relationships/"+event.personId+"?prepare=1#preparation"}>Prepare for this meeting</Link>
-          {" · "}<Link className="underline" href={"/moments#moment-"+id}>Calendar entry</Link>
-        </div>)}</section>}
-      {grant && (expired || grant.coverage && grant.coverage!=="complete") && <p role="status">Upcoming conversations need a calendar refresh.</p>}
-      {connectedPreview() && <CalendarPanel grant={grant && {id:grant.id,revision:grant.revision,account:grant.account,
-        refreshedAt:grant.refreshedAt,coverage:grant.coverage}} expired={expired}/>}
+      {connectedPreview() && <section aria-label="Upcoming conversations" className="ra-home-section ra-upcoming">
+        <div className="ra-section-heading"><h2 className="ra-section-title">Upcoming conversations</h2>
+          <CalendarPanel grant={grant && {id:grant.id,revision:grant.revision,account:grant.account,refreshedAt:grant.refreshedAt,coverage:grant.coverage}} expired={expired}/>
+        </div>
+        {meetings.map(meeting=><UpcomingConversation key={meeting.id} {...meeting}/>)}
+        {grant && !meetings.length && grant.coverage==="complete" && !expired && <p className="ra-quiet-state">No upcoming conversations on this calendar.</p>}
+      </section>}
       <Link href="/home/granola" prefetch={false} className="ra-inline-link underline">{pilotRequested() ? "Preview a Granola conversation" : "Import a Granola conversation"}</Link>
 
 

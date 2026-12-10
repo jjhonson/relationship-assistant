@@ -30,7 +30,7 @@ import {
 } from "./capture";
 import { ownerObservation, type OwnerObservation } from "./meeting-observations";
 import { householdProposal, type HouseholdReview } from "./household-clarification";
-import { captureLocalDay } from "./capture-calendar";
+import { captureLocalDay,localCaptureEvidence } from "./capture-calendar";
 import { relationshipEditBasis, type EditableRelationshipField, createManualRelationshipRecord, commitmentCompletionCandidates, correctActionableMemory, mergeInteractionIntoRelationship, type InteractionExtraction,
   type RelationshipSource, type ActionableMemoryTarget,
   type ActionableMemoryDisposition, type RelationshipRecord } from "./relationship-record";
@@ -40,7 +40,7 @@ import { buildConnectionCandidates, dismissConnectionCandidate } from "./connect
 import { applyCadencePreference, dismissCadenceCycle, relationshipToday } from "./relationship-cadence";
 import { earlierRoleIntention, roleEventHref, roleOpportunities, type RoleAcceptance } from "./role-acceptance";
 import { selectHomeOpportunities } from "./home-view";
-import type { PreparationParagraph } from "./dialogue-recall";
+import { prepareConversation,type PreparationParagraph } from "./dialogue-recall";
 import { calendarWhen, calendarIdentityCurrent, freshCalendarCoverage, type PreparationGrant, type CalendarBinding, type SelectedEvent, type CalendarReview } from "./selected-calendar";
 import { connectedPreview, eligiblePlanDay, requireConnectedPreview, selectPlanConnection, type PlanDecision } from "./connected-plan";
 import { homeOpportunityToken, applyHomeOpportunityFeedback, applyHomeDismissalFollowup, homeDismissalReceipt, type HomeFeedbackDecision, type HomeDismissalReceipt, type HomeDismissalFollowup } from "./home-opportunity-feedback";
@@ -1160,22 +1160,35 @@ export async function calendarHomeView() {
   const store=await readRenderStore();
   const grant=store.calendarPreparation??null;
   const expired=!!grant?.refreshedAt && Date.now()-Date.parse(grant.refreshedAt)>=86400000;
-  return {grant,meetings:reviewedMeetings(store).slice(0,3),expired};
+  const cues=new Map<string,PreparationParagraph|undefined>();
+  const meetings=reviewedMeetings(store).slice(0,3).map(meeting=>{
+    const id=meeting.event.personId;
+    if(!cues.has(id)) {
+      const person=store.relationships.find(p=>p.id===id)!;
+      const captures=capturesFor(store,id);
+      const brief=person.sources.length<=128 && person.durableFacts.length<=128 && captures.length<=64 ?
+        prepareConversation(localCaptureEvidence(person,captures),captures,relationshipToday()) : undefined;
+      cues.set(id,brief?.paragraphs.find(p=>p.evidence[0]?.id==="last" && p.text.length<=165));
+    }
+    return {...meeting,cue:cues.get(id)};
+  });
+  return {grant,meetings,expired};
 }
 export async function upcomingCalendarMeeting(personId?:string) {
   if (!connectedPreview()) return null;
   return reviewedMeetings(await readRenderStore(),personId)[0]??null;
 }
 
-export async function privatePreparationContext(personId:string):Promise<PreparationParagraph[]> {
+export async function privatePreparationContext(personId:string,meetingId?:string):Promise<PreparationParagraph[]> {
   if (!connectedPreview()) return [];
   const store=await readRenderStore(), person=store.relationships.find(p=>p.id===personId);
   if (!person) return [];
   const paragraphs:PreparationParagraph[]=[];
-  const meeting=reviewedMeetings(store,personId)[0];
+  const meetings=reviewedMeetings(store,personId);
+  const meeting=meetingId===undefined?meetings[0]:meetings.find(m=>m.id===meetingId);
   if (meeting) {
     const {event}=meeting, observedAt=captureLocalDay(meeting.createdAt);
-    paragraphs.push({text:"You’re scheduled to meet "+person.personLabel+" for "+event.title+" on "+calendarWhen(event)+".",evidence:[
+    paragraphs.push({meetingWhen:calendarWhen(event),text:"You’re scheduled to meet "+person.personLabel+" for "+event.title+" on "+calendarWhen(event)+".",evidence:[
       {id:meeting.id,label:"Reviewed calendar entry",value:event.title,observedAt,relationshipId:personId,
        sources:[{id:meeting.id,source:"calendar",observedAt,label:event.calendar+" calendar",href:"/moments#moment-"+meeting.id}]}]});
   }

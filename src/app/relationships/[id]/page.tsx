@@ -1,4 +1,4 @@
-import {PreparationText} from "../../ClaimEvidence";
+import ClaimEvidence,{PreparationText} from "../../ClaimEvidence";
 import { prepareConversation } from "@/lib/dialogue-recall";
 import GranolaEvidence from "@/app/home/granola/GranolaEvidence";
 import { relationshipVoice } from "@/lib/relationship-wording";
@@ -64,10 +64,10 @@ export default async function RelationshipDetailPage({
   searchParams,
 }: {
   params: Promise<{ id: string }>;
-  searchParams: Promise<{ editConflict?: string; meetingSaved?: string; labels?: string; intention?: string; name?: string; memorySaved?: string; contactUpdated?: string; review?: string; evidence?: string; claim?: string; prepare?: string }>;
+  searchParams: Promise<{ editConflict?: string; meetingSaved?: string; labels?: string; intention?: string; name?: string; memorySaved?: string; contactUpdated?: string; review?: string; evidence?: string; claim?: string; prepare?: string; meeting?:string }>;
 }) {
   const { id } = await params;
-  const { editConflict, meetingSaved, labels, intention, name, memorySaved, contactUpdated, review, evidence, claim, prepare } = await searchParams;
+  const { editConflict, meetingSaved, labels, intention, name, memorySaved, contactUpdated, review, evidence, claim, prepare, meeting } = await searchParams;
   const data = await renderPersonDetail(id);
   if (!data) notFound();
   const {person:storedRelationship,capturedNotes,journeys,connectedPeople,sharedHouseholdContext} = data;
@@ -94,7 +94,9 @@ export default async function RelationshipDetailPage({
   }).format(new Date());
   const contactFields = relationshipContactFields(relationship, today, localCityLookup);
   const primaryContact = contactFields.filter(field=>(field.label === "Email" || field.label === "Phone") && field.primary);
-  const preparation = prepareConversation(relationship,capturedNotes,today,await privatePreparationContext(id));
+  const context=await privatePreparationContext(id,typeof meeting==="string"?meeting:meeting===undefined?undefined:"");
+  const selectedMeeting=meeting!==undefined ? context.find(p=>p.evidence[0]?.sources[0]?.source==="calendar") : undefined;
+  const preparation=prepareConversation(relationship,capturedNotes,today,context);
   const homeField = contactFields.find(field=>field.label==="Location");
   const homeLocation = homeField?.primary;
   const geography=homeLocation?.geography;
@@ -223,7 +225,10 @@ export default async function RelationshipDetailPage({
 
       <details id="preparation" open={prepare==="1"} className="ra-history">
         <summary>Prepare for a conversation</summary>
-        <PreparationText paragraphs={preparation.paragraphs} personId={id}/>
+        {selectedMeeting && <div className="ra-meeting-brief"><h3>{selectedMeeting.evidence[0].value}</h3>
+          <p>{selectedMeeting.meetingWhen}<ClaimEvidence label="this scheduled meeting" items={selectedMeeting.evidence}/></p></div>}
+        {meeting!==undefined && !selectedMeeting && <p role="status">This calendar entry is no longer available.</p>}
+        <PreparationText paragraphs={preparation.paragraphs.filter(p=>!selectedMeeting || p.evidence!==selectedMeeting.evidence)} personId={id}/>
       </details>
       <ConnectionSubjectsReview
         key={id + ":" + relationship.updatedAt + ":" + (relationship.actionableMemoryFeedback?.length ?? 0) +
