@@ -23,7 +23,7 @@ npm ci
 RA_DATASET_MODE=fictional RA_STORAGE_BACKEND=json npm run dev -- --hostname 127.0.0.1
 ```
 
-For the connected-context walkthrough, run `bash scripts/preview-release.sh FULL_SHA connected-context`. In Moments, authorize an upcoming Lisbon visit to see why a particular person’s experience might help. The same fictional preview includes a selected calendar, a two-mailbox review and a longer meeting whose quieter detail becomes useful later. [Six-step owner rehearsal](docs/functional-release-preview.md#connected-context-owner-rehearsal)
+For the connected-context walkthrough, use `bash scripts/preview-release-mac.sh FULL_SHA connected-context` on Mac with the existing private development Codespace, or `bash scripts/preview-release.sh FULL_SHA connected-context` inside it. Try the Lisbon and seed-exchange plans, connect the fictional studio calendar once and prepare for Rowan’s next conversation. [Six-step owner rehearsal](docs/functional-release-preview.md#connected-context-owner-rehearsal)
 
 The release preview starts its own fictional dataset at port 3002 from an exact Git commit. Its browser rehearsals cover a long meeting, a sparse relationship, repeated submissions, corrections and historical receipts at desktop and phone widths. The tests use synthetic data and controlled transports. Their results establish application behavior. The owner assesses usefulness and interpretation quality separately. [Preview and operator tools](docs/functional-release-preview.md)
 
