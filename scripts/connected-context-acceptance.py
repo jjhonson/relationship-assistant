@@ -110,6 +110,7 @@ with sync_playwright() as pw:
         expect(turn).to_contain_text("your memory of the book about tide pools")
         expect(turn.get_by_role("button",name="Keep private")).to_have_count(0)
         turn.get_by_role("link",name="View saved moment").click()
+        page.wait_for_url("**/moments?saved=*#moment-*")
         saved = page.locator("#"+urlsplit(page.url).fragment)
         expect(saved).to_contain_text("I enjoyed the book about tide pools.")
         expect(saved).to_be_in_viewport()

@@ -2,6 +2,8 @@
 
 import Link from "next/link";
 import {useEffect, useId, useRef, useState} from "react";
+import {currentPreparationEvidence} from "./home/preparation-actions";
+import {evidenceBasis} from "@/lib/preparation-evidence";
 import {homeInteractionDate} from "@/lib/home-view";
 import {savedEvidenceHref} from "@/lib/attention-evidence";
 import type {AnswerEvidence} from "@/lib/relationship-entry";
@@ -14,6 +16,21 @@ export default function ClaimEvidence({items, label, personId}:{
   const trigger=useRef<HTMLButtonElement>(null);
   const panel=useRef<HTMLSpanElement>(null);
   const [open,setOpen]=useState(false);
+  const [current,setCurrent]=useState<boolean|null>(null);
+  const person=items[0]?.relationshipId??personId;
+  const meeting=items.flatMap(item=>item.sources).find(s=>s.source==="calendar")?.id;
+  const basis=evidenceBasis(items);
+  useEffect(()=>{
+    if(!open || !person) return;
+    let active=true;
+    async function verify(){
+      const bytes=await crypto.subtle.digest("SHA-256",new TextEncoder().encode(basis));
+      const digest=Array.from(new Uint8Array(bytes),b=>b.toString(16).padStart(2,"0")).join("");
+      return currentPreparationEvidence(person!,digest,meeting);
+    }
+    verify().then(ok=>{if(active)setCurrent(ok);},()=>{if(active)setCurrent(false);});
+    return ()=>{active=false;};
+  },[open,basis,person,meeting]);
   useEffect(()=>{
     if(!open) return;
     function position(){
@@ -29,17 +46,18 @@ export default function ClaimEvidence({items, label, personId}:{
     window.addEventListener("resize",position);
     window.addEventListener("scroll",position,true);
     return ()=>{window.removeEventListener("resize",position);window.removeEventListener("scroll",position,true);};
-  },[open]);
+  },[open,current]);
   if(!items.some(item=>item.sources.length)) return null;
   return <>{" "}<button type="button" className="ra-claim-trigger" aria-label={"Evidence for "+label} aria-expanded={open}
     ref={trigger} popoverTarget={id}><span aria-hidden="true" className="ra-attention-question">?</span></button>
     <span ref={panel} id={id} popover="auto" role="region" aria-label="Why I know this" className="ra-claim-popover"
-      onToggle={event=>setOpen(event.newState==="open")}>
+      onToggle={event=>{setCurrent(null);setOpen(event.newState==="open");}}>
       <span className="ra-evidence-heading">Why I know this
         <button type="button" popoverTarget={id} popoverTargetAction="hide" aria-label="Close evidence"
           onClick={()=>trigger.current?.focus()}><InterfaceIcon name="close"/></button>
       </span>
-      {items.flatMap(item=>item.sources.map(source=>{
+      {current!==true && <span role="status">{current===false?"This evidence has changed or is unavailable. Reopen preparation for the latest brief.":"Checking saved evidence…"}</span>}
+      {current===true && items.flatMap(item=>item.sources.map(source=>{
         const person=item.relationshipId??personId;
         const href=source.href??(person && source.id ? savedEvidenceHref(person,source.id,item.claimId) : undefined);
         const owner=source.href?.startsWith("/moments#moment-") && source.source!=="calendar";

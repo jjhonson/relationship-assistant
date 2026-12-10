@@ -1155,6 +1155,13 @@ function reviewedMeetings(store:StoreFile,personId?:string) {
   }).sort((a,b)=>a.event.start.localeCompare(b.event.start));
 }
 
+function calendarParagraph(meeting:ReturnType<typeof reviewedMeetings>[number]):PreparationParagraph {
+  const {event,id,personLabel}=meeting, observedAt=captureLocalDay(meeting.createdAt);
+  return {meetingWhen:calendarWhen(event),text:"You’re scheduled to meet "+personLabel+" for "+event.title+" on "+calendarWhen(event)+".",
+    evidence:[{id,label:"Reviewed calendar entry",value:event.title,observedAt,relationshipId:event.personId,
+      sources:[{id,source:"calendar",observedAt,label:event.calendar+" calendar",href:"/moments#moment-"+id}]}]};
+}
+
 export async function calendarHomeView() {
   if (!connectedPreview()) return {grant:null,meetings:[],expired:false};
   const store=await readRenderStore();
@@ -1170,7 +1177,7 @@ export async function calendarHomeView() {
         prepareConversation(localCaptureEvidence(person,captures),captures,relationshipToday()) : undefined;
       cues.set(id,brief?.paragraphs.find(p=>p.evidence[0]?.id==="last" && p.text.length<=165));
     }
-    return {...meeting,cue:cues.get(id)};
+    return {...meeting,calendarEvidence:calendarParagraph(meeting).evidence,cue:cues.get(id)};
   });
   return {grant,meetings,expired};
 }
@@ -1186,12 +1193,7 @@ export async function privatePreparationContext(personId:string,meetingId?:strin
   const paragraphs:PreparationParagraph[]=[];
   const meetings=reviewedMeetings(store,personId);
   const meeting=meetingId===undefined?meetings[0]:meetings.find(m=>m.id===meetingId);
-  if (meeting) {
-    const {event}=meeting, observedAt=captureLocalDay(meeting.createdAt);
-    paragraphs.push({meetingWhen:calendarWhen(event),text:"You’re scheduled to meet "+person.personLabel+" for "+event.title+" on "+calendarWhen(event)+".",evidence:[
-      {id:meeting.id,label:"Reviewed calendar entry",value:event.title,observedAt,relationshipId:personId,
-       sources:[{id:meeting.id,source:"calendar",observedAt,label:event.calendar+" calendar",href:"/moments#moment-"+meeting.id}]}]});
-  }
+  if(meeting) paragraphs.push(calendarParagraph(meeting));
   const item=selectPlanConnection(store.moments,store.relationships,relationshipToday()).item;
   if (item?.relationshipId===personId) {
     paragraphs.push({text:item.topic+". "+item.context,evidence:item.evidence.flatMap(s=>{

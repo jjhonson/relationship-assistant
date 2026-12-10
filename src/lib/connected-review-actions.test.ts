@@ -6,6 +6,9 @@ import { randomUUID } from "node:crypto";
 import { connectedContextFixture } from "../../fixtures/connected-context";
 import {introductionOptions} from "./private-introduction";
 import {reviewIntroduction,closeIntroduction,dismissIntroduction} from "../app/moments/introduction-actions";
+import {createHash} from "node:crypto";
+import {currentPreparationEvidence} from "../app/home/preparation-actions";
+import {evidenceBasis} from "./preparation-evidence";
 import {handleDialogueTurn} from "./dialogue-turn";
 import {dialogueInputLabel} from "./dialogue-input-label";
 import { authorizePlan,authorizeSavedPlan,keepSavedPlanPrivate } from "../app/home/plan-actions";
@@ -59,6 +62,23 @@ it("preserves authored words and requires a current, single-use permission for t
   await expect(authorizeSavedPlan(other.planOffer.handle,"2026-12-11",true)).rejects.toThrow();
   vi.stubEnv("RA_DATASET_MODE","personal");
   await expect(authorizeSavedPlan(handle,"2026-12-11",true)).rejects.toThrow(/isolated/);
+});
+it("withholds a changed source when reopening a claim and binds the date tile's second meeting independently",async()=>{
+  const {calendarHomeView}=await import("./relationship-store");
+  const grant=await connectCalendarForPreparation(await reviewCalendarPermission(),true);
+  await refreshConnectedCalendar(grant,0,"two meetings");
+  const {meetings}=await calendarHomeView();
+  expect(meetings).toHaveLength(3);
+  const second=meetings[1];
+  const digest=createHash("sha256").update(evidenceBasis(second.calendarEvidence)).digest("hex");
+  expect(await currentPreparationEvidence(rowan,digest,second.id)).toBe(true);
+  expect(await currentPreparationEvidence(rowan,digest,meetings[0].id)).toBe(false);
+  expect(meetings[2].cue).toBeUndefined();
+  vi.setSystemTime(+now+86400001);
+  expect((await calendarHomeView()).expired).toBe(true);
+  expect(await currentPreparationEvidence(rowan,digest,second.id)).toBe(false);
+  await disconnectConnectedCalendar(grant,1);
+  expect(await currentPreparationEvidence(rowan,digest,second.id)).toBe(false);
 });
 it("guards direct invocation, verifies the currently rendered basis and never records contact on feedback",async()=>{
   expect((await homeAttention("Owner")).opportunities).toEqual([]);
