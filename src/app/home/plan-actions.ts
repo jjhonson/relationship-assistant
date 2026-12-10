@@ -18,8 +18,8 @@ export async function authorizePlan(requestId:string, form:FormData) {
 export async function authorizeSavedPlan(handle:string,day:string,approved:boolean) {
   if(approved!==true) throw Error("Choose whether Home may use this plan.");
   const offer=await getFictionalReview<{id:string;binding:string}>("saved-plan",handle);
-  const {id,binding}=offer.take();
-  await activateSavedPlan(id,binding,day);
+  const {id,binding}=offer.value;
+  await activateSavedPlan(id,binding,day,offer.take);
   revalidatePath("/moments");
   revalidatePath("/");
 }

@@ -16,10 +16,12 @@ export default function ClaimEvidence({items, label, personId}:{
   const trigger=useRef<HTMLButtonElement>(null);
   const panel=useRef<HTMLSpanElement>(null);
   const [open,setOpen]=useState(false);
-  const [current,setCurrent]=useState<boolean|null>(null);
+  const [verified,setVerified]=useState<{key:string;available:boolean}|null>(null);
   const person=items[0]?.relationshipId??personId;
   const meeting=items.flatMap(item=>item.sources).find(s=>s.source==="calendar")?.id;
   const basis=evidenceBasis(items);
+  const key=JSON.stringify([person,meeting,basis]);
+  const current=verified?.key===key ? verified.available : null;
   useEffect(()=>{
     if(!open || !person) return;
     let active=true;
@@ -28,9 +30,10 @@ export default function ClaimEvidence({items, label, personId}:{
       const digest=Array.from(new Uint8Array(bytes),b=>b.toString(16).padStart(2,"0")).join("");
       return currentPreparationEvidence(person!,digest,meeting);
     }
-    verify().then(ok=>{if(active)setCurrent(ok);},()=>{if(active)setCurrent(false);});
+    const finish=(available:boolean)=>{if(active)setVerified({key,available});};
+    verify().then(finish,()=>finish(false));
     return ()=>{active=false;};
-  },[open,basis,person,meeting]);
+  },[open,basis,key,person,meeting]);
   useEffect(()=>{
     if(!open) return;
     function position(){
@@ -51,7 +54,7 @@ export default function ClaimEvidence({items, label, personId}:{
   return <>{" "}<button type="button" className="ra-claim-trigger" aria-label={"Evidence for "+label} aria-expanded={open}
     ref={trigger} popoverTarget={id}><span aria-hidden="true" className="ra-attention-question">?</span></button>
     <span ref={panel} id={id} popover="auto" role="region" aria-label="Why I know this" className="ra-claim-popover"
-      onToggle={event=>{setCurrent(null);setOpen(event.newState==="open");}}>
+      onToggle={event=>{setVerified(null);setOpen(event.newState==="open");}}>
       <span className="ra-evidence-heading">Why I know this
         <button type="button" popoverTarget={id} popoverTargetAction="hide" aria-label="Close evidence"
           onClick={()=>trigger.current?.focus()}><InterfaceIcon name="close"/></button>

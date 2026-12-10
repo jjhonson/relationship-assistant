@@ -1237,13 +1237,16 @@ export function savedPlanBinding(moment:PersonalMoment) {
   return createHash("sha256").update(JSON.stringify([moment.id,moment.createdAt,moment.requestId,moment.description,moment.reflection,moment.url,moment.consideration])).digest("hex");
 }
 
-export async function activateSavedPlan(id:string,binding:string,day:string) {
+export async function activateSavedPlan(id:string,binding:string,day:string,consumePermission:()=>void) {
   requireConnectedPreview();
   if(!eligiblePlanDay(day,relationshipToday())) throw Error("Choose a date in the next 14 days.");
   await mutateStore(store=>{
     const moment=store.moments.find(m=>m.id===id);
     if(!moment || moment.homePlan || moment.selectedEvent || moment.submissionDigest || moment.consideration!=="private" || savedPlanBinding(moment)!==binding) throw Error("This saved moment changed.");
     activateHomePlan(store,moment,day);
+  },()=>{
+    if(!eligiblePlanDay(day,relationshipToday())) throw Error("Choose a date in the next 14 days.");
+    consumePermission();
   });
 }
 

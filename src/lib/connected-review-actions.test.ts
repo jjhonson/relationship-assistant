@@ -49,6 +49,7 @@ it("preserves authored words and requires a current, single-use permission for t
   expect(receipt.destination).toContain("#moment-"+saved.id);
   await expect(authorizeSavedPlan(handle,"2026-12-11",false)).rejects.toThrow();
   await expect(authorizeSavedPlan("invented","2026-12-11",true)).rejects.toThrow();
+  await expect(authorizeSavedPlan(handle,"2027-02-01",true)).rejects.toThrow(/14 days/);
   await authorizeSavedPlan(handle,"2026-12-11",true);
   expect((await rows())[0].homePlan?.day).toBe("2026-12-11");
   await retireHomePlan(saved.id,"2026-12-11");
@@ -62,6 +63,16 @@ it("preserves authored words and requires a current, single-use permission for t
   await expect(authorizeSavedPlan(other.planOffer.handle,"2026-12-11",true)).rejects.toThrow();
   vi.stubEnv("RA_DATASET_MODE","personal");
   await expect(authorizeSavedPlan(handle,"2026-12-11",true)).rejects.toThrow(/isolated/);
+});
+it("ends a saved plan review when its purpose changes, even after a return to private",async()=>{
+  const request={text:"I am hosting a film night.",submissionId:randomUUID(),dialogue:{awaiting:"Remember something" as const}};
+  const receipt=await handleDialogueTurn(request,[],"2026-12-09",()=>{});
+  if(!receipt || !("planOffer" in receipt) || !receipt.planOffer) throw Error("Missing plan review");
+  const row=(await listPersonalMoments()).find(m=>m.requestId===request.submissionId)!;
+  await setPersonalMomentConsideration(row.id,"consider-people");
+  await setPersonalMomentConsideration(row.id,"private");
+  await expect(authorizeSavedPlan(receipt.planOffer.handle,"2026-12-12",true)).rejects.toThrow();
+  expect((await listPersonalMoments()).find(m=>m.id===row.id)?.homePlan).toBeUndefined();
 });
 it("withholds a changed source when reopening a claim and binds the date tile's second meeting independently",async()=>{
   const {calendarHomeView}=await import("./relationship-store");

@@ -42,7 +42,6 @@ with sync_playwright() as pw:
 
         def settings():
             panel = page.locator("details").filter(has=page.locator("summary", has_text="Calendar settings")).first
-            summary = page.get_by_text("Calendar settings", exact=True)
             if not panel.evaluate("(el)=>el.open"):
                 panel.locator("summary").first.click()
             return panel
@@ -78,7 +77,9 @@ with sync_playwright() as pw:
         why_plan.press("Escape")
         expect(why_plan).to_be_focused()
         (why_plan.tap if width == 390 else why_plan.click)()
-        disclosure.get_by_role("link", name="View saved memory").click()
+        source_link = disclosure.get_by_role("link", name="View saved memory")
+        expect(source_link).to_have_attribute("href", re.compile(r"&claim=fact%3Atram-routes#saved-evidence$"))
+        source_link.click()
         expect(page.locator("#saved-evidence")).to_contain_text("Maps step-free routes")
         goto("/")
         page.get_by_text("Review suggestion", exact=True).click()
