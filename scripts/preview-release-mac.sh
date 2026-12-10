@@ -76,7 +76,7 @@ trap 'exit 143' TERM
       if [[ "$preview_mode" == granola-read-only ]]; then
         echo "Open http://127.0.0.1:3002/ in a private window and choose Preview a Granola conversation."
       elif [[ "$preview_mode" == connected-context ]]; then
-        echo "Open http://127.0.0.1:3002/ in a private window. Start on Home, then authorize a plan in Moments."
+        echo "Open http://127.0.0.1:3002/ in a private window. On Home, choose Remember something and type a short plan."
       elif [[ "$preview_mode" != full && "$preview_mode" != people-map ]]; then
         echo "Open http://127.0.0.1:3002/ in a private window and choose Import a Granola conversation."
       else

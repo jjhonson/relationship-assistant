@@ -102,7 +102,7 @@ describe("private Codespace preview from the Mac", () => {
     expect(run.status).toBe(0);
     expect(run.stdout).toContain("Fictional release "+head);
     expect(run.stdout).toContain("Fictional preview ready /");
-    expect(run.stdout).toContain("Start on Home, then authorize a plan in Moments.");
+    expect(run.stdout).toContain("On Home, choose Remember something and type a short plan.");
     expect(launch({AFTER:"unsafe"},head,"connected-context").status).not.toBe(0);
   });
 
