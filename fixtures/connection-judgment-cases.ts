@@ -1,0 +1,33 @@
+// Independently labeled fictional review cards. "Useful" asks whether the owner
+// could reasonably learn something specific from this person's experience.
+// Cases are observations for evaluation, never imported by runtime modules.
+export const connectionCases = [
+  ["travel","I’m heading to Kyoto next week","Mapped step-free routes between Kyoto train stations",true],
+  ["career","I need to prepare for a design portfolio review","Led design portfolio reviews for apprentices",true],
+  ["career","I'm applying for a museum archives fellowship","Reviewed applications for museum archives fellowships",true],
+  ["hobby","Can anyone help me repair a bicycle wheel?","Rebuilt bicycle wheels after the flood",true],
+  ["hobby","I'm learning to glaze stoneware bowls","Fired stoneware bowls with a layered glaze",true],
+  ["problem","How can I stop rain leaking into the garden shed?","Repaired leaking garden shed roofs",true],
+  ["problem","I want to digitize family cassette tapes","Digitized cassette tapes for the town archive",true],
+  ["project","I'm organizing a neighborhood seed exchange","Organized a neighborhood seed exchange at the library",true],
+  ["project","I need help making tactile trail maps","Designed tactile trail maps for blind hikers",true],
+  ["meeting","I’m meeting the library about oral history interviews","Recorded oral history interviews for a library",true],
+  ["experience","I’m planning a story night about ferry crossings","Recorded ferry crossings for a story night",true],
+  ["paraphrase","I'll be in the Portuguese capital next week","Maps step-free routes between Lisbon tram stops",true],
+  ["held-out","Could someone help with a bicycle wheel that wobbles?","Trued bicycle wheels for a repair cooperative",true],
+  ["held-out","I'm planning a listening class","Saves the complete photograph for after the listening exercise",true],
+  ["held-out","I'm putting a garden shed back together","Rebuilt garden sheds after winter storms",true],
+  ["same words","I am organizing a neighborhood seed exchange","Likes the neighborhood seed exchange",false],
+  ["work address","I’m heading to Kyoto next week","Works at Kyoto Square in Denver",false],
+  ["other place","I’m heading to Osaka next week","Mapped step-free routes between Kyoto train stations",false],
+  ["admin","I'm planning an oral history workshop","Scheduled an oral history workshop on someone's behalf",false],
+  ["tentative","I might organize a neighborhood seed exchange","Organized a neighborhood seed exchange",false],
+  ["withdrawn","I cancelled the trip to Kyoto","Mapped step-free routes between Kyoto train stations",false],
+  ["historic","Last year I organized a neighborhood seed exchange","Organized a neighborhood seed exchange",false],
+  ["third party","I need help making tactile trail maps","My colleague designed tactile trail maps",false],
+  ["private","I'm organizing a seed exchange","Organized a seed exchange in confidence",false],
+  ["contradiction","I need to rebuild bicycle wheels","Never rebuilt bicycle wheels",false],
+  ["irrelevant overlap","I want to design a portfolio website","Designed portfolio risk reports for a bank",false],
+  ["sparse","I want to build a ceramic kiln","",false],
+  ["held-out","I'm hosting an evening about talking pictures","Restored silent films for a neighborhood cinema",true],
+] as const;
