@@ -1,5 +1,7 @@
 import { AskHere } from "../ConversationEntry";
 import PlanForm from "./PlanForm";
+import { calendarWhen } from "@/lib/selected-calendar";
+import { withdrawSelectedCalendar } from "../home/calendar-actions";
 import { cancelPlan } from "../home/plan-actions";
 import { connectedPreview } from "@/lib/connected-plan";
 import { homeInteractionDate } from "@/lib/home-view";
@@ -77,7 +79,12 @@ export default async function MomentsPage({
         )}
         {moments.length > 0 && (
           <ol className="mt-4 grid items-start gap-4 sm:grid-cols-2">
-            {moments.map((moment) => (
+            {moments.map((moment) => moment.selectedEvent ? <li key={moment.id} id={"moment-"+moment.id} className="ra-tile p-5">
+              <strong>{moment.description}</strong><p>Selected calendar plan · {calendarWhen(moment.selectedEvent)}</p>
+              <p>{moment.selectedEvent.account} · {moment.selectedEvent.calendar} · reviewed {homeInteractionDate(moment.createdAt.slice(0,10))}</p>
+              <p>{moment.selectedEvent.needsRefresh ? "Changed or unverified. Review again before preparation." : "Scheduled. Attendance is unconfirmed."}</p>
+              {connectedPreview() && <form action={withdrawSelectedCalendar.bind(null,moment.id)}><button className="underline">Remove calendar plan</button></form>}
+            </li> : (
               <li id={"moment-"+moment.id} tabIndex={-1} key={moment.id} className={"ra-tile min-w-0 scroll-mt-4 break-words p-5 target:outline-2 "+(moment.reflection || moment.description.length>360 ? "sm:col-span-2" : "")}>
                 {(params.saved === moment.id || params.updated === moment.id) && (
                   <p className="mb-3 text-sm font-medium text-green-800">

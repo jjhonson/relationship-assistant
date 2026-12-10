@@ -38,6 +38,7 @@ import { buildConnectionCandidates, dismissConnectionCandidate } from "./connect
 import { applyCadencePreference, dismissCadenceCycle, relationshipToday } from "./relationship-cadence";
 import { earlierRoleIntention, roleEventHref, roleOpportunities, type RoleAcceptance } from "./role-acceptance";
 import { selectHomeOpportunities } from "./home-view";
+import { calendarIdentityCurrent, type SelectedEvent, type CalendarReview } from "./selected-calendar";
 import { connectedPreview, eligiblePlanDay, requireConnectedPreview, selectPlanConnection, type PlanDecision } from "./connected-plan";
 import { homeOpportunityToken, applyHomeOpportunityFeedback, applyHomeDismissalFollowup, homeDismissalReceipt, type HomeFeedbackDecision, type HomeDismissalReceipt, type HomeDismissalFollowup } from "./home-opportunity-feedback";
 import { looksLikePastedConversation } from "./conversational-capture";
@@ -1033,6 +1034,57 @@ export async function homeAttention(userLabel: string, forRender = false) {
   const ordinary = selectHomeOpportunities(store.relationships,userLabel,3,today,store.roleAcceptances);
   const plan = connectedPreview() ? selectPlanConnection(store.moments,store.relationships,today).item : null;
   return {people:store.relationships, opportunities:plan ? [plan,...ordinary.filter(i=>i.relationshipId!==plan.relationshipId)].slice(0,3) : ordinary};
+}
+
+export async function reconcileCalendarReview(review:CalendarReview, check:()=>void) {
+  requireConnectedPreview();
+  return mutateStore(store=>{
+    check();
+    for(const moment of store.moments) {
+      const saved=moment.selectedEvent;
+      if (!saved || saved.account!==review.binding.account || saved.calendar!==review.binding.calendar) continue;
+      const row=review.rows.find(r=>r.key===saved.key);
+      // Retain a minimized receipt, but require explicit re-selection after a
+      // change, cancellation or incomplete refresh. Never convert it to history.
+      if (!row || row.personId!==saved.personId || row.title!==saved.title || row.start!==saved.start ||
+          row.zone!==saved.zone || row.addressHash!==saved.addressHash || row.eventId!==saved.eventId ||
+          review.coverage!=="complete") saved.needsRefresh=true;
+    }
+  },check);
+}
+
+export async function retainCalendarSelection(row:SelectedEvent,check:()=>void) {
+  requireConnectedPreview();
+  return mutateStore(store=>{
+    check();
+    if (Date.parse(row.start)<=Date.now() || !calendarIdentityCurrent(row,store.relationships,relationshipToday())) throw Error("The selected meeting or person changed.");
+    const prior=store.moments.find(m=>m.selectedEvent?.key===row.key);
+    if (prior?.selectedEvent && (prior.selectedEvent.calendar!==row.calendar || prior.selectedEvent.account!==row.account))
+      throw Error("Already reviewed on a different calendar. Remove that receipt before switching.");
+    const moment=prior??createPersonalMoment({description:row.title});
+    moment.description=row.title;
+    moment.selectedEvent={...row};
+    if (!prior) store.moments.push(moment);
+    return moment.id;
+  },check);
+}
+
+export async function removeCalendarSelections(id?:string) {
+  requireConnectedPreview();
+  await mutateStore(store=>{
+    store.moments=store.moments.filter(m=>!m.selectedEvent || (id!==undefined && m.id!==id));
+  });
+}
+
+export async function upcomingCalendarMeeting(personId?:string) {
+  if (!connectedPreview()) return null;
+  const store=await readRenderStore();
+  return store.moments.flatMap(moment=>{
+    const event=moment.selectedEvent;
+    if (!event || event.needsRefresh || (personId && event.personId!==personId) || Date.parse(event.start)<=Date.now() ||
+        !calendarIdentityCurrent(event,store.relationships,relationshipToday())) return [];
+    return [{event,id:moment.id,personLabel:store.relationships.find(p=>p.id===event.personId)!.personLabel}];
+  }).sort((a,b)=>a.event.start.localeCompare(b.event.start))[0]??null;
 }
 
 export async function saveHomePlan(requestId:string, description:string, day:string) {
