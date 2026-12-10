@@ -5,7 +5,7 @@ fail() { printf '%s\n' "$*" >&2; exit 1; }
 revision=${1:-}
 [[ "$revision" =~ ^[0-9a-f]{40}$ ]] || fail "Supply the full release commit from the release PR."
 preview_mode=${2:-full}
-[[ "$preview_mode" == full || "$preview_mode" == granola-read-only || "$preview_mode" == granola-personal-import || "$preview_mode" == conversation-memory || "$preview_mode" == relationship-depth || "$preview_mode" == people-map ]] || fail "Unknown fictional preview mode."
+[[ "$preview_mode" == full || "$preview_mode" == granola-read-only || "$preview_mode" == granola-personal-import || "$preview_mode" == conversation-memory || "$preview_mode" == relationship-depth || "$preview_mode" == people-map || "$preview_mode" == connected-context ]] || fail "Unknown fictional preview mode."
 repo=jjhonson/relationship-assistant
 names=$(gh codespace list --repo "$repo" --json name --jq '.[].name')
 space=${RA_CODESPACE:-$names}
@@ -75,6 +75,8 @@ trap 'exit 143' TERM
       fi
       if [[ "$preview_mode" == granola-read-only ]]; then
         echo "Open http://127.0.0.1:3002/ in a private window and choose Preview a Granola conversation."
+      elif [[ "$preview_mode" == connected-context ]]; then
+        echo "Open http://127.0.0.1:3002/ in a private window. Start on Home, then authorize a plan in Moments."
       elif [[ "$preview_mode" != full && "$preview_mode" != people-map ]]; then
         echo "Open http://127.0.0.1:3002/ in a private window and choose Import a Granola conversation."
       else
