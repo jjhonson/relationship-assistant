@@ -89,6 +89,27 @@ with sync_playwright() as pw:
         expect(page.locator("#preparation")).to_contain_text("neighborhood seed exchange at the library")
         goto("/moments")
         button("Cancel plan and withdraw suggestion").click()
+        intro = page.locator("details").filter(has=page.locator("summary", has_text="Consider a private introduction")).last
+        intro.locator("summary").click()
+
+        def review_pair(a, b):
+            for label, name in (("First source", a), ("Second source", b)):
+                select = intro.get_by_label(label)
+                select.select_option(select.locator("option").filter(has_text=name).get_attribute("value"))
+            intro.get_by_role("checkbox").check()
+            button("Review possible introduction").click()
+
+        review_pair("Inez Hart", "Mira Elm")
+        expect(intro.get_by_text("Decide privately", exact=False)).to_be_visible()
+        expect(intro.locator('a[href*="evidence="]')).to_have_count(2)
+        fits()
+        if width == 1280:
+            button("Done").click()
+        else:
+            button("Dismiss this introduction").click()
+            expect(intro.get_by_text("Dismissed this introduction.")).to_be_visible()
+            review_pair("Mira Elm", "Inez Hart")
+            expect(intro.get_by_text("No supported introduction between those two sources.")).to_be_visible()
         goto("/")
         settings()
         button("Connect fictional studio calendar").click()
@@ -104,8 +125,21 @@ with sync_playwright() as pw:
         expect(brief).to_contain_text("you talked about the listening booth")
         expect(brief).to_contain_text("you sent the field guide")
         expect(brief).to_contain_text("scheduled to meet Rowan Vale")
+        paragraphs = brief.locator('[aria-label="Preparation evidence"] > div > p').all_text_contents()
+        person_path = urlsplit(page.url).path
         goto("/")
-        page.reload()
+        button("Prepare for a conversation").click()
+        box = page.locator(".ra-composer textarea:visible")
+        box.fill("Rowan Vale")
+        box.press("Enter")
+        answer = page.locator(".ra-agent-turn:visible").last
+        for paragraph in paragraphs:
+            expect(answer).to_contain_text(paragraph)
+        expect(answer.get_by_role("link", name="View record")).to_have_attribute("href", person_path)
+        first_source = answer.locator("details").first
+        first_source.locator("summary").click()
+        expect(first_source.locator('a[href^="/"]').first).to_be_visible()
+        goto("/")
         expect(upcoming).to_be_visible()
         calendar("rescheduled")
         expect(upcoming.locator("p")).not_to_have_text(original_time)

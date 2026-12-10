@@ -23,7 +23,7 @@ export default function IntroductionReview({options}:{options:Option[]}) {
       const result=await reviewIntroduction(a,b,form.get("approve")==="yes");setResult(result);
       if(!result)setNotice("No supported introduction between those two sources.");
     })}>
-      {["First source","Second source"].map((label,i)=><label key={label}>{label} <select required name={i?"b":"a"} defaultValue=""><option disabled value="">Choose a source</option>
+      {["First source","Second source"].map((label,i)=><label key={label}>{label} <select className="block max-w-full" required name={i?"b":"a"} defaultValue=""><option disabled value="">Choose a source</option>
         {options.map(o=><option value={o.sourceId} key={o.personId+o.sourceId}>{o.label}</option>)}</select></label>)}
       <label><input required name="approve" value="yes" type="checkbox"/> Compare only these two notes for my private review.</label>
       <button className="ra-inline-link underline justify-self-start" disabled={busy}>Review possible introduction</button>

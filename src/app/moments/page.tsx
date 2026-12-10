@@ -3,7 +3,7 @@ import IntroductionReview from "./IntroductionReview";
 import { introductionOptions } from "@/lib/private-introduction";
 import { relationshipToday } from "@/lib/relationship-cadence";
 import PlanForm from "./PlanForm";
-import { calendarWhen } from "@/lib/selected-calendar";
+import { calendarWhen, freshCalendarCoverage } from "@/lib/selected-calendar";
 import { withdrawSelectedCalendar } from "../home/calendar-actions";
 import { reconsiderPlan, cancelPlan } from "../home/plan-actions";
 import { connectedPreview } from "@/lib/connected-plan";
@@ -13,7 +13,7 @@ import {roleIntention} from "@/lib/meeting-observations";
 import Link from "next/link";
 import { changeMomentConsideration, reviseOwnerContext, retractUserRoleUpdate } from "./actions";
 import MomentPeopleReview from "./MomentPeopleReview";
-import { listPersonalMoments, listRelationships, listRoleUpdates } from "@/lib/relationship-store";
+import { currentCalendarGrant, listPersonalMoments, listRelationships, listRoleUpdates } from "@/lib/relationship-store";
 
 export const dynamic = "force-dynamic";
 
@@ -22,7 +22,8 @@ export default async function MomentsPage({
 }: {
   searchParams: Promise<{ saved?: string; updated?: string }>;
 }) {
-  const [moments, people, params, events] = await Promise.all([listPersonalMoments(), listRelationships(), searchParams, listRoleUpdates()]);
+  const [moments, people, params, events, calendarGrant] = await Promise.all([listPersonalMoments(), listRelationships(), searchParams, listRoleUpdates(), currentCalendarGrant()]);
+  const standing = (tag?:string) => calendarGrant && tag==="calendar-grant:"+calendarGrant.id ? calendarGrant : null;
   const observations = people.flatMap(person=>person.sources.flatMap(source=>(source.ownerObservations ?? []).map(item=>({person,source,item}))))
     .sort((a,b)=>b.source.observedAt.localeCompare(a.source.observedAt));
   const groups = Map.groupBy(observations,row=>row.item.kind);
@@ -84,8 +85,8 @@ export default async function MomentsPage({
           <ol className="mt-4 grid items-start gap-4 sm:grid-cols-2">
             {moments.map((moment) => moment.selectedEvent ? <li key={moment.id} id={"moment-"+moment.id} className="ra-tile p-5">
               <strong>{moment.description}</strong><p>Selected calendar plan · {calendarWhen(moment.selectedEvent)}</p>
-              <p>{moment.selectedEvent.account} · {moment.selectedEvent.calendar} · reviewed {homeInteractionDate(moment.createdAt.slice(0,10))}</p>
-              <p>{moment.selectedEvent.needsRefresh ? "Changed or unverified. Review again before preparation." : "Scheduled. Attendance is unconfirmed."}</p>
+              <p>{moment.selectedEvent.account} · {moment.selectedEvent.calendar} · checked {homeInteractionDate((standing(moment.submissionDigest)?.refreshedAt ?? moment.createdAt).slice(0,10))}</p>
+              <p>{moment.selectedEvent.needsRefresh || (standing(moment.submissionDigest) && !freshCalendarCoverage(calendarGrant!)) ? "Changed or unverified. Review again before preparation." : "Scheduled. Attendance is unconfirmed."}</p>
               {connectedPreview() && <form action={withdrawSelectedCalendar.bind(null,moment.id)}><button className="underline">Remove calendar plan</button></form>}
             </li> : (
               <li id={"moment-"+moment.id} tabIndex={-1} key={moment.id} className={"ra-tile min-w-0 scroll-mt-4 break-words p-5 target:outline-2 "+(moment.reflection || moment.description.length>360 ? "sm:col-span-2" : "")}>

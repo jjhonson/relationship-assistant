@@ -21,9 +21,14 @@ export function interpretTrigger(text:string) {
   const owned=/^(?:I(?:['’](?:m|ll)| am| will| want| need| plan| intend| would like| hope)|My (?:next|upcoming|project|plan|trip|challenge)|(?:How|Where|Who|Can|Could|What)\b)/i;
   if (!owned.test(text) || /\b(?:she|he|they|my (?:friend|sister|brother|neighbor|colleague)|was going|was planning|will not)\b/i.test(text)) return null;
   const travel = /\b(?:visit(?:ing)?|trip to|head(?:ing|ed) to|travel(?:ling|ing)? to|going to|weekend in|be in)\s+([\p{L}][\p{L}'’-]*(?:\s+\p{Lu}[\p{L}'’-]*){0,2})/iu.exec(text.split(/\s+(?:next|this|on|for|in two|during|later)\b/i)[0]);
-  const destination = travel ? normalizePlace(travel[1]).key : null;
+  const infinitive=/^(?:build|repair|organize|teach|learn|record|design|make|plan|prepare|meet|restore|review)\b/i;
+  const destination = travel && !infinitive.test(travel[1]) ? normalizePlace(travel[1]).key : null;
   const concepts=terms(text);
-  return {text,concepts,destination:destination==="lisboa"?"lisbon":destination};
+  // A requested operation matters independently of its subject. Having
+  // photographed a bicycle is poor evidence for a wheel repair question.
+  const activity=/\b(?:repair|fix|rebuild|restore|truing)\b/i.test(text) ? "repair" :
+    /\b(?:organizing|organising|organize|organise|hosting|host)\b/i.test(text) ? "organize" : null;
+  return {text,concepts,activity,destination:destination==="lisboa"?"lisbon":destination};
 }
 export type Trigger = NonNullable<ReturnType<typeof interpretTrigger>>;
 export type Candidate = {personId:string;personLabel:string;sourceId:string;sourceLabel:string;factId:string;value:string;day:string;
@@ -32,25 +37,35 @@ export type Retrieval = {candidates:Candidate[];people:number;overflow:boolean};
 
 // Past actions describe a specific lived experience. Present practice needs
 // current support and is withdrawn when a subsequent role/skill changes.
-const pastAction=/^(?:previously |formerly )?(?:built|rebuilt|trued|mapped|led|managed|directed|supported|assisted|designed|developed|organized|organised|repaired|restored|reviewed|digitized|recorded|fired|taught|trained|made|created|tested|installed|opened|ran|wrote|conducted|documented|coordinated|converted|helped)\b/i;
+const pastAction=/^(?:previously |formerly )?(?:built|rebuilt|trued|mapped|led|managed|directed|supported|assisted|designed|developed|organized|organised|repaired|restored|reviewed|digitized|recorded|fired|taught|trained|made|created|tested|installed|opened|ran|wrote|conducted|documented|coordinated|converted|hosted|fixed|helped)\b/i;
 const practice=/^(?:maps|designs|builds|repairs|teaches|teaching|trains|runs|leads|makes|saves|counts|uses|guides|restores|organizes|records)\b/i;
-const excluded=/\b(?:spouse|partner said|client|daughter|son|friend said|medical|allegedly|wants to|hopes to|plans to|never|not|no longer|stopped|failed to|on behalf)\b/i;
+const excluded=/\b(?:spouse|partner said|client|daughter|son|friend said|medical|allegedly|possibly|maybe|might|supposedly|wants to|hopes to|plans to|never|not|no longer|stopped|failed to|on behalf)\b/i;
 const stopsPractice=/\b(?:left|quit|stopped|no longer|instead of|changed from)\b/i;
 function eligibleClaims(person:RelationshipRecord, trigger:Trigger, today:string,onlySource?:string):Candidate[] {
   if (person.disposition!=="Relationship worth managing" || person.personLabelAuthority==="inferred-unverified" ||
       person.sources.length>256 || person.durableFacts.length>128) return [];
   const sources=new Map(person.sources.map(source=>[source.id,source]));
+  const roleChange=person.sources.reduce((latest,s)=>[s.contactAssertion,...s.contactAssertions??[]].some(a=>a?.field==="Title" || a?.field==="Company") && s.observedAt>latest?s.observedAt:latest,"");
+  let practiceEnded="";
+  const corrections=new Map<string,string>();
+  for(const row of person.durableFacts) {
+    if(stopsPractice.test(row.value) && row.lastObservedAt>practiceEnded) practiceEnded=row.lastObservedAt;
+    if(/\b(?:never|incorrect|misattributed)\b/i.test(row.value)) for(const term of terms(row.value)){
+      if((corrections.get(term)??"")<row.lastObservedAt) corrections.set(term,row.lastObservedAt);
+    }
+  }
   const claims:Candidate[]=[];
   for (const fact of person.durableFacts) {
     if (!["Work","Personal","Interest","Other"].includes(fact.category) || !/\b(?:experience|project|practice|technique|craft|story|skill)\b/i.test(fact.label) ||
         fact.value.length>180 || privateOrQuoted.test(fact.value) || excluded.test(fact.value) || !validPastDate(fact.lastObservedAt,today)) continue;
     const enduring=pastAction.test(fact.value);
     if (!enduring && (!practice.test(fact.value) || Date.parse(today)-Date.parse(fact.lastObservedAt)>180*86400000 ||
-      person.sources.some(s=>s.observedAt>=fact.lastObservedAt && [s.contactAssertion,...s.contactAssertions??[]].some(a=>a?.field==="Title" || a?.field==="Company")))) continue;
+      roleChange>=fact.lastObservedAt || practiceEnded>=fact.lastObservedAt)) continue;
+    if(trigger.activity==="repair" && !/^(?:repaired|repairs|restored|restores|rebuilt|fixed|trued|built)\b/i.test(fact.value)) continue;
+    if(trigger.activity==="organize" && !/^(?:organizes|organized|organised|hosted|ran|runs|coordinated|led|managed)\b/i.test(fact.value)) continue;
     const concepts=terms(fact.value);
     const overlap=[...trigger.concepts].filter(c=>concepts.has(c));
-    if (person.durableFacts.some(later=>later!==fact && later.lastObservedAt>=fact.lastObservedAt &&
-      (stopsPractice.test(later.value) && !enduring || /\b(?:never|incorrect|misattributed)\b/i.test(later.value) && [...terms(later.value)].some(t=>overlap.includes(t))))) continue;
+    if (overlap.some(term=>(corrections.get(term)??"")>=fact.lastObservedAt)) continue;
     const transport = /\b(routes?|stops?|transit|trams?|trains?|stations?|trails?|accessible|step-free)\b/i.test(fact.value);
     if (trigger.destination ? !transport || !terms(trigger.destination).size || ![...terms(trigger.destination)].every(t=>concepts.has(t)) : overlap.length<2) continue;
     const source=fact.sourceIds.filter(id=>!onlySource || id===onlySource).map(id=>sources.get(id)).find(s=>s && !s.speakerAttribution && !s.uncertainInteractionDate && !s.assumedMeetingYear &&

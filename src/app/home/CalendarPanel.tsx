@@ -4,7 +4,7 @@ import {useState,useTransition} from "react";
 import type {PreparationGrant} from "@/lib/selected-calendar";
 import {cancelCalendarPermission,connectCalendarForPreparation,disconnectConnectedCalendar,refreshConnectedCalendar,reviewCalendarPermission} from "./calendar-actions";
 
-export default function CalendarPanel({grant,expired}:{grant:PreparationGrant|null;expired:boolean}) {
+export default function CalendarPanel({grant,expired}:{grant:Pick<PreparationGrant,"id"|"revision"|"account"|"refreshedAt"|"coverage">|null;expired:boolean}) {
   const [handle,setHandle]=useState(""),[approve,setApprove]=useState(false),[scenario,setScenario]=useState("original");
   const [notice,setNotice]=useState(""),[busy,start]=useTransition();
   function act(fn:()=>Promise<void>) {

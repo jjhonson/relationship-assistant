@@ -44,7 +44,7 @@ export function selectPlanConnection(moments:PersonalMoment[],people:Relationshi
   const place=trigger.destination?.replace(/\b\p{L}/gu,ch=>ch.toUpperCase());
   const teaching=claim.overlap.includes("instruction") && claim.overlap.includes("listening");
   const topic=place ? "Ask about getting around "+place : teaching ? "A listening exercise for your workshop" : "Ask "+claim.personLabel+" about "+claim.overlap.filter(x=>x!=="instruction").slice(0,3).join(" ");
-  const context=place && /\bstep-free\b/i.test(claim.value) && /\btram\b/i.test(claim.value)
+  const context=place && /^map(?:s|ped)\b/i.test(claim.value) && /\bstep-free\b/i.test(claim.value) && /\btram\b/i.test(claim.value)
     ? "Their work mapping step-free tram routes could help you plan your visit."
     : claim.personLabel+" "+claim.value.charAt(0).toLowerCase()+claim.value.slice(1).replace(/[.!]$/,"")+". For your "+(place?"visit":"upcoming plan")+", ask what worked and what they would change.";
   return {work,item:{kind:"plan-connection",id:moment.id,relationshipId:claim.personId,personLabel:claim.personLabel,basisId:basis,

@@ -37,7 +37,8 @@ export default async function HomePage() {
           {" · "}<Link className="underline" href={"/moments#moment-"+id}>Calendar entry</Link>
         </div>)}</section>}
       {grant && (expired || grant.coverage && grant.coverage!=="complete") && <p role="status">Upcoming conversations need a calendar refresh.</p>}
-      {connectedPreview() && <CalendarPanel grant={grant} expired={expired}/>}
+      {connectedPreview() && <CalendarPanel grant={grant && {id:grant.id,revision:grant.revision,account:grant.account,
+        refreshedAt:grant.refreshedAt,coverage:grant.coverage}} expired={expired}/>}
       <Link href="/home/granola" prefetch={false} className="ra-inline-link underline">{pilotRequested() ? "Preview a Granola conversation" : "Import a Granola conversation"}</Link>
 
 

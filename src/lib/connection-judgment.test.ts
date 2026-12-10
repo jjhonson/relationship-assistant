@@ -20,7 +20,7 @@ it("measures independent labels, including known missed paraphrases, against bot
   }
   expect(spurious).toEqual([]);
   expect(missed).toEqual(["I'll be in the Portuguese capital next week","I'm hosting an evening about talking pictures"]);
-  expect(retrieved).toHaveLength(connectionCases.filter(row=>row[3]).length-missed.length);
+  expect(retrieved).toEqual(connectionCases.filter(row=>row[3] && !missed.includes(row[1])).map(row=>row[1]));
 });
 it("retains enduring evidence across a later job change and refuses an unclear identity, tie or changed source",()=>{
   const m=plan("I want to rebuild bicycle wheels"),old=new Date("2018-05-15T12:00:00Z");
@@ -34,6 +34,17 @@ it("retains enduring evidence across a later job change and refuses an unclear i
   delete p.personLabelAuthority;
   p.sources.splice(1,1);
   expect(choose()).toBeNull();
+});
+it("withholds a different activity on the same object, a third-party plan, a private identifier and a namesake",()=>{
+  const fix=plan("I need help to repair a bicycle wheel");
+  const p=experiencedPerson("Vale West","Recorded bicycle wheels for a documentary",now);
+  expect(selectPlanConnection([fix],[p],today).item).toBeNull();
+  const other=experiencedPerson("Vale West","Rebuilt bicycle wheels for a touring cooperative",now);
+  expect(selectPlanConnection([fix],[other],today).item).toBeTruthy();
+  expect(selectPlanConnection([fix],[p,other],today).item).toBeNull();
+  expect(interpretTrigger("My neighbor is heading to Lisbon")).toBeNull();
+  expect(interpretTrigger("I want to repair bicycle wheels, call 303 555 0100")).toBeNull();
+  expect(interpretTrigger("I am going to repair a bicycle wheel")?.destination).toBeNull();
 });
 it("requires an explicit single use review and validates the response against current, grounded candidates",async()=>{
   vi.stubEnv("NODE_ENV","development");vi.stubEnv("RA_CONNECTED_CONTEXT_FIXTURE","yes");vi.stubEnv("RA_DATASET_MODE","fictional");
