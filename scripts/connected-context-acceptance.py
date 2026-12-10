@@ -135,7 +135,7 @@ with sync_playwright() as pw:
         answer = page.locator(".ra-agent-turn:visible").last
         for paragraph in paragraphs:
             expect(answer).to_contain_text(paragraph)
-        expect(answer.get_by_role("link", name="View record")).to_have_attribute("href", person_path)
+        expect(answer.get_by_role("link", name="View record")).to_have_attribute("href", person_path + "?prepare=1#preparation")
         first_source = answer.locator("details").first
         first_source.locator("summary").click()
         expect(first_source.locator('a[href^="/"]').first).to_be_visible()

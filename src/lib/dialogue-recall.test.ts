@@ -26,6 +26,12 @@ describe("conversation results", () => {
     expect(sent?.evidence[0].sources[0]).toMatchObject({source:"gmail",observedAt:"2026-11-19"});
     expect(brief.message).not.toMatch(/your open promise|Later evidence suggests|Email ·/i);
     expect(brief.message).toContain("You and Rowan met while recording the ferry interviews.");
+    const meeting={id:"calendar-plan",label:"Reviewed calendar entry",observedAt:today,value:"Listening workshop planning",sources:[{source:"calendar" as const,label:"Studio",observedAt:today,href:"/moments#meeting"}]};
+    const meetingBrief=prepareConversation(rowan,[],today,[{text:"Your workshop is scheduled.",evidence:[meeting]}]);
+    const followUp=meetingBrief.paragraphs.find(p=>p.text.includes("When you meet"));
+    expect(followUp?.text).toContain("where things stand with the listening booth");
+    expect(followUp?.evidence.map(e=>e.id)).toEqual(["follow-up","calendar-plan"]);
+    expect(prepareConversation(rowan,[],today,[{text:"A meeting is scheduled.",evidence:[{...meeting,value:"Quarterly finance meeting"}]}]).message).not.toContain("When you meet");
     rowan.sources=rowan.sources.filter(s=>!s.gmailImport);
     expect(prepareConversation(rowan,[],today).message).not.toContain("you sent the field guide");
   });

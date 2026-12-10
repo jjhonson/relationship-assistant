@@ -107,9 +107,15 @@ export function prepareConversation(person: RelationshipRecord, captures: Captur
   const development=observations.filter(row=>row.category==="Thread" && usable(sources.get(row.sourceId??"")) && (row.section==="Looking ahead" || row.section==="Earlier chapters"));
   const selected=development.map(row=>({row,question:planFollowUp(row.label,row.value,sources.get(row.sourceId!)?.assumedMeetingYear?"":row.date,today)})).find(x=>x.question);
   const conversationSource=sources.get(encounter?.sourceId??"");
-  if(discussed && conversationSource && (!selected || conversationSource.granola || discussed===selected.row.label)){
+  const meeting=context.flatMap(part=>part.evidence).find(e=>e.sources.some(s=>s.source==="calendar"));
+  const titleTerms=new Set(meeting?.value.toLowerCase().match(/[\p{L}]{4,}/gu)??[]);
+  const related=discussed.toLowerCase().match(/[\p{L}]{4,}/gu)?.some(word=>!["with","that","about","after","meeting","conversation","next","your","their","this","workshop","planning"].includes(word) && titleTerms.has(word));
+  if(discussed && conversationSource && (related || !selected || conversationSource.granola || discussed===selected.row.label)){
     const question=discussed===selected?.row.label ? selected.question : "Where do things stand with "+discussed+"?";
-    add(question!,[support(conversationSource,"follow-up","Something to ask",state)]);
+    const topicEvidence=support(conversationSource,"follow-up","Something to ask",state);
+    if(meeting && related) {
+      add("When you meet, you could ask "+first+" where things stand with "+discussed+".",[topicEvidence,meeting]);
+    } else add(question!,[topicEvidence]);
   } else if(selected){
     add(selected.question!,[support(sources.get(selected.row.sourceId!)!,"follow-up","Something to ask",selected.row.value)]);
   }

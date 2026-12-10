@@ -1154,9 +1154,11 @@ function reviewedMeetings(store:StoreFile,personId?:string) {
 }
 
 export async function calendarHomeView() {
-  if (!connectedPreview()) return {grant:null,meetings:[]};
+  if (!connectedPreview()) return {grant:null,meetings:[],expired:false};
   const store=await readRenderStore();
-  return {grant:store.calendarPreparation??null,meetings:reviewedMeetings(store).slice(0,3)};
+  const grant=store.calendarPreparation??null;
+  const expired=!!grant?.refreshedAt && Date.now()-Date.parse(grant.refreshedAt)>=86400000;
+  return {grant,meetings:reviewedMeetings(store).slice(0,3),expired};
 }
 export async function upcomingCalendarMeeting(personId?:string) {
   if (!connectedPreview()) return null;

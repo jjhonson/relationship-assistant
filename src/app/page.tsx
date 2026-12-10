@@ -13,8 +13,7 @@ export const dynamic = "force-dynamic";
 export default async function HomePage() {
   const {people,opportunities} = await homeAttention(process.env.RELATIONSHIP_USER_LABEL ?? "Jason", true);
   const byId = new Map(people.map(person => [person.id, person]));
-  const {grant,meetings}=await calendarHomeView();
-  const expired=!!grant?.refreshedAt && Date.now()-Date.parse(grant.refreshedAt)>=86400000;
+  const {grant,meetings,expired}=await calendarHomeView();
 
   return (
     <div className="ra-home">
