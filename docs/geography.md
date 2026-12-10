@@ -43,6 +43,8 @@ A residence can include a qualified city followed by a parenthesized, comma-sepa
 
 The `people-map` preview seeds thirteen invented people with a small, fixed city reference. Start the reviewed commit using the [release launcher](functional-release-preview.md), then run `python3 scripts/people-map-acceptance.py` at 1280 and 390 px. On base `b46d144`, four people mapped and nine were excluded. The candidate records six, marks one possible and excludes six. These counts describe this fixture only.
 
+The preview searches [nine city entries](../fixtures/release-cities.json). Boston is included under Massachusetts and MA. Cambridge, Massachusetts is absent, so either spelling of its state gives a lookup miss. Correct the text in the same field and save again. Outside the release preview, coverage depends on the installed GeoNames reference.
+
 | Fictional person | Base | Expected result and basis |
 | --- | --- | --- |
 | Mara Vale | Mapped | Recorded Denver, Colorado. |
@@ -59,6 +61,6 @@ The `people-map` preview seeds thirteen invented people with a small, fixed city
 | Juno Lark | Unknown | The relationship has a place with unclear meaning. |
 | Ash Fern | Unknown | No location evidence. |
 
-After checking the initial coverage at both widths, the rehearsal saves Springfield, Illinois for Lane, Boulder for Ash and the suggested Reykjavík for Eden. Nine people then have recorded homes across seven cities. Four people remain unmapped. The 50-mile Denver radius contains Mara, Tao and Ash. Restart the disposable preview to repeat from the original thirteen records.
+After checking the initial coverage at both widths, the rehearsal saves Springfield, Illinois for Lane, Boulder for Ash and the suggested Reykjavík for Eden. Nine people then have recorded homes across seven cities. Four people remain unmapped. The 50-mile Denver radius contains Mara, Tao and Ash. The final checks correct a failed Cambridge entry in the open field using both Boston state spellings and a pasted multiword region for Reykjavík. Restart the disposable preview to repeat from the original thirteen records.
 
 Additional regression cases exercise an unavailable reference, unsupported wording, uncertain sources, same-name ambiguity, stale edits, replayed submissions and preservation of earlier evidence. The public reference can differ from the fixture. Live coverage requires a separate owner review.

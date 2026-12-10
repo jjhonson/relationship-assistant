@@ -19,6 +19,17 @@ describe("local exact-name geography",()=>{
     expect(lookup("Fixtureville")).toMatchObject({kind:"suggested",total:1,candidates:[{id:1,display:"Fixtureville, NY"}]});
     expect(lookup("Fixtureville, New York, USA")).toMatchObject({kind:"qualified",candidates:[{id:1,latitude:40,longitude:-75}]});
   });
+  it.each<[string, number]>([
+    ["Springfield, Massachusetts", 3], ["  springfield  ,  mA  ", 3],
+    ["SPRINGFIELD,maSSAchusetts", 3], ["Fixtureville,  NeW   yOrK", 1],
+    ["Fixtureville, New\tYork", 1], ["Fixtureville, New\u00a0York", 1],
+  ])("resolves the state in %j to the same qualified city", (text, id) => {
+    expect(lookup(text)).toMatchObject({kind:"qualified", total:1, candidates:[{id}]});
+  });
+  it("keeps line breaks and unrelated states out of a qualified match", () => {
+    expect(lookup("Fixtureville, New\nYork")).toEqual({kind:"unsupported"});
+    expect(lookup("Fixtureville, New Jersey")).toEqual({kind:"no-match"});
+  });
   it("does not select the largest place or silently cross borders",()=>{
     expect(lookup("Springfield")).toMatchObject({kind:"ambiguous",total:3});
     expect(lookup("Springfield, USA")).toMatchObject({kind:"ambiguous",total:2});

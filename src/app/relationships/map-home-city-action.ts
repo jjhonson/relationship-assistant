@@ -2,7 +2,7 @@
 
 import { revalidatePath } from "next/cache";
 import { ContactAssertionChangedError, parseContactAssertion } from "@/lib/contact-assertions";
-import { localCityLookup } from "@/lib/geonames-local";
+import { localCityLookup, usesPreviewCityReference } from "@/lib/geonames-local";
 import type { GeoCity } from "@/lib/geonames-lookup";
 import { requirePrivateAlphaRuntime } from "@/lib/private-alpha-runtime";
 import { saveContactAssertion } from "@/lib/relationship-store";
@@ -35,6 +35,9 @@ export async function confirmMapHomeCity(target: MapHomeTarget, text: string, re
   }
   const match = localCityLookup(text);
   if (!("candidates" in match)) {
+    if (match.kind === "no-match" && usesPreviewCityReference()) {
+      return {state:"error", message:"No matching city found. This fictional preview has a limited city list. Check the city and its region or country."};
+    }
     return {state:"error", message:match.kind === "unavailable" ? "The local city reference is unavailable. Try again later."
       : "No matching city found. Try the city with its region or country."};
   }

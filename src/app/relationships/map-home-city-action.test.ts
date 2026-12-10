@@ -15,7 +15,9 @@ import { radiusCoverage } from "@/lib/radius-coverage";
 import { confirmMapHomeCity } from "./map-home-city-action";
 
 vi.mock("next/cache", () => ({revalidatePath:vi.fn()}));
-vi.mock("@/lib/geonames-local", () => ({localCityLookup:vi.fn()}));
+vi.mock("@/lib/geonames-local", async importOriginal => ({
+  ...await importOriginal<typeof import("@/lib/geonames-local")>(), localCityLookup:vi.fn(),
+}));
 const lookup = createGeoNamesLookup(reference);
 const today = "2099-01-01";
 const cwd = process.cwd();
@@ -38,6 +40,27 @@ async function seed(index:number) {
 }
 
 describe("inline map home confirmation", () => {
+  it.each(["Boston, Massachusetts", "  bOsToN  ,  mA  "])("saves %j after a preview lookup miss", async text => {
+    const {record,target} = await seed(12);
+    vi.stubEnv("RA_DATASET_MODE","fictional");
+    vi.stubEnv("RA_STORAGE_BACKEND","json");
+    vi.stubEnv("RA_RELEASE_PREVIEW","fictional");
+    const missing = await confirmMapHomeCity(target,"Cambridge, Massachusetts",randomUUID());
+    expect(missing).toMatchObject({state:"error",message:expect.stringContaining("limited city list")});
+    expect((await directorySnapshot()).relationships).toEqual([record]);
+
+    expect(await confirmMapHomeCity(target,text,randomUUID())).toMatchObject({state:"saved"});
+    const [saved] = (await directorySnapshot()).relationships;
+    expect(saved.sources.slice(0,-1)).toEqual(record.sources);
+    expect(saved.sources.at(-1)?.contactAssertion).toMatchObject({field:"Location",value:"Boston, MA"});
+    expect(projectDirectoryEntry(saved,today,lookup).person.home?.id).toBe(3);
+  });
+  it("only attributes a miss to the small city list when using the preview reference", async () => {
+    const {target} = await seed(12);
+    vi.stubEnv("RA_RELEASE_PREVIEW",undefined);
+    const missing = await confirmMapHomeCity(target,"Cambridge, Massachusetts",randomUUID());
+    expect(missing).toMatchObject({state:"error",message:"No matching city found. Try the city with its region or country."});
+  });
   it("keeps choices read-only and appends the selected city once, preserving earlier evidence and other people", async () => {
     const {record,target} = await seed(9);
     const other = await seed(12);

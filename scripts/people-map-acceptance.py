@@ -215,6 +215,36 @@ def check_inline_entry(browser, width, captures):
     context.close()
 
 
+def check_lookup_retry(browser, width, name, correction, expected_city):
+    context = browser.new_context(viewport={"width": width, "height": 880},
+                                  is_mobile=width == 390, has_touch=width == 390)
+    context.route("**/*", lambda route: route.continue_() if urlsplit(route.request.url).hostname == "127.0.0.1" else route.abort())
+    page = context.new_page()
+    page.goto("http://127.0.0.1:3002/relationships")
+    expect(page.get_by_text("Fictional development", exact=True)).to_be_visible()
+    search = page.get_by_placeholder("Search or ask about your network")
+    search.fill(name)
+    search.press("Enter")
+    page.get_by_role("button", name="Map", exact=True).click()
+    page.locator("summary").filter(has_text="Not on the map").click()
+    page.get_by_role("button", name="Add home city for " + name).click()
+    field = page.get_by_role("textbox", name="Home city for " + name)
+    save = page.get_by_role("button", name="Save home city", exact=True)
+    field.fill("Cambridge, Massachusetts")
+    save.click()
+    expect(page.get_by_role("status").filter(has_text="limited city list")).to_be_visible()
+    expect(page.get_by_text("0 of 1 mapped · 0 cities")).to_be_visible()
+
+    field.press("Control+a")
+    page.keyboard.insert_text(correction)
+    expect(field).to_have_value(correction)
+    save.click()
+    expect(page.get_by_text(f"Saved {expected_city} as the home city for {name}.")).to_be_visible()
+    expect(page.get_by_text("1 recorded", exact=True)).to_be_visible()
+    expect(page.get_by_label("Explore a city").locator("option").last).to_have_text(expected_city + " (1)")
+    context.close()
+
+
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--screenshots", type=Path)
@@ -230,4 +260,11 @@ if __name__ == "__main__":
         for width in (1280, 390):
             check_inline_entry(browser, width, args.screenshots)
             print(f"PASS inline home entry at {width}px", flush=True)
+        for width, name, correction, label in [
+            (1280, "Kit Harbor", "Boston, Massachusetts", "Boston, MA"),
+            (390, "Juno Lark", "  bOsToN ,\t mA  ", "Boston, MA"),
+            (390, "Sol Grove", "Reykjavík, cApiTal\u00a0ReGiOn", "Reykjavík, Capital Region, Iceland"),
+        ]:
+            check_lookup_retry(browser, width, name, correction, label)
+            print(f"PASS city correction to {label} at {width}px", flush=True)
         browser.close()

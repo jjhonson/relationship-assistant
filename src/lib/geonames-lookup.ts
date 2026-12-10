@@ -85,7 +85,8 @@ export function createGeoNamesLookup(doc:unknown, requireFull=false):CityLookup{
     if(!value||value.length>120||/[\r\n;:!?@\/\\\d]/.test(value)||/^(?:lives?|resides?|based|works?|moving|formerly|previously|near|visiting|travel(?:ing|ling)?|might|may|plans?|used to)\b/i.test(value))
       return {kind:"unsupported"};
     const parts=value.split(",").map(s=>s.trim());
-    if(parts.length>3||parts.some(part=>!part||!/^[\p{L}\p{M} .'\u2019-]+$/u.test(part)))return {kind:"unsupported"};
+    // Pasted place names can contain horizontal whitespace; key() folds it for matching.
+    if(parts.length>3||parts.some(part=>!part||!/^[\p{L}\p{M}\p{Zs}\t.'\u2019-]+$/u.test(part)))return {kind:"unsupported"};
     let rows=index.get(key(parts[0].replace(/\.$/,"")))??[];
     if(parts.length===2){
       const qualifier=key(parts[1]);
