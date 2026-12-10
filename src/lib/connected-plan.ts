@@ -53,7 +53,7 @@ function eligibleEvidence(person:RelationshipRecord, factValue:string, today:str
   }
 }
 
-export function selectPlanConnection(moments:PersonalMoment[], people:RelationshipRecord[], today:string) {
+export function selectPlanConnection(moments:PersonalMoment[], people:RelationshipRecord[], today:string): {item:HomeOpportunity|null;work:{people:number;judgments:number}} {
   const work={people:0, judgments:0};
   const quiet={item:null,work};
   // One most recently captured, still-authorized plan. Stop on a tie between

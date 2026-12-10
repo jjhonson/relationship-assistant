@@ -76,7 +76,7 @@ export function prepareConversation(person: RelationshipRecord, captures: Captur
   const topics = sections.flatMap(section => portrait.find(group => group.label===section)?.items.find(row => !shown.has(displayMemory(row))) ?? []).slice(0,2);
   for (const item of topics) {
     const source = item.sourceId ? sources.get(item.sourceId) : undefined;
-    const lead=item.section==="Shared history" ? "A shared memory from " : "You recorded this on ";
+    const lead=item.label==="Shared history" ? "A shared memory from " : "You recorded this on ";
     add(lead+homeInteractionDate(item.date)+" · "+wording(item.label)+" · "+displayMemory(item)+(source?"":" ("+undatedSourceWording+")"),[{id:item.id,claimId:item.id, label:item.label, value:item.value, observedAt:item.date, relationshipId:person.id,
       sources:source ? [{id:source.id,label:source.label,source:source.source,observedAt:source.observedAt}] : [], ...(source ? {} : {status:undatedSourceWording})}]);
   }

@@ -87,7 +87,7 @@ export async function preparePersonGmailReview(personId: string, addresses: stri
     const { token: approval, expiresAt } = personGmailApprovals.prepare({ scope: plan.scope, candidates: selected }, binding);
     return { kind: "review", review: {
       token: approval, expiresAt, mailbox: scope.mailboxAddress, addresses: scope.confirmedAddresses,
-      messages: selected.map(({ observedAt, direction, reviewSubject }) => ({ day: captureLocalDay(observedAt), direction, subject:reviewSubject ?? "" })),
+      messages: selected.map(({ messageId, observedAt, direction, reviewSubject }) => ({ messageId, day: captureLocalDay(observedAt), direction, subject:reviewSubject ?? "" })),
       ...counts,
     } };
   } catch { return error("The email search could not be completed. Check the connection and confirmed addresses."); }

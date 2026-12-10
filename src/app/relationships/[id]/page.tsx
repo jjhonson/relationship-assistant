@@ -7,6 +7,8 @@ import Link from "next/link";
 import { notFound } from "next/navigation";
 import { updateRelationshipIntention, updateRelationshipLabels } from "../actions";
 import { correctRelationshipName, dismissInferredConnection } from "../capture-actions";
+import { connectedPreview } from "@/lib/connected-plan";
+import { matchesAttendee } from "@/lib/granola/meeting";
 import { calendarWhen } from "@/lib/selected-calendar";
 import { renderPersonDetail, upcomingCalendarMeeting } from "@/lib/relationship-store";
 import type { RelationshipContextValue, RelationshipRoleValue } from "@/lib/inference-benchmark";
@@ -201,7 +203,7 @@ export default async function RelationshipDetailPage({
         <details className="ra-contact-details" open={review==="home" || undefined}><summary>Contact details</summary>
           <ContactCard fields={contactFields} geography={geography} reviewHome={review==="home"} />
         </details>
-        {getDatasetMode() === "personal" && (
+        {(getDatasetMode() === "personal" || (connectedPreview() && matchesAttendee(relationship,"rowan@example.test",today))) && (
           <div className="mt-4 border-t border-stone-100 pt-3">
             <Link href={"/relationships/" + encodeURIComponent(relationship.id) + "/gmail"} className="text-sm font-medium text-stone-700 underline underline-offset-4">
               Import from Gmail

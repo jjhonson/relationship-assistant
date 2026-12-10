@@ -66,6 +66,7 @@ export default function GmailImportPanel({ personId, personLabel, initialAddress
     <section className="space-y-4 rounded-xl border border-stone-200 bg-white p-5">
       {!review&&<div className="space-y-3">
         <h2 className="font-semibold text-stone-900">Find correspondence</h2>
+        <p className="text-sm">This search covers the connected mailbox. To review another account, finish this import, disconnect, and choose the other account.</p>
         <label className="block text-sm text-stone-700">Email addresses for {personLabel}
           <textarea rows={selected.length>1?3:1} value={text} disabled={pending} onChange={event=>{setText(event.target.value);setPlan(null);}}
             placeholder="Optional, if you know their email" className="mt-1 block w-full rounded-lg border border-stone-300 p-2 text-sm" />
@@ -95,7 +96,7 @@ export default function GmailImportPanel({ personId, personLabel, initialAddress
         <h2 className="font-semibold">Review {countLabel(review.messages.length,"email")}</h2>
         <p className="break-all text-sm text-stone-600">Mailbox: {review.mailbox}<br/>To or from: {review.addresses.join(", ")}</p>
         <p className="text-xs text-stone-500">{review.scanned} headers examined · {review.previouslyImported} already imported · {review.reviewNeeded} held for possible overlap or conflict · {review.excluded} excluded. {review.moreAvailable?"More may be available. ":""}Selection uses recent activity and historical exchanges visible in this sample. Headers alone cannot establish their substance.</p>
-        <ul className="divide-y divide-stone-100 text-sm">{review.messages.map((message,index)=><li key={index} className="grid grid-cols-[1fr_auto] gap-x-3 py-2"><strong className="col-span-2 break-words">{message.subject || "Untitled conversation"}</strong><span>{message.direction==="sent"?"Sent":"Received"}</span><span>{message.day}</span></li>)}</ul>
+        <ul className="divide-y divide-stone-100 text-sm">{review.messages.map(message=><li key={message.messageId} className="grid grid-cols-[1fr_auto] gap-x-3 py-2"><strong className="col-span-2 break-words">{message.subject || "Untitled conversation"}</strong><span>{message.direction==="sent"?"Sent":"Received"}</span><span>{message.day}</span><details><summary>Message ID</summary>{message.messageId}</details></li>)}</ul>
         <p className="text-sm leading-relaxed text-stone-700">Relationship Agent will read these selected Gmail messages and send minimized text and attribution to OpenAI ({modelName}) to extract relationship memory. Only structured observations and their sources are saved here, not the full emails. The app also checks locally whether the sender reports fulfilling a specific earlier commitment. Your confirmed commitments and conflicting manually entered facts are protected.</p>
         <p className="text-xs leading-relaxed text-stone-600">Import authorizes both email access and AI processing, including up to {countLabel(review.messages.length,"paid API request")}. Data sharing for model training must remain off. OpenAI response storage is disabled; standard abuse-monitoring retention may last up to 30 days, subject to account controls and provider exceptions.</p>
         <details className="text-xs leading-relaxed text-stone-500">

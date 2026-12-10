@@ -783,8 +783,9 @@ export async function inspectPersonGmailBatch(scope: PersonImportMemoryInput["sc
  * exact Gmail message. Not a server action. No provider or model calls here;
  * the future caller must enforce personal-profile and scoped consent first.
  */
-export async function savePersonGmailMemory(input: PersonImportMemoryInput) {
+export async function savePersonGmailMemory(input: PersonImportMemoryInput, check?:()=>void) {
   return mutateStore((store) => {
+    check?.();
     const result = applyPersonImportMemory(store.relationships, store.captures,
       store.connectionJourneys, input);
     if (result.kind === "saved") {
@@ -794,7 +795,7 @@ export async function savePersonGmailMemory(input: PersonImportMemoryInput) {
         deferredFactCount: result.deferredFactCount };
     }
     return result;
-  });
+  },check);
 }
 
 /** Atomic, explicitly confirmed source removal; no Gmail or model request. */
