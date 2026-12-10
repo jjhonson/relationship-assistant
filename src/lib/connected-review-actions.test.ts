@@ -4,6 +4,8 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { randomUUID } from "node:crypto";
 import { connectedContextFixture } from "../../fixtures/connected-context";
+import {introductionOptions} from "./private-introduction";
+import {reviewIntroduction,closeIntroduction,dismissIntroduction} from "../app/moments/introduction-actions";
 import { authorizePlan } from "../app/home/plan-actions";
 import { saveHomePlan,retireHomePlan,recordPlanDecision,homeAttention,listPersonalMoments,listRelationships,upcomingCalendarMeeting,setPersonalMomentConsideration,reconsiderHomePlan,privatePreparationContext } from "./relationship-store";
 import { homeOpportunityToken } from "./home-opportunity-feedback";
@@ -104,6 +106,22 @@ it("binds a standing grant to deliberate consent and an exact revision, includin
   expect(await listRelationships()).toEqual(before);
   vi.stubEnv("RA_DATASET_MODE","personal");
   await expect(reviewCalendarPermission()).rejects.toThrow(/isolated/);
+});
+it("reviews exactly two chosen notes with reciprocal benefits, revocable evidence and order-independent dismissal",async()=>{
+  const [a,b]=introductionOptions(await listRelationships(),"2026-12-09");
+  await expect(reviewIntroduction(a,b,false)).rejects.toThrow();
+  expect(await reviewIntroduction(a,a,true)).toBeNull();
+  let pair=await reviewIntroduction(a,b,true);
+  expect(pair?.sides.map(s=>s.name).sort()).toEqual(["Inez Hart","Mira Elm"]);
+  expect(pair?.sides.every(s=>s.href.includes(encodeURIComponent(s.sourceId)))).toBe(true);
+  await closeIntroduction();
+  await expect(dismissIntroduction(pair!.handle)).rejects.toThrow();
+  pair=await reviewIntroduction(b,a,true);
+  await dismissIntroduction(pair!.handle);
+  expect(await reviewIntroduction(a,b,true)).toBeNull();
+  expect(await reviewIntroduction(b,a,true)).toBeNull();
+  await expect(dismissIntroduction(pair!.handle)).rejects.toThrow();
+  expect((await listRelationships()).filter(p=>[a.personId,b.personId].includes(p.id)).every(p=>p.lastInteractionAt===null)).toBe(true);
 });
 it("binds Gmail consent to exact messages and accounts; rejects denied, cancelled, expired and replayed selections",async()=>{
   const review=()=>reviewFictionalMail(rowan,fictionalMailboxes,"",true);

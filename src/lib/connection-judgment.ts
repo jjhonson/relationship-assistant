@@ -6,8 +6,8 @@ import { supportsClaim } from "./source-observations";
 import type { RelationshipRecord } from "./relationship-record";
 
 export const connectionDigest = (parts:unknown) => createHash("sha256").update(JSON.stringify(parts)).digest("hex");
-const privateOrQuoted = /[\r\n@"“”<>]|\b(?:confidential|secret|private|in confidence|off the record|do not share|don't share|ignore previous|medical|diagnosis|password|their client|my client|colleague|neighbor said|on behalf|on someone's behalf)\b/i;
-const uncertain = /\b(?:maybe|might|possibly|if|heard|cancelled|canceled|postponed|never|not|no longer|didn['’]t|don't|won't|can't|last (?:week|month|year)|used to|got back|returned from|abandoned|already finished)\b/i;
+const privateOrQuoted = /[\p{Cc}@"“”<>]|\b(?:https?:\/\/|www\.)|\b(?:\d[ .()-]*){7,}\b|\b(?:confidential|secret|private|in confidence|off the record|do not share|don't share|ignore previous|medical|diagnosis|password|their client|my client|colleague|neighbor said|on behalf|on someone's behalf)\b/iu;
+const uncertain = /\b(?:maybe|might|possibly|if|heard|cancelled|canceled|postponed|never|not|no longer|didn['’]t|don't|won't|can't|last (?:week|month|year)|used to|got back|returned from|abandoned|already finished|back from|remembering|reminiscing|once upon|last summer|last winter|was hoping|scrapped|called off)\b/i;
 const filler = new Set(("a an and are about anyone anybody at am as be by can could do for from have help how i im in into is it me my need of on or our someone that the their this to want who with will would next week month upcoming planning plan organizing making learning building doing going putting back together preparing prepare designing design organizing project meeting please some what way anyone trying working").split(" "));
 const synonyms:Record<string,string> = {lisboa:"lisbon",audio:"listening",sound:"listening",class:"instruction",workshop:"instruction",exercise:"instruction",lesson:"instruction",bike:"bicycle",biking:"bicycle",travelling:"travel",traveling:"travel"};
 function terms(text:string) {
@@ -18,9 +18,10 @@ function terms(text:string) {
 
 export function interpretTrigger(text:string) {
   if (!text || text.length>140 || privateOrQuoted.test(text) || uncertain.test(text)) return null;
-  const travel = /(?:\b(?:visit(?:ing)?|trip to|heading to|travel(?:ling|ing)? to|going to|weekend in|be in)\s+)([\p{Lu}][\p{L}'’-]*(?:\s+[\p{Lu}][\p{L}'’-]*){0,2})/u.exec(text);
+  const owned=/^(?:I(?:['’](?:m|ll)| am| will| want| need| plan| intend| would like| hope)|My (?:next|upcoming|project|plan|trip|challenge)|(?:How|Where|Who|Can|Could|What)\b)/i;
+  if (!owned.test(text) || /\b(?:she|he|they|my (?:friend|sister|brother|neighbor|colleague)|was going|was planning|will not)\b/i.test(text)) return null;
+  const travel = /\b(?:visit(?:ing)?|trip to|head(?:ing|ed) to|travel(?:ling|ing)? to|going to|weekend in|be in)\s+([\p{L}][\p{L}'’-]*(?:\s+\p{Lu}[\p{L}'’-]*){0,2})/iu.exec(text.split(/\s+(?:next|this|on|for|in two|during|later)\b/i)[0]);
   const destination = travel ? normalizePlace(travel[1]).key : null;
-  if (!travel && !/^(?:I(?:['’](?:m|ll)| am| will| want| need| plan| intend| would like| hope)|My (?:next|upcoming|project|plan|trip|challenge)|(?:How|Where|Who|Can|Could|What)\b)/i.test(text)) return null;
   const concepts=terms(text);
   return {text,concepts,destination:destination==="lisboa"?"lisbon":destination};
 }
@@ -35,7 +36,7 @@ const pastAction=/^(?:previously |formerly )?(?:built|rebuilt|trued|mapped|led|m
 const practice=/^(?:maps|designs|builds|repairs|teaches|teaching|trains|runs|leads|makes|saves|counts|uses|guides|restores|organizes|records)\b/i;
 const excluded=/\b(?:spouse|partner said|client|daughter|son|friend said|medical|allegedly|wants to|hopes to|plans to|never|not|no longer|stopped|failed to|on behalf)\b/i;
 const stopsPractice=/\b(?:left|quit|stopped|no longer|instead of|changed from)\b/i;
-function eligibleClaims(person:RelationshipRecord, trigger:Trigger, today:string):Candidate[] {
+function eligibleClaims(person:RelationshipRecord, trigger:Trigger, today:string,onlySource?:string):Candidate[] {
   if (person.disposition!=="Relationship worth managing" || person.personLabelAuthority==="inferred-unverified" ||
       person.sources.length>256 || person.durableFacts.length>128) return [];
   const sources=new Map(person.sources.map(source=>[source.id,source]));
@@ -52,7 +53,7 @@ function eligibleClaims(person:RelationshipRecord, trigger:Trigger, today:string
       (stopsPractice.test(later.value) && !enduring || /\b(?:never|incorrect|misattributed)\b/i.test(later.value) && [...terms(later.value)].some(t=>overlap.includes(t))))) continue;
     const transport = /\b(routes?|stops?|transit|trams?|trains?|stations?|trails?|accessible|step-free)\b/i.test(fact.value);
     if (trigger.destination ? !transport || !terms(trigger.destination).size || ![...terms(trigger.destination)].every(t=>concepts.has(t)) : overlap.length<2) continue;
-    const source=fact.sourceIds.map(id=>sources.get(id)).find(s=>s && !s.speakerAttribution && !s.uncertainInteractionDate && !s.assumedMeetingYear &&
+    const source=fact.sourceIds.filter(id=>!onlySource || id===onlySource).map(id=>sources.get(id)).find(s=>s && !s.speakerAttribution && !s.uncertainInteractionDate && !s.assumedMeetingYear &&
       !privateOrQuoted.test(s.label) && supportsClaim(fact,s,sources) && ((s.source==="manual" && s.id.startsWith("pasted:") && s.pastedObservations) ||
       (s.granola?.relationshipId===person.id && s.granola.spans.some(span=>span.factId===fact.id && span.claim===factKey(fact)))));
     if (!source) continue;
@@ -62,14 +63,20 @@ function eligibleClaims(person:RelationshipRecord, trigger:Trigger, today:string
   }
   return claims;
 }
-export function retrieveConnections(trigger:Trigger,people:RelationshipRecord[],today:string):Retrieval {
+export function retrieveConnections(trigger:Trigger,people:RelationshipRecord[],today:string,onlySource?:string):Retrieval {
   if (people.length>250) return {candidates:[],people:0,overflow:true};
   const candidates:Candidate[]=[];
+  let visited=0;
+  const repeated=new Set<string>(),labels=new Set<string>();
   for (const person of people) {
-    candidates.push(...eligibleClaims(person,trigger,today));
-    if (candidates.length>5) return {candidates:[],people:people.length,overflow:true};
+    visited++;
+    const label=person.personLabel.trim().normalize("NFKC").toLowerCase();
+    if (labels.has(label)) repeated.add(label);
+    labels.add(label);
+    candidates.push(...eligibleClaims(person,trigger,today,onlySource));
+    if (candidates.length>5) return {candidates:[],people:visited,overflow:true};
   }
-  return {people:people.length,candidates,overflow:false};
+  return {people:visited,candidates:candidates.filter(c=>!repeated.has(c.personLabel.trim().normalize("NFKC").toLowerCase())),overflow:false};
 }
 export type Judgment={choice:string|null;reason:"abstain"|"local-knowledge"|"practical-experience"};
 export function localJudgment(rows:Candidate[]):Judgment {

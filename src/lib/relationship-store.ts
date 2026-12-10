@@ -1,3 +1,4 @@
+import { possibleIntroduction, type SourceChoice } from "./private-introduction";
 import { earlierRelatedMoment, type EarlierMoment } from "./related-moment";
 import "server-only";
 import { sameDayConversationSources, overlapVersion } from "./pasted-submission";
@@ -1183,6 +1184,16 @@ export async function privatePreparationContext(personId:string):Promise<Prepara
   return paragraphs;
 }
 
+export async function declineIntroduction(a:SourceChoice,b:SourceChoice,basis:string,check:()=>void) {
+  requireConnectedPreview();
+  return mutateStore(store=>{
+    check();
+    const current=possibleIntroduction(store.relationships,a,b,relationshipToday());
+    if(!current || current.basis!==basis) throw Error("The selected evidence changed.");
+    const first=current.sides[0], person=store.relationships.find(p=>p.id===first.personId)!;
+    (person.dismissedConnectionSubjects??=[]).push({kind:"opportunity",description:basis,sourceIds:[first.sourceId],dismissedAt:new Date().toISOString()});
+  },check);
+}
 export async function reconsiderHomePlan(id:string,basis:string,decision:PlanDecision) {
   requireConnectedPreview();
   await mutateStore(store=>{

@@ -21,7 +21,14 @@ export function experiencedPerson(name:string,value:string,now:Date) {
 }
 export function connectedContextFixture(now=new Date()) {
   const base=relationshipDepthFixture();
-  base.relationships.push(lisbonGuide(now),experiencedPerson("Inez Hart","Organized a neighborhood seed exchange at the library",now));
+  const inez=experiencedPerson("Inez Hart","Organized a neighborhood seed exchange at the library",now);
+  const mira=experiencedPerson("Mira Elm","Built tactile trail maps for a public garden",now);
+  for (const [person,state] of [[inez,"Needs help making tactile trail maps"],[mira,"Needs help organizing a neighborhood seed exchange"]] as const){
+    const source=person.sources.at(-1)!,topic="Looking for help";
+    source.pastedObservations!.topics.push({topic,state});
+    person.activeThreads.push({id:"need:"+person.id,topic,state,whyItMatters:"",nextChangeSignal:"",sourceIds:[source.id],lastObservedAt:source.observedAt});
+  }
+  base.relationships.push(lisbonGuide(now),inez,mira);
   for (const person of base.relationships) person.contactCadenceDays=0;
   return base;
 }

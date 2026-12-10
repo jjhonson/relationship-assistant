@@ -1,4 +1,7 @@
 import { AskHere } from "../ConversationEntry";
+import IntroductionReview from "./IntroductionReview";
+import { introductionOptions } from "@/lib/private-introduction";
+import { relationshipToday } from "@/lib/relationship-cadence";
 import PlanForm from "./PlanForm";
 import { calendarWhen } from "@/lib/selected-calendar";
 import { withdrawSelectedCalendar } from "../home/calendar-actions";
@@ -32,7 +35,7 @@ export default async function MomentsPage({
         <AskHere>Add a moment</AskHere>
       </header>
 
-      {connectedPreview() && <PlanForm/>}
+      {connectedPreview() && <><PlanForm/><IntroductionReview options={introductionOptions(people,relationshipToday())}/></>}
       {events.length > 0 && <section aria-label="Role updates">
         <h2 className="ra-section-title">Role updates</h2>
         {events.map(event => <article id={"role-update-"+event.id} key={event.id} className="ra-tile p-4 mt-2">

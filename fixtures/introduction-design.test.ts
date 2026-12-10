@@ -1,6 +1,27 @@
 import {expect,it} from "vitest";
+import {connectedContextFixture} from "./connected-context";
+import {introductionOptions,possibleIntroduction} from "../src/lib/private-introduction";
 
-// Design example only. Two owner-selected people, two complementary needs.
+it("withdraws the real review if either selected source changes or lacks a supported benefit",()=>{
+  const day="2026-12-09", {relationships}=connectedContextFixture(new Date(day+"T18:00:00Z"));
+  const [a,b]=introductionOptions(relationships,day);
+  const result=()=>possibleIntroduction(relationships,a,b,day);
+  expect(result()).toEqual(possibleIntroduction(relationships,b,a,day));
+  expect(result()?.sides).toHaveLength(2);
+  expect(possibleIntroduction(relationships,a,b,"2027-02-12")).toBeNull();
+  const p=relationships.find(p=>p.id===a.personId)!, source=p.sources.find(s=>s.id===a.sourceId)!;
+  source.speakerAttribution="uncertain";
+  expect(result()).toBeNull();
+  delete source.speakerAttribution;
+  const prior=p.durableFacts[0].value;
+  p.durableFacts[0].value="Likes talking about a garden";
+  expect(result()).toBeNull();
+  p.durableFacts[0].value=prior;
+  p.sources=p.sources.filter(s=>s.id!==source.id);
+  expect(result()).toBeNull();
+});
+
+// Original design regression. Two owner-selected people, two complementary needs.
 // Private evidence locators can justify an owner review, never a message.
 type Offer={person:string;need:string;experience:string;source:string;allowReview:boolean};
 function reviewPair(a:Offer,b:Offer,handled:Set<string>) {
