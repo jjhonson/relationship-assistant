@@ -157,3 +157,19 @@ it("measures varied labeled controls through the selected observation projection
   expect({missed,spurious}).toEqual({missed:["I want to fix a flat on my pushbike","I plan to teach beginners to read the night sky"],
     spurious:["I'm organizing a school book exchange"]});
 });
+
+it("uses the personal read RPC for a stronger second candidate, a quiet control and a legacy record without support",async()=>{
+  const s=setup(), second=experiencedPerson("Linn Day","Built dry stone garden walls on a hillside",now);
+  s.document.relationships.push(second);
+  const links=[s.link,savedEvidenceHref(second.id,second.sources.at(-1)!.id,"fact:"+second.durableFacts[0].id)];
+  s.moment.description="I need help with hillside dry stone walls";
+  const selected=await s.open(await issueEvaluation(),links);
+  expect((await decideEvaluation(selected.session,selected.offer.handle,true))?.relationshipId).toBe(second.id);
+  await revokeEvaluation();
+  s.moment.description="I want to organize a book exchange";
+  const control=await s.open(await issueEvaluation(),links);
+  expect(await decideEvaluation(control.session,control.offer.handle,true)).toBeNull();
+  await revokeEvaluation();
+  delete s.person.sources.at(-1)!.pastedObservations;
+  await expect(s.open(await issueEvaluation())).rejects.toThrow();
+});

@@ -23,11 +23,30 @@ async function bounded<T>(operation:(signal:AbortSignal)=>Promise<T>) {
   catch { throw denied(); }
   finally { clearTimeout(timer); controller.abort(); }
 }
-async function readPage(response:Response) {
+function fields(object:unknown, allowed:string[]) {
+  return object !== null && typeof object === "object" && !Array.isArray(object) &&
+    Object.keys(object).every(k=>allowed.includes(k));
+}
+function validEvent(event:CalendarEvent) {
+  if (!fields(event,["id","iCalUID","recurringEventId","originalStartTime","status","visibility","summary",
+    "start","end","attendeesOmitted","attendees"]) || typeof event.id !== "string" || !event.id || event.id.length>256) return false;
+  const optionalString = (v:unknown) => v === undefined || typeof v === "string";
+  const optionalBoolean = (v:unknown) => v === undefined || typeof v === "boolean";
+  return [event.iCalUID,event.recurringEventId,event.status,event.visibility,event.summary].every(optionalString) &&
+    optionalBoolean(event.attendeesOmitted) &&
+    [event.originalStartTime,event.start,event.end].every(t=>t === undefined || (fields(t,["dateTime","timeZone"]) &&
+      Object.values(t).every(optionalString))) && (event.attendees === undefined || (Array.isArray(event.attendees) &&
+      event.attendees.every(a=>fields(a,["email","self","optional","resource","responseStatus"]) &&
+        optionalString(a.email) && optionalString(a.responseStatus) && [a.self,a.optional,a.resource].every(optionalBoolean))));
+}
+async function readPage(response:Response, signal:AbortSignal) {
   if (response.status !== 200 || response.redirected || !response.body ||
       !/^application\/json(?:\s*;|$)/i.test(response.headers.get("content-type") ?? "") ||
       Number(response.headers.get("content-length") ?? 0) > 65536) throw denied();
   const reader = response.body.getReader();
+  const cancel = () => {void reader.cancel().catch(()=>{});};
+  if (signal.aborted) {cancel();throw denied();}
+  signal.addEventListener("abort",cancel,{once:true});
   const chunks:Uint8Array[] = [];
   let size = 0;
   try {
@@ -38,10 +57,10 @@ async function readPage(response:Response) {
       if (size > 65536) {void reader.cancel().catch(()=>{}); throw denied();}
       chunks.push(value);
     }
-  } finally { reader.releaseLock(); }
+  } finally { signal.removeEventListener("abort",cancel); reader.releaseLock(); }
   const page = JSON.parse(new TextDecoder("utf-8",{fatal:true}).decode(Buffer.concat(chunks)));
   if (!page || !Array.isArray(page.items) || page.items.length > 10 ||
-      !page.items.every((e:CalendarEvent) => e && typeof e.id === "string" && e.id.length <= 256) ||
+      !page.items.every(validEvent) ||
       Object.keys(page).some(k=>k !== "items" && k !== "nextPageToken") ||
       (page.nextPageToken !== undefined && (typeof page.nextPageToken !== "string" ||
       !page.nextPageToken.length || page.nextPageToken.length > 1024))) throw denied();
@@ -74,7 +93,7 @@ export function calendarSession(granted:PreparationGrant, browserSession:string,
     catch {
       // An exchange or rotation can finish after local disconnect. Ask the vault
       // to release the newly issued handle without restoring local authority.
-      if (next?.handle) await bounded(signal=>vault.revoke(next.handle,signal)).catch(()=>{});
+      if (next?.handle && next.account === grant.account && next.ownedCalendar === grant.calendar) await bounded(signal=>vault.revoke(next.handle,signal)).catch(()=>{});
       throw denied();
     }
   }
@@ -110,7 +129,7 @@ export function calendarSession(granted:PreparationGrant, browserSession:string,
         const reader = reviewedGoogleCalendarReader(grant,()=>{
           check();
           return lease && lease.refreshUntil > Date.now() ? {...lease,grantId:grant.id} : null;
-        },request => bounded(async signal => readPage(await vault.read(lease!.handle,request.url,signal))));
+        },request => bounded(async signal => readPage(await vault.read(lease!.handle,request.url,signal),signal)));
         const review = await reviewCalendar(grant,people,reader);
         check();
         const rows = review.coverage === "complete" ? review.rows.filter(row=>!grant.excluded.includes(row.key))

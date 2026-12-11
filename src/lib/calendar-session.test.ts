@@ -59,7 +59,7 @@ it("discards stale consent during exchange and during a page read",async()=>{
 });
 it("fails closed on malformed, oversized, stalled and repeated pages; another manual read can retry",async()=>{
   vi.useFakeTimers();const s=example();await s.connect();
-  for(const reply of [new Response("bad"),Response.json({items:[null]}),Response.json({items:[],nextPageToken:3}),
+  for(const reply of [new Response("bad"),Response.json({items:[null]}),Response.json({items:[{id:"one",description:"unexpected field"}]}),Response.json({items:[],nextPageToken:3}),
     Response.json({items:[{id:"x".repeat(66000)}]})]){
     s.vault.read.mockResolvedValueOnce(reply);
     expect(await s.session.manualReview([])).toMatchObject({coverage:"partial",rows:[]});
