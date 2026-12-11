@@ -14,6 +14,8 @@ The application uses TypeScript, React, the Next.js App Router and Tailwind CSS.
 
 Fictional development uses a local JSON store. The guarded personal runtime uses a server-side Supabase PostgreSQL adapter with a fixed owner and revision-checked writes. An encrypted snapshot can be verified offline and restored into an independent empty destination. The current access boundary is the owner’s private runtime and tunnel. Inviting other people requires separate identity, data isolation and revocation work. Provider access and personal data use each require explicit approval. [Access and isolation](docs/security/personal-alpha-access.md) · [Recovery](docs/architecture/encrypted-recovery.md)
 
+A disabled personal pilot can compare an authored Moment with one or two specifically approved dated observations in the private runtime. The owner reviews each source before one local comparison. [First private evaluation and approval checklist](docs/security/personal-alpha-access.md#one-private-local-evaluation)
+
 ## Develop with fictional data
 
 Use Git, Node.js 24 and npm in a clean checkout of the revision you intend to test. The following commands install the locked dependencies and start an empty fictional app on loopback. Leave provider credentials unset. Open `http://127.0.0.1:3000` and use invented people and notes. Stop the server with Control+C.
