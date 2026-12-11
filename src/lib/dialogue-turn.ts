@@ -1,8 +1,11 @@
+import {authoredMoment} from "./authored-moment";
+import {connectedPreview,eligiblePlanDay} from "./connected-plan";
+import {newFictionalReview} from "./fictional-review";
 import { clarifiedName, addPattern, personalNote, prepPattern, starterFor, starterQuestions, type DialogueContext } from "./dialogue-intents";
 import { localAnswer, prepareConversation } from "./dialogue-recall";
 import { reportsRoleAcceptance } from "./meeting-observations";
 import { isPersonName } from "./framed-meeting";
-import { confirmHouseholdRole, addNamedPerson, saveHowWeMet, saveRoleUpdate, listCapturesForRelationship, savePersonalMoment } from "./relationship-store";
+import { savedPlanBinding, privatePreparationContext, confirmHouseholdRole, addNamedPerson, saveHowWeMet, saveRoleUpdate, listCapturesForRelationship, savePersonalMoment } from "./relationship-store";
 import type { RelationshipRecord } from "./relationship-record";
 import { looksLikePastedConversation } from "./conversational-capture";
 import { scopedInputGuard } from "./relationship-entry";
@@ -13,7 +16,7 @@ import { namedPeople } from "./home-identity";
 import { networkDiscovery } from "./network-discovery";
 import { localCityLookup } from "./geonames-local";
 
-type Input = {text:string;submissionId:string;contextRelationshipId?:string;dialogue?:DialogueContext;moments?:boolean;momentUrl?:string;considerMoment?:boolean;useRoleForHome?:boolean;importedTextFile?:boolean};
+type Input = {text:string;submissionId:string;contextRelationshipId?:string;dialogue?:DialogueContext;moments?:boolean;momentUrl?:string;considerMoment?:boolean;useRoleForHome?:boolean;pasted?:boolean;importedTextFile?:boolean};
 const continueWith = (message:string, dialogue:DialogueContext) => ({...localAnswer(message),dialogue});
 export function canReviewGmail(personId:string) {
   return validPersonGmailId(personId) && process.env.RA_DATASET_MODE === "personal" && !!personalGmailConfig();
@@ -89,7 +92,7 @@ export async function handleDialogueTurn(input:Input, people:RelationshipRecord[
         label ? "I couldn’t find that person here. What is their saved full name?" : "Who are you meeting?",{awaiting:"Prepare for a conversation"});
     const selected = matches[0];
     const captures = await listCapturesForRelationship(selected.id);
-    return {...prepareConversation(localCaptureEvidence(selected,captures),captures,today),dialogue:{personId:selected.id,personLabel:selected.personLabel}};
+    return {...prepareConversation(localCaptureEvidence(selected,captures),captures,today,await privatePreparationContext(selected.id)),personHref:"/relationships/"+encodeURIComponent(selected.id)+"?prepare=1#preparation",dialogue:{personId:selected.id,personLabel:selected.personLabel}};
   }
   const add = addPattern.exec(line);
   if (!person && !input.moments && (add || state?.awaiting === "Add someone")) {
@@ -113,7 +116,18 @@ export async function handleDialogueTurn(input:Input, people:RelationshipRecord[
     startingWrite();
     const saved = await savePersonalMoment({description:note,requestId:input.submissionId,url:input.momentUrl,
       consideration:input.considerMoment === true ? "consider-people" : "private"});
-    return {state:"saved" as const,destination:"/moments?saved="+encodeURIComponent(saved.id),relatedMoment:saved.relatedMoment,message:"Saved your moment."};
+    const authored=authoredMoment(note,input.pasted);
+    const message=authored ? (authored.plan?"I’ve saved your plan for ":"I’ve saved your memory of ")+authored.subject+" in Moments." : "Saved your moment.";
+    let planOffer;
+    const timing=authored?.timing;
+    const statedDay=timing==="today" ? today : timing==="tomorrow" ? new Date(Date.parse(today)+86400000).toISOString().slice(0,10) : timing;
+    if(connectedPreview() && authored?.plan && (!statedDay || eligiblePlanDay(statedDay,today)) && !saved.replayed && !saved.submissionDigest && saved.consideration==="private") {
+      // A failed optional review must not change the receipt for an already saved note.
+      const handle=await newFictionalReview("saved-plan",{id:saved.id,binding:savedPlanBinding(saved)}).catch(()=>null);
+      if(handle) planOffer={handle,today,statedDay,lastDay:new Date(Date.parse(today)+14*86400000).toISOString().slice(0,10)};
+    }
+    return {state:"saved" as const,destination:"/moments?saved="+encodeURIComponent(saved.id)+"#moment-"+encodeURIComponent(saved.id),
+      relatedMoment:saved.relatedMoment,message,planOffer};
   }
   return null;
 }

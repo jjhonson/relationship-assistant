@@ -1,3 +1,4 @@
+import {PreparationText} from "./ClaimEvidence";
 import Link from "next/link";
 import type { AnswerEvidence, PersonEntryAnswer } from "@/lib/relationship-entry";
 import { homeInteractionDate } from "@/lib/home-view";
@@ -11,7 +12,7 @@ function Sources({ items, personId }: { items: AnswerEvidence[]; personId?: stri
       {item.status && <p>{item.status}</p>}
       {item.sources.map(source => {
         const person = item.relationshipId ?? personId;
-        const type = {gmail:"Email",transcript:"Transcript",manual:"Manual entry",capture:"Saved memory"}[source.source];
+        const type = {calendar:"Reviewed calendar",gmail:"Email",transcript:"Transcript",manual:"Manual entry",capture:"Saved memory"}[source.source];
         const label = type + " · " + source.label + " · " + homeInteractionDate(source.observedAt);
         const href = source.href ?? (person && source.id && savedEvidenceHref(person, source.id, item.claimId));
         return <p key={source.id ?? label}>{href ? <Link className="underline" href={href}>{label}</Link> : label}</p>;
@@ -23,6 +24,7 @@ function Sources({ items, personId }: { items: AnswerEvidence[]; personId?: stri
 }
 
 export default function AnswerSources({ answer, personId }: { answer: PersonEntryAnswer; personId?: string }) {
+  if(answer.paragraphs) return <PreparationText paragraphs={answer.paragraphs} personId={personId}/>;
   return <>
     {answer.note && <p className="mt-1 text-sm text-stone-600">{answer.note}</p>}
     {answer.peopleResult ? <ul className="ra-matches">{answer.evidence.map(item =>

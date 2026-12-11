@@ -72,9 +72,9 @@ beforeAll(() => {
 
 afterAll(() => rmSync(temp, { recursive: true, force: true }));
 
-function launch(overrides: Record<string, string | undefined> = {}, revision = head) {
+function launch(overrides: Record<string, string | undefined> = {}, revision = head, mode = "full") {
   const started = path.join(mkdtempSync(path.join(temp, "run-")), "started");
-  const result = spawnSync("bash", [launcher, revision], { cwd: temp, encoding: "utf8", env: {
+  const result = spawnSync("bash", [launcher, revision, mode], { cwd: temp, encoding: "utf8", env: {
     NODE_ENV: "test", PATH: bin + ":" + process.env.PATH, HOME: temp, RA_CODESPACE_SSH_KEY: key,
     GIT_CONFIG_COUNT: "1", GIT_CONFIG_KEY_0: "url.file://" + remote + ".insteadOf",
     GIT_CONFIG_VALUE_0: "https://github.com/jjhonson/relationship-assistant.git",
@@ -95,6 +95,15 @@ describe("private Codespace preview from the Mac", () => {
     const archive = /Seeded (.+)\/ra-release\.[^/]+\/app/.exec(run.stdout);
     expect(archive).toBeTruthy();
     expect(existsSync(archive![1])).toBe(false);
+  });
+
+  it("opens the connected experience at Home after verifying the private tunnel and exact commit",()=>{
+    const run=launch({},head,"connected-context");
+    expect(run.status).toBe(0);
+    expect(run.stdout).toContain("Fictional release "+head);
+    expect(run.stdout).toContain("Fictional preview ready /");
+    expect(run.stdout).toContain("On Home, choose Remember something and type a short plan.");
+    expect(launch({AFTER:"unsafe"},head,"connected-context").status).not.toBe(0);
   });
 
   it.each([

@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { relationshipDepthFixture } from "../../fixtures/relationship-depth";
 import { releasePreviewRecords } from "../../fixtures/release-preview";
 import { integrationMatches, prepareConversation } from "./dialogue-recall";
 import { dialogueInputLabel } from "./dialogue-input-label";
@@ -14,6 +15,42 @@ describe("conversation results", () => {
     expect(result.message).not.toMatch(/budget|interview notes|return the recorder/i);
     expect(result.message).toContain("recording workshop");
     expect(result.evidence.every(item => item.sources.length)).toBe(true);
+  });
+  it("grounds the latest discussion and subsequent correspondence in their distinct sources",()=>{
+    const [rowan]=relationshipDepthFixture().relationships;
+    const brief=prepareConversation(rowan,[],today);
+    const discussion=brief.paragraphs.find(p=>p.text.includes("you talked about the listening booth"));
+    expect(discussion?.text).toContain("which might open in December if volunteers are available");
+    expect(discussion?.evidence[0].sources[0]).toMatchObject({id:"pasted:workshop",observedAt:"2026-11-15"});
+    const sent=brief.paragraphs.find(p=>p.text.includes("you sent the field guide"));
+    expect(sent?.evidence[0].sources[0]).toMatchObject({source:"gmail",observedAt:"2026-11-19"});
+    expect(brief.message).not.toMatch(/your open promise|Later evidence suggests|Email ·/i);
+    expect(brief.message).toContain("You and Rowan met while recording the ferry interviews.");
+    const meeting={id:"calendar-plan",label:"Reviewed calendar entry",observedAt:today,value:"Listening workshop planning",sources:[{source:"calendar" as const,label:"Studio",observedAt:today,href:"/moments#meeting"}]};
+    const meetingBrief=prepareConversation(rowan,[],today,[{text:"Your workshop is scheduled.",evidence:[meeting]}]);
+    const followUp=meetingBrief.paragraphs.find(p=>p.text.includes("When you meet"));
+    expect(followUp?.text).toContain("where things stand with the listening booth");
+    expect(followUp?.evidence.map(e=>e.id)).toEqual(["follow-up","calendar-plan"]);
+    expect(prepareConversation(rowan,[],today,[{text:"A meeting is scheduled.",evidence:[{...meeting,value:"Quarterly finance meeting"}]}]).message).not.toContain("When you meet");
+    rowan.sources=rowan.sources.filter(s=>!s.gmailImport);
+    expect(prepareConversation(rowan,[],today).message).not.toContain("you sent the field guide");
+  });
+  it("follows a newer sourced change of plan from a message even after a substantive meeting",()=>{
+    const [rowan]=relationshipDepthFixture().relationships;
+    const meetingDay="2026-11-30";
+    rowan.sources.push({id:"granola:studio",source:"transcript",label:"Workshop",observedAt:meetingDay,granola:{
+      scope:"a".repeat(64),noteId:"not_workshop000000",version:meetingDay+"T12:00:00Z",digest:"b".repeat(64),relationshipId:rowan.id,
+      importedAt:meetingDay+"T14:00:00Z",range:null,speakerReview:"named-pair",spans:[],url:null,
+      observations:{metadata:"f".repeat(64),threads:[{topic:"the listening booth",state:"Might try the library room in January"}],promises:[]}}});
+    const day="2026-12-01",update={topic:"Trip to the cabin",state:"Cancelled the trip to the cabin"};
+    rowan.sources.push({id:"messages:december",label:"Manually pasted exchange",source:"manual",observedAt:day,messageExchange:{localTime:null,topics:[update]}});
+    const changed=prepareConversation(rowan,[],today);
+    const follow=changed.paragraphs.find(p=>p.text.includes("How are things looking after the change of plans?"));
+    expect(follow?.text).toContain("In a Dec 1, 2026 message, Rowan said they cancelled the trip to the cabin.");
+    expect(follow?.evidence[0].sources[0].id).toBe("messages:december");
+    expect(changed.message).toContain("On Nov 30, 2026, you talked about the listening booth");
+    rowan.sources.pop();
+    expect(prepareConversation(rowan,[],today).message).not.toContain("cancelled the trip");
   });
   it("keeps earlier circumstances dated and gives a candid sparse answer", () => {
     const rich = people[0];

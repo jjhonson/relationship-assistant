@@ -7,6 +7,9 @@ import { EventEmitter } from "node:events";
 import { request } from "node:https";
 import { Readable } from "node:stream";
 import { selectedRequest } from "../selected-conversation";
+import { createPersonalMoment } from "../personal-moment";
+import { selectPlanConnection } from "../connected-plan";
+import { conversationTakeaways } from "../conversation-takeaways";
 import { earlier, workshop, fixtureModelPost } from "../../../fixtures/selected-conversation";
 import { selectedPreviewRecords } from "../../../fixtures/selected-preview-records";
 import { fixtureOwner, selectedFixtureTransport } from "./fixture";
@@ -92,7 +95,7 @@ it("uses the protected personal action, validates model output, rebases a CAS co
   expect(person.actionableMemoryFeedback).toContainEqual(expect.objectContaining({originalText:"send the field guide",completionEvidence:expect.objectContaining({sourceId:source.id})}));
   const rendered=prepareConversation(person,[],offer.day);
   expect(rendered.message).toContain("Where do things stand with the listening booth?");
-  expect(rendered.message).toContain("On hold pending a quiet space");
+  expect(rendered.message).toContain("the listening booth, which was on hold pending a quiet space");
   expect(rendered.evidence.some(e=>e.sources.some(s=>s.id===source.id))).toBe(true);
   const memory=relationshipMemory(person,offer.day);
   expect(memory).toContainEqual(expect.objectContaining({section:"Earlier chapters",sourceId:"pasted:workshop",value:expect.stringContaining("Might open")}));
@@ -280,14 +283,25 @@ it("saves two complete, paginated workshops on Rowan's timeline and preserves th
   expect(pages()).toHaveLength(30); // Review, pre-transfer and pre-write.
   const person=document.relationships[0],source=person.sources.at(-1)!;
   expect(source.observedAt).toBe(full.day);
-  expect(source.granola!.spans).toHaveLength(1);
+  expect(source.granola!.spans).toHaveLength(3);
+  // Independent expectations about purpose, attribution and provenance. The
+  // authored response is allowed to paraphrase the reason in different words.
+  const hidden=person.durableFacts.find(f=>/photograph.*after.*listening/i.test(f.value))!;
+  expect(hidden.value).toMatch(/paint.*distract.*recording/i);
+  expect(hidden.sourceIds).toEqual([source.id]);
+  expect(source.ownerObservations?.some(o=>o.value.includes("paint"))).toBe(false);
+  expect(source.granola!.spans.some(s=>s.factId===hidden.id)).toBe(true);
+  expect(conversationTakeaways(person,source).some(t=>t.value===hidden.value)).toBe(false);
+  const moment={...createPersonalMoment({description:"I am planning a listening class"},new Date(full.day)),homePlan:{day:"2026-12-08"}};
+  const connection=selectPlanConnection([moment],[person],full.day).item;
+  expect(connection?.evidence[1].href).toContain(encodeURIComponent(hidden.id));
   expect(source.granola!.spans[0].from).toContain("T17:00:00");
   expect(source.ownerObservations).toEqual([{kind:"Project",value:"a pocket sound map of the ferry walks"}]);
   expect(source.granola!.observations?.threads).toEqual([{topic:"the listening booth",state:"Might try the library room in January if available"}]);
   expect(source.granola!.observations?.promises).toEqual([{owner:"User",commitment:"bring the folding map"}]);
   expect(inspectSavedEvidence(person,source.id)?.details).toContainEqual(expect.objectContaining({label:"Promise reported at this meeting · You",value:"bring the folding map"}));
   const prep=prepareConversation(person,[],full.day);
-  expect(prep.message).toMatch(/Might try the library room in January if available/);
+  expect(prep.message).toContain("whether to try the library room in January if available");
   expect(prep.message).toContain("Where do things stand with the listening booth?");
   expect(prep.evidence.some(e=>e.sources.some(s=>s.id===source.id))).toBe(true);
   expect(JSON.stringify(source)).not.toMatch(/example\.test|contact omitted|booked|picture of the lock|wooden tray/i);
@@ -296,8 +310,9 @@ it("saves two complete, paginated workshops on Rowan's timeline and preserves th
   const removal=await reviewGranolaRemoval(person.id,source.id);
   await removeGranolaSource(person.id,source.id,removal.version,()=>{});
   const remaining=document.relationships[0];
+  expect(selectPlanConnection([moment],[remaining],full.day).item).toBeNull();
   expect(remaining.sources.some(s=>s.id===early.id)).toBe(true);
-  expect(prepareConversation(remaining,[],full.day).message).toContain("On hold pending a quiet room");
+  expect(prepareConversation(remaining,[],full.day).message).toContain("the listening booth, which was on hold pending a quiet room");
   expect(remaining.sources.flatMap(s=>s.granola?.observations?.promises ?? []).some(p=>p.commitment==="bring the folding map")).toBe(false);
 },15000);
 

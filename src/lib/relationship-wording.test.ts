@@ -48,7 +48,8 @@ describe("transient contextual replies", () => {
     expect(dialogueInputLabel("I meant Rowan Vale.",{pasted:true,awaitingName:true})).toBe("I meant Rowan Vale.");
     const write=vi.fn();
     const result = await handleDialogueTurn({text:"I meant Rowan Vale.",submissionId:"fictional",dialogue:{awaiting:"Prepare for a conversation"}},people,"2026-12-06",write);
-    expect(result?.message).toContain("with Rowan Vale");
+    expect(result?.message).toContain("You and Rowan met at a recording workshop");
+    expect(result).toMatchObject({dialogue:{personId:people[0].id,personLabel:"Rowan Vale"}});
     expect(write).not.toHaveBeenCalled();
   });
 });

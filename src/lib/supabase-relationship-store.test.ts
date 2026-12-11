@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { createManualRelationshipRecord } from "./relationship-record";
+import type { PersonalMoment } from "./personal-moment";
 import { reviewPersonGmailMemory } from "./gmail/person-import-removal";
 import { relationshipContactFields } from "./relationship-overview";
 import {
@@ -63,6 +64,21 @@ describe("fictional Next.js domain operations with remote storage selected", () 
     await expect(correctOwnerObservation(id,source.id,plan,"")).rejects.toThrow("changed");
     expect((await getRelationship(id))?.sources.find(s=>s.id===source.id)?.ownerObservations).toMatchObject([{kind:"Interest",value:"bookbinding",correctedAt:expect.any(String)}]);
     expect((await getRelationship(id))?.lastInteractionAt).toBe("2026-11-11");
+  });
+
+  it("preserves reviewed event and plan receipts when writing a legacy person's revisioned document", async () => {
+    const {fixture:recoveryDocument} = await vi.importActual<{fixture:{moments:PersonalMoment[];calendarPreparation:unknown}}>("../../scripts/test/recovery-document.mjs");
+    stored = structuredClone(recoveryDocument);
+    revision = 3;
+    expect(await listPersonalMoments()).toEqual(expect.arrayContaining([
+      expect.objectContaining({homePlan:recoveryDocument.moments[1].homePlan}),
+      expect.objectContaining({selectedEvent:recoveryDocument.moments[2].selectedEvent}),
+    ]));
+    await addNamedPerson("Fixture Reader", "55555555-5555-4555-8555-333333333333");
+    expect(revision).toBe(4);
+    expect(stored?.moments).toEqual(recoveryDocument.moments);
+    expect(stored?.calendarPreparation).toEqual(recoveryDocument.calendarPreparation);
+    expect(stored?.unknownFutureRootProperty).toEqual({retained:true});
   });
 
   it("preserves fictional people, moments, source corrections and two-event learning", async () => {

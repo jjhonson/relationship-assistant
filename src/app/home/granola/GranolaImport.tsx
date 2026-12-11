@@ -165,11 +165,14 @@ export default function GranolaImport({available,fictional,modeled}:{available:b
       {view.range && <p>Selected passage only · {view.range.from} to {view.range.to} UTC</p>}
       {view.takeaways.length ? <ul className="list-disc pl-5">{view.takeaways.map(item=><li key={item.label+item.value}>{item.label} · {item.value}</li>)}</ul> :
         <p>No further attributable takeaways were recorded.</p>}
-      <Link href={view.href} className="underline">View saved source</Link></div>}
+      <Link href={view.href} className="underline">View saved source</Link>
+      <p className="text-sm">These takeaways are paraphrases. Selecting this same conversation again opens its receipt.</p>
+      <Link href="/" onClick={()=>close("",true)} className={button}>Done</Link></div>}
     {view?.kind==="checked" && <p role="status">{view.message}</p>}
     {view?.kind==="overlap" && <p role="status">{view.message} Skip this import to preserve the existing record.</p>}
     {notice && <p role="status">{notice}</p>}{busy && <p role="status">{view?.kind==="permission" ? "Checking the source, interpreting the selection and verifying the save…" : "Checking your selection…"} You can close this review.</p>}
-    {view && <button type="button" disabled={busy} className="mr-4 underline" onClick={()=>{void run(async()=>{await leaveGranolaReview(token.current);return listing!;});}}>Choose another meeting</button>}
+    {view && <button type="button" disabled={busy} className="mr-4 underline" onClick={()=>{void run(async()=>{await leaveGranolaReview(token.current);return listing!;});}}>
+      {view.kind==="saved"?"Import another conversation":"Choose another meeting"}</button>}
     {(until>0 || busy) && <button type="button" className="underline" onClick={()=>close(busy ? "Closed. If a save was in progress, check its receipt." : "Disconnected.")}>
       {view?.kind==="overlap"?"Skip import":"Close review and disconnect"}</button>}
   </section>;

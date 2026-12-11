@@ -126,6 +126,38 @@ it("rejects a swapped actor and omits a definite outcome attributed to Rowan's c
   expect(()=>selectedObservations({observations:[{...row,turn:455}]},hour,"Rowan")).toThrow();
 });
 
+it("rejects the actual read-aloud misattribution at turn 272 while retaining the first-person account at 275",()=>{
+  const result=selectedObservations({observations:[
+    {turn:272,kind:"Project update",topic:"Ferry walks",value:"Making a folding sound map of the ferry walks"},
+    {turn:275,kind:"Owner project",topic:"",value:"a pocket sound map of the ferry walks"},
+  ]},hour,"Rowan");
+  expect(result.extraction.activeThreads).toEqual([]);
+  expect(result.owner).toEqual([{kind:"Project",value:"a pocket sound map of the ferry walks"}]);
+});
+it("withholds a reattributed story and confidential material while keeping the other speaker’s own plan",()=>{
+  const turns=[
+    {actor:"them" as const,text:"I taught the route mapping class in Lisbon."},
+    {actor:"me" as const,text:"I am building a folding sound map for a workshop."},
+    {actor:"them" as const,text:"Correction: that was my sister, not me."},
+    {actor:"them" as const,text:"Between us, I am planning a studio move."},
+  ];
+  const result=selectedObservations({observations:[
+    {turn:0,kind:"Work experience",topic:"",value:"Taught a Lisbon mapping class"},
+    {turn:1,kind:"Owner project",topic:"",value:"a folding sound map"},
+    {turn:3,kind:"Tentative plan",topic:"Studio move",value:"Planning a studio move"},
+  ]},turns,"Rowan");
+  expect(result.extraction.durableFacts).toEqual([]);
+  expect(result.extraction.activeThreads).toEqual([]);
+  expect(result.owner).toEqual([{kind:"Project",value:"a folding sound map"}]);
+});
+
+it("keeps the teller of an anecdote distinct from the person who did the work",()=>{
+  const claim={observations:[{turn:0,kind:"Work experience",topic:"",value:"Rebuilt bicycle wheels for a touring club"}]};
+  const firsthand=[{actor:"them" as const,text:"I rebuilt bicycle wheels at the touring club after the storm."}];
+  expect(selectedObservations(claim,firsthand,"Rowan").extraction.durableFacts).toHaveLength(1);
+  const retold=[{actor:"them" as const,text:"I retold the story of how the touring club rebuilt bicycle wheels."}];
+  expect(selectedObservations(claim,retold,"Rowan").extraction.durableFacts).toEqual([]);
+});
 it("aborts a stalled model response stream without retry",async()=>{
   const cancel=vi.fn(),send=vi.fn(async()=>new Response(new ReadableStream({cancel})));
   const controller=new AbortController();

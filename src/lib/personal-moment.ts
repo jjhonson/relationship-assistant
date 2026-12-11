@@ -11,6 +11,8 @@ export type PersonalMoment = {
   requestId?: string;
   submissionDigest?: string;
   submittedConsideration?: "private" | "consider-people";
+  homePlan?: import("./connected-plan").HomePlan;
+  selectedEvent?: import("./selected-calendar").SelectedEvent & { needsRefresh?: true };
   description: string;
   reflection: string;
   url: string;

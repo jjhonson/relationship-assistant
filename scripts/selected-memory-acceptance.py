@@ -87,7 +87,7 @@ with sync_playwright() as playwright:
         box = page.locator(".ra-composer textarea:visible")
         box.fill("Rowan Vale")
         box.press("Enter")
-        expect(page.locator(".ra-agent-turn:visible").last).to_contain_text("Might try the library room in January if available")
+        expect(page.locator(".ra-agent-turn:visible").last).to_contain_text("whether to try the library room in January if available")
         fits()
         page.goto(full_evidence)
         remove_source()

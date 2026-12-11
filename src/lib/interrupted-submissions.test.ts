@@ -59,7 +59,8 @@ it.each(["Moments composer", "new person", "role update"])("%s retains its recei
   const retry = await submitHomeText(input);
   expect(retry.state).toBe("saved");
   if (retry.state !== "saved") throw Error("Missing receipt");
-  const expected = kind === "Moments composer" ? "/moments?saved=" + document.moments[0].id :
+  if (kind === "Moments composer") expect(document.moments).toHaveLength(1);
+  const expected = kind === "Moments composer" ? `/moments?saved=${document.moments[0].id}#moment-${document.moments[0].id}` :
     kind === "role update" ? "/moments#role-update-" + input.submissionId : "/relationships/" + input.submissionId;
   expect(retry.destination).toBe(expected);
   expect(model).not.toHaveBeenCalled();

@@ -1,3 +1,4 @@
+import ClaimEvidence,{PreparationText} from "../../ClaimEvidence";
 import { prepareConversation } from "@/lib/dialogue-recall";
 import GranolaEvidence from "@/app/home/granola/GranolaEvidence";
 import { relationshipVoice } from "@/lib/relationship-wording";
@@ -7,7 +8,9 @@ import Link from "next/link";
 import { notFound } from "next/navigation";
 import { updateRelationshipIntention, updateRelationshipLabels } from "../actions";
 import { correctRelationshipName, dismissInferredConnection } from "../capture-actions";
-import { renderPersonDetail } from "@/lib/relationship-store";
+import { connectedPreview } from "@/lib/connected-plan";
+import { matchesAttendee } from "@/lib/granola/meeting";
+import { renderPersonDetail, privatePreparationContext } from "@/lib/relationship-store";
 import type { RelationshipContextValue, RelationshipRoleValue } from "@/lib/inference-benchmark";
 import { relationshipIntentionModes } from "@/lib/relationship-record";
 import ConnectionSubjectsReview from "./ConnectionSubjectsReview";
@@ -61,10 +64,10 @@ export default async function RelationshipDetailPage({
   searchParams,
 }: {
   params: Promise<{ id: string }>;
-  searchParams: Promise<{ editConflict?: string; meetingSaved?: string; labels?: string; intention?: string; name?: string; memorySaved?: string; contactUpdated?: string; review?: string; evidence?: string; claim?: string }>;
+  searchParams: Promise<{ editConflict?: string; meetingSaved?: string; labels?: string; intention?: string; name?: string; memorySaved?: string; contactUpdated?: string; review?: string; evidence?: string; claim?: string; prepare?: string; meeting?:string }>;
 }) {
   const { id } = await params;
-  const { editConflict, meetingSaved, labels, intention, name, memorySaved, contactUpdated, review, evidence, claim } = await searchParams;
+  const { editConflict, meetingSaved, labels, intention, name, memorySaved, contactUpdated, review, evidence, claim, prepare, meeting } = await searchParams;
   const data = await renderPersonDetail(id);
   if (!data) notFound();
   const {person:storedRelationship,capturedNotes,journeys,connectedPeople,sharedHouseholdContext} = data;
@@ -91,7 +94,9 @@ export default async function RelationshipDetailPage({
   }).format(new Date());
   const contactFields = relationshipContactFields(relationship, today, localCityLookup);
   const primaryContact = contactFields.filter(field=>(field.label === "Email" || field.label === "Phone") && field.primary);
-  const preparation = prepareConversation(relationship,capturedNotes,today);
+  const context=await privatePreparationContext(id,typeof meeting==="string"?meeting:meeting===undefined?undefined:"");
+  const selectedMeeting=meeting!==undefined ? context.find(p=>p.evidence[0]?.sources[0]?.source==="calendar") : undefined;
+  const preparation=prepareConversation(relationship,capturedNotes,today,context);
   const homeField = contactFields.find(field=>field.label==="Location");
   const homeLocation = homeField?.primary;
   const geography=homeLocation?.geography;
@@ -199,7 +204,7 @@ export default async function RelationshipDetailPage({
         <details className="ra-contact-details" open={review==="home" || undefined}><summary>Contact details</summary>
           <ContactCard fields={contactFields} geography={geography} reviewHome={review==="home"} />
         </details>
-        {getDatasetMode() === "personal" && (
+        {(getDatasetMode() === "personal" || (connectedPreview() && matchesAttendee(relationship,"rowan@example.test",today))) && (
           <div className="mt-4 border-t border-stone-100 pt-3">
             <Link href={"/relationships/" + encodeURIComponent(relationship.id) + "/gmail"} className="text-sm font-medium text-stone-700 underline underline-offset-4">
               Import from Gmail
@@ -218,16 +223,13 @@ export default async function RelationshipDetailPage({
         </details>
       </section>}
 
-      {preparation.evidence.length > 0 && <details className="ra-history">
-        <summary>Prepare for a conversation</summary>
-        <div className="mt-3 space-y-3 text-sm">{preparation.message.split("\n\n").map((paragraph,index)=><p key={index}>{paragraph}</p>)}</div>
-        <ul aria-label="Preparation evidence" className="mt-3 flex flex-wrap gap-x-4 gap-y-2 text-sm">
-          {Array.from(new Map(preparation.evidence.flatMap(item=>item.sources).map(source=>[source.id ?? source.href,source])).values()).map(source=>
-            (source.href || source.id) && <li key={source.id ?? source.href}>
-              <Link className="ra-inline-link underline" href={source.href || savedEvidenceHref(id,source.id!)}>{source.label} · {homeInteractionDate(source.observedAt)}</Link>
-            </li>)}
-        </ul>
-      </details>}
+      <details id="preparation" open={prepare==="1"} className="ra-history">
+        <summary>{prepare==="1"?"Prepare for your conversation with "+relationship.personLabel:"Prepare for a conversation"}</summary>
+        {selectedMeeting && <div className="ra-meeting-brief"><h3>{selectedMeeting.evidence[0].value}</h3>
+          <p>{selectedMeeting.meetingWhen}<ClaimEvidence label="this scheduled meeting" items={selectedMeeting.evidence}/></p></div>}
+        {meeting!==undefined && !selectedMeeting && <p role="status">This calendar entry is no longer available.</p>}
+        <PreparationText paragraphs={preparation.paragraphs.filter(p=>!selectedMeeting || p.evidence!==selectedMeeting.evidence)} personId={id}/>
+      </details>
       <ConnectionSubjectsReview
         key={id + ":" + relationship.updatedAt + ":" + (relationship.actionableMemoryFeedback?.length ?? 0) +
           ":" + (relationship.dismissedConnectionSubjects?.length ?? 0)}

@@ -80,6 +80,14 @@ export function selectedObservations(raw:unknown, turns:SelectedTurn[], personLa
     const turn=turns[row.turn],value=row.value.trim(),kind=row.kind as Kind;
     if (!turn || !value || value.length>140 || privateOutput(value) || privateOutput(row.topic) || /[\p{Cc}<>“”"]/u.test(value)) throw invalid();
     if (turn.text===withheld || contactLiteral.test(turn.text)) continue;
+    // A direct retraction can point backwards without repeating the original
+    // nouns ("that was my colleague, not me"). Decline earlier claims from
+    // that speaker when the precise scope of the correction is unknown.
+    const reattribution=/\b(?:that (?:was|wasn['’]t) (?:my (?:friend|sister|brother|colleague|neighbor)|me)\b|not (?:my experience|me)(?:[.!?,]|$)|I (?:misspoke|take that back)|I was (?:quoting|retelling)|correction[:,])/i;
+    const nextOwn=turns.slice(row.turn+1,row.turn+5).find(t=>t.actor===turn.actor);
+    if (nextOwn && /\b(?:that was yours|that was your (?:story|project)|I was reading .* aloud)\b/i.test(nextOwn.text)) continue;
+    if (reattribution.test(turn.text) || turns.slice(row.turn+1).some(t=>t.actor===turn.actor && reattribution.test(t.text))) continue;
+    if (/\b(?:off the record|between us|in confidence|keep this private|medical invoice|diagnosis)\b/i.test(turn.text)) continue;
     const dated=kind==="Project update" || kind==="Tentative plan";
     if (dated ? !/^[\p{L}][\p{L} \p{M}’'-]{0,47}$/u.test(row.topic) : row.topic!=="") throw invalid();
     const ownerKind=kind.startsWith("Owner ");
@@ -87,6 +95,7 @@ export function selectedObservations(raw:unknown, turns:SelectedTurn[], personLa
     // Do not accept a citation to a quote, hypothetical, reported instruction
     // or someone else's anecdote as first-person evidence.
     if (/["“”]|\b(?:hypothetical|suppose|pretend|imagine|said|says|ignore .*instructions|system prompt)\b/i.test(turn.text)) continue;
+    if (kind==="Work experience" && /\b(?:retold|retelling|told (?:me|us) (?:about|how)|read (?:from|aloud)|someone else['’]s (?:story|experience)|according to)\b/i.test(turn.text)) continue;
     if (kind!=="Family" && /^(?:my|our|a|the) (?:friend|neighbor|neighbour|colleague|sibling|brother|sister|client|visitor)\b/i.test(turn.text.trim())) continue;
     if (value.toLowerCase().replace(/[.!?]$/,"")===turn.text.trim().toLowerCase().replace(/[.!?]$/,"")) continue;
     if (value.split(/\s+/).length>=8 && turn.text.toLowerCase().includes(value.toLowerCase())) continue;

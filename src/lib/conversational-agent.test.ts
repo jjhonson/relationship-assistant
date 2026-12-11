@@ -104,6 +104,13 @@ describe("deliberate dialogue through the capture and evidence store",()=>{
     expect(await listPersonalMoments()).toMatchObject([{consideration:"private",description:"I liked a radio documentary."}]);
     expect(fetch).not.toHaveBeenCalled();
   });
+  it("saves the owner's own recollection of a story as a private Moment",async()=>{
+    const note = "I heard Rowan tell the story about counting echoes on one hand.";
+    expect(await submit("Remember that "+note)).toMatchObject({state:"saved"});
+    expect(await listPersonalMoments()).toMatchObject([{description:note,consideration:"private"}]);
+    expect(await listRelationships()).toEqual([]);
+    expect(fetch).not.toHaveBeenCalled();
+  });
   it("uses a single mocked extraction after reviewed alias attribution, with no classifier or raw retention",async()=>{
     const person=createManualRelationshipRecord("Rowan Vale");
     await saveRelationship(person);

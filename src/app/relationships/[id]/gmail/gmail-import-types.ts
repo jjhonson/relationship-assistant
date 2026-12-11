@@ -3,7 +3,7 @@ export type GmailAliasSuggestion = { address: string; displayName?: string; obse
 export type GmailReview = {
   token: string; expiresAt: number;
   mailbox: string; addresses: string[];
-  messages: { subject:string; day: string; direction: "sent" | "received" }[];
+  messages: { messageId:string; subject:string; day: string; direction: "sent" | "received" }[];
   scanned: number; excluded: number; previouslyImported: number;
   reviewNeeded: number; moreAvailable: boolean;
 };

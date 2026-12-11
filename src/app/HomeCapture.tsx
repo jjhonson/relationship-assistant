@@ -1,5 +1,6 @@
 "use client";
 
+import SavedPlanReview, {type SavedPlanOffer} from "./home/SavedPlanReview";
 import PersonAvatar from "@/app/PersonAvatar";
 import { useEffect, useId, useImperativeHandle, type Ref, useRef, useState, useTransition, type ChangeEvent, type ClipboardEvent, type DragEvent, type FormEvent } from "react";
 import { useRouter } from "next/navigation";
@@ -43,7 +44,7 @@ function AttachmentThumbnail({file}: {file:File}) {
   return <img ref={image} alt="Attached image preview" className="size-16 shrink-0 rounded-lg border border-stone-200 bg-white object-contain" />;
 }
 
-type Turn = {earlier?:EarlierMoment; user:string; message:string; href?:string; answer?:PersonEntryAnswer; personId?:string};
+type Turn = {planOffer?:SavedPlanOffer;earlier?:EarlierMoment; user:string; message:string; href?:string; answer?:PersonEntryAnswer; personId?:string};
 export type ComposerHandle = { draftHomeCity: () => void; start: (starter: Starter) => void; unfinished: () => boolean; task: string };
 const prompts: Record<Starter, string> = {
   "Add someone": "Enter their name",
@@ -150,8 +151,8 @@ export default function HomeCapture({
     else turnsEnd.current?.scrollIntoView({block:"nearest"});
   }, [focused, saving, importing, clarification]);
 
-  function remember(user:string,message:string,href?:string,answer?:PersonEntryAnswer,earlier?:EarlierMoment) {
-    setHistory(previous=>[...previous.slice(-5),{user,message,href,answer,earlier,personId:contextRelationshipId}]);
+  function remember(user:string,message:string,href?:string,answer?:PersonEntryAnswer,earlier?:EarlierMoment,planOffer?:SavedPlanOffer) {
+    setHistory(previous=>[...previous.slice(-5),{user,message,href,answer,earlier,planOffer,personId:contextRelationshipId}]);
   }
   function changeText(next: string) {
     setContactReview(null);
@@ -333,7 +334,7 @@ export default function HomeCapture({
         personQuestion:question && !!contextRelationshipId, contextualReply,
       });
     }
-    function finish(destination: string, message = "Saved.", next?: DialogueContext, earlier?:EarlierMoment) {
+    function finish(destination: string, message = "Saved.", next?: DialogueContext, earlier?:EarlierMoment, planOffer?:SavedPlanOffer) {
       const label = userLabel(false, destination.startsWith("/moments?saved="), !!dialogue.introductionSource && destination.includes("?evidence="));
       setContactReview(null);
       setDraftPerson(undefined);
@@ -344,7 +345,9 @@ export default function HomeCapture({
       const linked = people.find(person=>person.id===personId);
       setDialogue(next ?? (linked ? {personId:linked.id,personLabel:linked.label} : {}));
       setMomentUrl(""); setConsiderMoment(false); setUseRoleForHome(false); pasted.current = false;
-      remember(label,message,destination,undefined,earlier);
+      const target=destination.startsWith("/moments?saved=") && !destination.includes("#")
+        ? destination+"#moment-"+encodeURIComponent(new URL(destination,window.location.origin).searchParams.get("saved")!) : destination;
+      remember(label,message,target,undefined,earlier,planOffer);
       router.refresh();
     }
     sending.current=true;
@@ -366,7 +369,7 @@ export default function HomeCapture({
           // Apply changes. Submit exactly that explicit confirmation using the
           // existing scoped parser and same retry ID, not model write authority.
           text:contactReview?.confirmationText??text,
-          submissionId: submissionRef.current, choices, importedTextFile,
+          submissionId: submissionRef.current, choices, importedTextFile, pasted:pasted.current,
           contextRelationshipId: generalStarter ? undefined : contextRelationshipId,
           dialogue:generalStarter ? {} : draftPerson ? {...dialogue,personId:draftPerson.id,personLabel:draftPerson.label} : dialogue,
           moments, momentUrl:momentUrl || inlineReference, considerMoment, useRoleForHome,
@@ -405,7 +408,7 @@ export default function HomeCapture({
           setChoices(result.choices);
           return;
         }
-        finish(result.destination,"message" in result ? result.message : undefined,"dialogue" in result ? result.dialogue : undefined,"relatedMoment" in result ? result.relatedMoment : undefined);
+        finish(result.destination,"message" in result ? result.message : undefined,"dialogue" in result ? result.dialogue : undefined,"relatedMoment" in result ? result.relatedMoment : undefined,"planOffer" in result ? result.planOffer : undefined);
       } catch {
         // The write may have committed before an error was returned. Keep the
         // same input + submission ID so retry is safe for textual captures.
@@ -443,7 +446,7 @@ export default function HomeCapture({
       {history.length > 0 && <ol className="ra-turns" aria-live="polite" aria-label="Session replies">
         {history.map((item,index)=><li key={index} ref={index===history.length-1 ? turnsEnd : undefined}>
           <p className="ra-user-turn"><strong>You</strong> {item.user}</p>
-          <div className="ra-agent-turn"><strong>Assistant</strong> {item.message} {item.href && <Link href={item.href} className="ra-inline-link underline">View record</Link>}{item.earlier && <RelatedMomentNotice earlier={item.earlier}/>} {item.answer && <AnswerSources answer={item.answer} personId={item.personId}/>}</div></li>)}
+          <div className="ra-agent-turn"><strong>Assistant</strong> {item.answer?.paragraphs ? null : item.message} {item.href && <Link href={item.href} className="ra-inline-link underline">{item.href.startsWith("/moments?saved=")?"View saved moment":"View record"}</Link>}{item.planOffer && <SavedPlanReview offer={item.planOffer}/>} {item.earlier && <RelatedMomentNotice earlier={item.earlier}/>} {item.answer && <AnswerSources answer={item.answer} personId={item.personId}/>}</div></li>)}
       </ol>}
       {focused && originPersonId && !history.length && <p className="ra-scoped-hint">
         Ask about a saved memory or update contact details. Try “Email: name@example.test” or “Title: Studio Director”.

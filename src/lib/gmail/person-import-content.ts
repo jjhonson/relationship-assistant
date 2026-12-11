@@ -137,10 +137,11 @@ export async function retrievePersonImportContent(
   token: string,
   rawScope: PersonImportScope,
   approvedCandidates: readonly PersonImportCandidate[],
+  reader = {profile:fetchOwnerAddress, message:fetchIndividualGmailMessage},
 ): Promise<PersonImportContent> {
   const scope = normalizePersonImportScope(rawScope);
   validatePersonImportSelection(scope, approvedCandidates);
-  const actualMailbox = await fetchOwnerAddress(token);
+  const actualMailbox = await reader.profile(token);
   if (actualMailbox?.trim().toLowerCase() !== scope.mailboxAddress) {
     throw new PersonImportError("The connected Gmail mailbox does not match the approved scope.");
   }
@@ -159,7 +160,7 @@ export async function retrievePersonImportContent(
       continue;
     }
     // Revalidate each exact message with headers before retrieving any body.
-    const metadata = await fetchIndividualGmailMessage(token, item.messageId, "metadata");
+    const metadata = await reader.message(token, item.messageId, "metadata");
     if (!stillMatches(scope, item, metadata)) {
       skip(item, "changed-metadata");
       continue;
@@ -169,7 +170,7 @@ export async function retrievePersonImportContent(
       continue;
     }
 
-    const full = await fetchIndividualGmailMessage(token, item.messageId, "full");
+    const full = await reader.message(token, item.messageId, "full");
     if (!stillMatches(scope, item, full)) {
       skip(item, "changed-metadata");
       continue;

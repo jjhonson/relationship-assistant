@@ -1,6 +1,7 @@
 "use client";
 
 import PersonAvatar from "@/app/PersonAvatar";
+import { respondToPlan } from "./plan-actions";
 import Link from "next/link";
 import { useEffect, useId, useRef, useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
@@ -8,7 +9,7 @@ import { respondToHomeOpportunity, followUpHomeDismissal } from "./opportunity-a
 import type { HomeDismissalReceipt, HomeDismissalFollowup } from "@/lib/home-opportunity-feedback";
 
 type AttentionItem = {
-  personId:string; personLabel:string; token:string; kind:"commitment"|"cadence"|"role-update";
+  personId:string; personLabel:string; token:string; kind:"commitment"|"cadence"|"role-update"|"plan-connection";
   topic:string; reason:string; sources:{id:string;label:string;href:string}[];
 };
 type Receipt = {personId:string;personLabel:string;value:HomeDismissalReceipt};
@@ -123,13 +124,21 @@ export default function HomeAttentionSection({items}:{items:AttentionItem[]}) {
             <Link className="ra-attention-person" href={"/relationships/"+encodeURIComponent(item.personId)}>{item.personLabel}</Link>
             <h3 className="ra-attention-title">{item.kind === "role-update" ? "You said you’d update " + item.personLabel + " if you accepted a new role." : item.topic}</h3>
             {item.kind === "role-update" && <p className="text-sm text-stone-600">You’ve since accepted one.</p>}
+            {item.kind === "plan-connection" && <>
+              <p className="text-sm">{item.reason}</p>
+              <Link className="ra-inline-link underline" href={"/relationships/"+encodeURIComponent(item.personId)+"?prepare=1#preparation"}>Prepare a conversation</Link>
+              <details><summary>Review suggestion</summary>
+                <form action={respondToPlan.bind(null,item.token)} className="flex flex-wrap gap-3 text-sm">
+                  <button name="decision" value="not-relevant">Not relevant</button><button name="decision" value="incorrect">Incorrect</button>
+                  <button name="decision" value="later">Later in 3 days</button><button name="decision" value="acted">I acted on this</button>
+                </form></details></>}
           </div>
           <div className="ra-attention-tools">
             <Explanation item={item}/>
             {item.kind==="commitment"&&<button type="button" className="ra-attention-done" disabled={pending} onClick={()=>respond(item,"done")}
               aria-label={"Mark commitment for "+item.personLabel+" done"}><span aria-hidden="true">✓</span> Done</button>}
-            <button type="button" className="ra-attention-icon" aria-label={"Dismiss suggestion for "+item.personLabel}
-              title="Dismiss" disabled={pending} onClick={()=>respond(item,"dismiss")}><span aria-hidden="true">×</span></button>
+            {item.kind!=="plan-connection" && <button type="button" className="ra-attention-icon" aria-label={"Dismiss suggestion for "+item.personLabel}
+              title="Dismiss" disabled={pending} onClick={()=>respond(item,"dismiss")}><span aria-hidden="true">×</span></button>}
           </div>
         </li>)}
       </ul>:<p className="ra-quiet-state">Nothing worth suggesting yet.</p>}

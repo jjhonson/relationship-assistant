@@ -7,6 +7,9 @@ import { personalGmailConfig, validPersonGmailId } from "@/lib/gmail/personal-se
 import { personalGmailSessionContext } from "@/lib/gmail/personal-connection";
 import { isLookupAddress } from "@/lib/gmail/messages";
 import { getDatasetMode } from "../../../../../scripts/dataset-profile.mjs";
+import FictionalMailPanel from "./FictionalMailPanel";
+import { connectedPreview } from "@/lib/connected-plan";
+import { savedEvidenceHref } from "@/lib/attention-evidence";
 import GmailImportPanel from "./GmailImportPanel";
 import GmailMemoryPanel from "./GmailMemoryPanel";
 import { reviewPersonGmailMemory } from "@/lib/gmail/person-import-removal";
@@ -18,10 +21,11 @@ export default async function RelationshipGmailPage({ params, searchParams }: {
 }) {
   const { id } = await params;
   const { error } = await searchParams;
-  if (getDatasetMode() !== "personal" || !validPersonGmailId(id)) notFound();
+  const fictional=connectedPreview();
+  if ((!fictional && getDatasetMode() !== "personal") || !validPersonGmailId(id)) notFound();
   const person = await getRelationship(id);
   if (!person) notFound();
-  const config = personalGmailConfig();
+  const config = fictional ? null : personalGmailConfig();
   const connected = config ? Boolean(await personalGmailSessionContext()) : false;
   const field = relationshipContactFields(person, relationshipToday()).find((item) => item.label === "Email");
   const initialAddresses = [...new Set((field?.values ?? []).map((item) => item.value.toLowerCase()).filter(isLookupAddress))].slice(0, 5);
@@ -35,9 +39,14 @@ export default async function RelationshipGmailPage({ params, searchParams }: {
         <p className="mt-1 text-sm text-stone-600">Enrich {person.personLabel}&apos;s relationship record from selected correspondence.</p>
       </header>
       {importedCount > 0 && <p className="text-sm text-stone-600">{importedCount} Gmail messages already saved.{deferredCount > 0 ? " " + deferredCount + " conflicting observations remain held for review." : ""}</p>}
-      {importedCount > 0 && <GmailMemoryPanel personId={id} review={reviewPersonGmailMemory(person)} />}
+      {importedCount > 0 && <details className="ra-tile p-4"><summary>Saved messages by account</summary>
+        {Array.from(Map.groupBy(person.sources.filter(s=>s.gmailImport),s=>s.gmailImport!.mailboxAddress),([mailbox,sources])=>
+          <div key={mailbox}><strong>{mailbox}</strong>{sources.map(s=><p key={s.id}><Link className="underline" href={savedEvidenceHref(id,s.id)}>
+            {s.label} · {s.observedAt} · {s.gmailImport!.messageId}</Link></p>)}</div>)}
+        <p className="text-sm">Each search covers only the selected accounts.</p></details>}
+      {importedCount > 0 && !fictional && <GmailMemoryPanel personId={id} review={reviewPersonGmailMemory(person)} />}
       {error && <p role="alert" className="text-sm text-amber-900">Gmail authorization did not complete. You can reconnect below.</p>}
-      {!config ? (
+      {fictional ? <FictionalMailPanel id={id} label={person.personLabel}/> : !config ? (
         <p className="rounded-xl border border-stone-200 p-4 text-sm text-stone-600">Personal Gmail is not enabled yet. Connecting requires the reviewed private loopback configuration and separate live-use approval. This page does not request Gmail data while disabled.</p>
       ) : !connected ? (
         <section className="space-y-3 rounded-xl border border-stone-200 bg-white p-5">

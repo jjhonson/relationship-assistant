@@ -1,11 +1,20 @@
+import SavedMomentFocus from "./SavedMomentFocus";
 import { AskHere } from "../ConversationEntry";
+import IntroductionReview from "./IntroductionReview";
+import { introductionOptions } from "@/lib/private-introduction";
+import { relationshipToday } from "@/lib/relationship-cadence";
+import PlanForm from "./PlanForm";
+import { calendarWhen, freshCalendarCoverage } from "@/lib/selected-calendar";
+import { withdrawSelectedCalendar } from "../home/calendar-actions";
+import { reconsiderPlan, cancelPlan } from "../home/plan-actions";
+import { connectedPreview } from "@/lib/connected-plan";
 import { homeInteractionDate } from "@/lib/home-view";
 import { captureLocalDay } from "@/lib/capture-calendar";
 import {roleIntention} from "@/lib/meeting-observations";
 import Link from "next/link";
 import { changeMomentConsideration, reviseOwnerContext, retractUserRoleUpdate } from "./actions";
 import MomentPeopleReview from "./MomentPeopleReview";
-import { listPersonalMoments, listRelationships, listRoleUpdates } from "@/lib/relationship-store";
+import { currentCalendarGrant, listPersonalMoments, listRelationships, listRoleUpdates } from "@/lib/relationship-store";
 
 export const dynamic = "force-dynamic";
 
@@ -14,7 +23,8 @@ export default async function MomentsPage({
 }: {
   searchParams: Promise<{ saved?: string; updated?: string }>;
 }) {
-  const [moments, people, params, events] = await Promise.all([listPersonalMoments(), listRelationships(), searchParams, listRoleUpdates()]);
+  const [moments, people, params, events, calendarGrant] = await Promise.all([listPersonalMoments(), listRelationships(), searchParams, listRoleUpdates(), currentCalendarGrant()]);
+  const standing = (tag?:string) => calendarGrant && tag==="calendar-grant:"+calendarGrant.id ? calendarGrant : null;
   const observations = people.flatMap(person=>person.sources.flatMap(source=>(source.ownerObservations ?? []).map(item=>({person,source,item}))))
     .sort((a,b)=>b.source.observedAt.localeCompare(a.source.observedAt));
   const groups = Map.groupBy(observations,row=>row.item.kind);
@@ -27,6 +37,7 @@ export default async function MomentsPage({
         <AskHere>Add a moment</AskHere>
       </header>
 
+      {connectedPreview() && <><PlanForm/><IntroductionReview options={introductionOptions(people,relationshipToday())}/></>}
       {events.length > 0 && <section aria-label="Role updates">
         <h2 className="ra-section-title">Role updates</h2>
         {events.map(event => <article id={"role-update-"+event.id} key={event.id} className="ra-tile p-4 mt-2">
@@ -73,19 +84,32 @@ export default async function MomentsPage({
         )}
         {moments.length > 0 && (
           <ol className="mt-4 grid items-start gap-4 sm:grid-cols-2">
-            {moments.map((moment) => (
+            {moments.map((moment) => moment.selectedEvent ? <li key={moment.id} id={"moment-"+moment.id} className="ra-tile p-5">
+              <strong>{moment.description}</strong><p>Selected calendar plan · {calendarWhen(moment.selectedEvent)}</p>
+              <p>{moment.selectedEvent.account} · {moment.selectedEvent.calendar} · checked {homeInteractionDate(captureLocalDay(standing(moment.submissionDigest)?.refreshedAt ?? moment.createdAt))}</p>
+              <p>{moment.selectedEvent.needsRefresh || (standing(moment.submissionDigest) && !freshCalendarCoverage(calendarGrant!)) ? "Changed or unverified. Review again before preparation." : "Scheduled. Attendance is unconfirmed."}</p>
+              {connectedPreview() && <form action={withdrawSelectedCalendar.bind(null,moment.id)}><button className="underline">Remove calendar plan</button></form>}
+            </li> : (
               <li id={"moment-"+moment.id} tabIndex={-1} key={moment.id} className={"ra-tile min-w-0 scroll-mt-4 break-words p-5 target:outline-2 "+(moment.reflection || moment.description.length>360 ? "sm:col-span-2" : "")}>
                 {(params.saved === moment.id || params.updated === moment.id) && (
                   <p className="mb-3 text-sm font-medium text-green-800">
+                    {params.saved===moment.id && <SavedMomentFocus id={moment.id}/>}
                     {params.saved === moment.id ? "Saved this moment." : "Updated how this moment can be considered."}
                   </p>
                 )}
                 <p className="text-xs font-medium text-stone-500">
                   Saved {homeInteractionDate(captureLocalDay(moment.createdAt))}
                   {" · "}
-                  {moment.consideration === "private" ? "Private moment" : "Eligible for optional private matching"}
+                  {moment.homePlan ? "Your upcoming plan" : moment.consideration === "private" ? "Private moment" : "Eligible for optional private matching"}
                 </p>
                 <p className="mt-2 whitespace-pre-wrap text-sm font-medium text-stone-900">{moment.description}</p>
+                {connectedPreview() && moment.homePlan && <form action={cancelPlan.bind(null,moment.id,moment.homePlan.day)}>
+                  <p>Planned for {homeInteractionDate(moment.homePlan.day)} · authorized for Home</p>
+                  <button className="ra-inline-link underline">Cancel plan and withdraw suggestion</button></form>}
+                {connectedPreview() && moment.homePlan?.feedback && <form action={reconsiderPlan.bind(null,moment.id,moment.homePlan.feedback.basis,moment.homePlan.feedback.decision)}>
+                  <p>{{"not-relevant":"Marked not relevant",incorrect:"Marked incorrect",later:"Snoozed for three days",acted:"Marked as acted on"}[moment.homePlan.feedback.decision]}</p>
+                  <button className="underline">Reconsider on Home</button></form>}
+                {moment.submissionDigest?.startsWith("home-plan:") && !moment.homePlan && <p>Plan withdrawn from Home</p>}
                 {moment.reflection && (
                   <p className="mt-2 whitespace-pre-wrap text-sm text-stone-700">
                     <strong>What it meant to you:</strong> {moment.reflection}
@@ -97,7 +121,7 @@ export default async function MomentsPage({
                     Open saved reference ↗
                   </a>
                 )}
-                <form action={changeMomentConsideration.bind(null, moment.id)} className="mt-3">
+                {!moment.homePlan && !moment.submissionDigest?.startsWith("home-plan:") && <form action={changeMomentConsideration.bind(null, moment.id)} className="mt-3">
                   <input type="hidden" name="consideration"
                     value={moment.consideration === "private" ? "consider-people" : "private"} />
                   <button type="submit" className="text-xs font-medium text-stone-700 hover:underline">
@@ -105,7 +129,7 @@ export default async function MomentsPage({
                       ? "Allow private connection review for this moment"
                       : "Keep private (disable future connection reviews)"}
                   </button>
-                </form>
+                </form>}
                 {moment.consideration === "consider-people" && (
                   <MomentPeopleReview momentId={moment.id} />
                 )}

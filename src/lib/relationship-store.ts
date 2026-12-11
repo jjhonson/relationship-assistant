@@ -1,3 +1,5 @@
+import {invalidateFictionalReviews} from "./fictional-review";
+import { possibleIntroduction, type SourceChoice } from "./private-introduction";
 import { earlierRelatedMoment, type EarlierMoment } from "./related-moment";
 import "server-only";
 import { sameDayConversationSources, overlapVersion } from "./pasted-submission";
@@ -28,16 +30,19 @@ import {
 } from "./capture";
 import { ownerObservation, type OwnerObservation } from "./meeting-observations";
 import { householdProposal, type HouseholdReview } from "./household-clarification";
-import { captureLocalDay } from "./capture-calendar";
+import { captureLocalDay,localCaptureEvidence } from "./capture-calendar";
 import { relationshipEditBasis, type EditableRelationshipField, createManualRelationshipRecord, commitmentCompletionCandidates, correctActionableMemory, mergeInteractionIntoRelationship, type InteractionExtraction,
   type RelationshipSource, type ActionableMemoryTarget,
   type ActionableMemoryDisposition, type RelationshipRecord } from "./relationship-record";
 import { createPersonalMoment, type PersonalMoment, type PersonalMomentInput } from "./personal-moment";
-import { randomBytes, randomUUID } from "node:crypto";
+import { createHash, randomBytes, randomUUID } from "node:crypto";
 import { buildConnectionCandidates, dismissConnectionCandidate } from "./connection-subjects";
 import { applyCadencePreference, dismissCadenceCycle, relationshipToday } from "./relationship-cadence";
 import { earlierRoleIntention, roleEventHref, roleOpportunities, type RoleAcceptance } from "./role-acceptance";
 import { selectHomeOpportunities } from "./home-view";
+import { prepareConversation,type PreparationParagraph } from "./dialogue-recall";
+import { calendarWhen, calendarIdentityCurrent, freshCalendarCoverage, type PreparationGrant, type CalendarBinding, type SelectedEvent, type CalendarReview } from "./selected-calendar";
+import { connectedPreview, eligiblePlanDay, requireConnectedPreview, selectPlanConnection, type PlanDecision } from "./connected-plan";
 import { homeOpportunityToken, applyHomeOpportunityFeedback, applyHomeDismissalFollowup, homeDismissalReceipt, type HomeFeedbackDecision, type HomeDismissalReceipt, type HomeDismissalFollowup } from "./home-opportunity-feedback";
 import { looksLikePastedConversation } from "./conversational-capture";
 import { applyPersonImportMemory, assessPersonImportMemory, hasPersonImportAddressConflict, type PersonImportMemoryInput } from "./gmail/person-import-memory";
@@ -51,6 +56,7 @@ import {
 type StoreFile = {
   version: 1;
   roleAcceptances?: RoleAcceptance[];
+  calendarPreparation?: PreparationGrant;
   relationships: RelationshipRecord[];
   // Optional in older version-1 files. No destructive migration required.
   captures: CaptureEvent[];
@@ -482,7 +488,7 @@ export async function getPersonalMoment(id: string) {
   return store.moments.find((moment) => moment.id === id) ?? null;
 }
 
-export async function savePersonalMoment(input: PersonalMomentInput): Promise<PersonalMoment & {relatedMoment?:EarlierMoment}> {
+export async function savePersonalMoment(input: PersonalMomentInput): Promise<PersonalMoment & {relatedMoment?:EarlierMoment;replayed?:true}> {
   validateSubmissionId(input.requestId);
   const moment = createPersonalMoment(input);
   return mutateStore((store) => {
@@ -496,11 +502,11 @@ export async function savePersonalMoment(input: PersonalMomentInput): Promise<Pe
             (existing.submissionDigest && existing.submissionDigest !== moment.submissionDigest)) {
           throw new Error("This save request was already used for different text.");
         }
-        return existing;
+        return {...existing,replayed:true as const};
       }
 
     }
-    const earlier = earlierRelatedMoment(moment,store.moments);
+    const earlier = earlierRelatedMoment(moment,store.moments.filter(m=>!m.selectedEvent && !m.submissionDigest?.startsWith("home-plan:")));
     store.moments.push(moment);
     if (!earlier) return moment;
     return {...moment,relatedMoment:{id:earlier.id,day:captureLocalDay(earlier.createdAt),
@@ -521,6 +527,8 @@ export async function setPersonalMomentConsideration(
     const index = store.moments.findIndex((moment) => moment.id === id);
     if (index < 0) throw new Error("Saved moment not found.");
     const current = store.moments[index];
+    if (current.homePlan || current.selectedEvent || current.submissionDigest?.startsWith("home-plan:")) throw Error("Use the original plan review to change its purpose.");
+    if(connectedPreview() && current.consideration!==consideration) invalidateFictionalReviews("saved-plan",id);
     store.moments[index] = { ...current, consideration,
       ...(current.requestId ? { submittedConsideration: current.submittedConsideration ?? current.consideration } : {}),
     };
@@ -779,8 +787,9 @@ export async function inspectPersonGmailBatch(scope: PersonImportMemoryInput["sc
  * exact Gmail message. Not a server action. No provider or model calls here;
  * the future caller must enforce personal-profile and scoped consent first.
  */
-export async function savePersonGmailMemory(input: PersonImportMemoryInput) {
+export async function savePersonGmailMemory(input: PersonImportMemoryInput, check?:()=>void) {
   return mutateStore((store) => {
+    check?.();
     const result = applyPersonImportMemory(store.relationships, store.captures,
       store.connectionJourneys, input);
     if (result.kind === "saved") {
@@ -790,7 +799,7 @@ export async function savePersonGmailMemory(input: PersonImportMemoryInput) {
         deferredFactCount: result.deferredFactCount };
     }
     return result;
-  });
+  },check);
 }
 
 /** Atomic, explicitly confirmed source removal; no Gmail or model request. */
@@ -1028,7 +1037,258 @@ export async function retractRoleUpdate(id: string) {
 
 export async function homeAttention(userLabel: string, forRender = false) {
   const store = forRender ? await readRenderStore() : await readStore();
-  return {people:store.relationships, opportunities:selectHomeOpportunities(store.relationships,userLabel,3,relationshipToday(),store.roleAcceptances)};
+  const today = relationshipToday();
+  const ordinary = selectHomeOpportunities(store.relationships,userLabel,3,today,store.roleAcceptances);
+  const plan = connectedPreview() ? selectPlanConnection(store.moments,store.relationships,today).item : null;
+  return {people:store.relationships, opportunities:plan ? [plan,...ordinary.filter(i=>i.relationshipId!==plan.relationshipId)].slice(0,3) : ordinary};
+}
+
+const calendarGrantTag=(id:string)=>"calendar-grant:"+id;
+export async function currentCalendarGrant() {
+  if (!connectedPreview()) return null;
+  return (await readStore()).calendarPreparation??null;
+}
+export async function startCalendarGrant(binding:CalendarBinding,check:()=>void) {
+  requireConnectedPreview();
+  return mutateStore(store=>{
+    check();
+    if (store.calendarPreparation) throw Error("A calendar is already connected.");
+    const grant:PreparationGrant={...binding,purpose:"upcoming-preparation-v1",id:randomUUID(),createdAt:new Date().toISOString(),revision:0,refreshedAt:null,coverage:null,excluded:[]};
+    store.calendarPreparation=grant;
+    return grant;
+  },check);
+}
+function currentGrant(store:StoreFile,id:string,revision:number) {
+  const grant=store.calendarPreparation;
+  if (!grant || grant.id!==id || grant.revision!==revision) throw Error("The calendar connection changed. Reopen settings.");
+  return grant;
+}
+export async function replaceCalendarCoverage(id:string,revision:number,review:CalendarReview) {
+  requireConnectedPreview();
+  return mutateStore(store=>{
+    const grant=currentGrant(store,id,revision);
+    if(review.binding.account!==grant.account || review.binding.calendar!==grant.calendar || review.rows.length>20) throw Error("Calendar selection changed.");
+    const tag=calendarGrantTag(id), old=new Map(store.moments.filter(m=>m.submissionDigest===tag).map(m=>[m.selectedEvent!.key,m]));
+    store.moments=store.moments.filter(m=>m.submissionDigest!==tag);
+    const occupied=new Set(store.moments.flatMap(m=>m.selectedEvent?[m.selectedEvent.key]:[]));
+    if(review.coverage==="complete") for(const row of review.rows) {
+      if (row.account!==grant.account || row.calendar!==grant.calendar || occupied.has(row.key) || grant.excluded.includes(row.key) ||
+          Date.parse(row.start)<=Date.now() || !calendarIdentityCurrent(row,store.relationships,relationshipToday())) continue;
+      const moment=old.get(row.key)??createPersonalMoment({description:row.title,submissionDigest:tag});
+      moment.selectedEvent={...row};
+      moment.description=row.title;
+      store.moments.push(moment);
+      occupied.add(row.key);
+    }
+    grant.revision++;
+    grant.refreshedAt=new Date().toISOString();
+    grant.coverage=review.coverage;
+  });
+}
+export async function endCalendarGrant(id:string,revision:number) {
+  requireConnectedPreview();
+  return mutateStore(store=>{
+    currentGrant(store,id,revision);
+    store.moments=store.moments.filter(m=>m.submissionDigest!==calendarGrantTag(id));
+    delete store.calendarPreparation;
+  });
+}
+
+export async function reconcileCalendarReview(review:CalendarReview, check:()=>void) {
+  requireConnectedPreview();
+  return mutateStore(store=>{
+    check();
+    if (store.calendarPreparation) throw Error("Use the connected calendar's refresh.");
+    for(const moment of store.moments) {
+      const saved=moment.selectedEvent;
+      if (!saved || saved.account!==review.binding.account || saved.calendar!==review.binding.calendar) continue;
+      const row=review.rows.find(r=>r.key===saved.key);
+      // Retain a minimized receipt, but require explicit re-selection after a
+      // change, cancellation or incomplete refresh. Never convert it to history.
+      if (!row || row.personId!==saved.personId || row.title!==saved.title || row.start!==saved.start ||
+          row.zone!==saved.zone || row.addressHash!==saved.addressHash || row.eventId!==saved.eventId ||
+          review.coverage!=="complete") saved.needsRefresh=true;
+    }
+  },check);
+}
+
+export async function retainCalendarSelection(row:SelectedEvent,check:()=>void) {
+  requireConnectedPreview();
+  return mutateStore(store=>{
+    check();
+    if (store.calendarPreparation) throw Error("Use the connected calendar's refresh.");
+    if (Date.parse(row.start)<=Date.now() || !calendarIdentityCurrent(row,store.relationships,relationshipToday())) throw Error("The selected meeting or person changed.");
+    const prior=store.moments.find(m=>m.selectedEvent?.key===row.key);
+    if (prior?.selectedEvent && (prior.selectedEvent.calendar!==row.calendar || prior.selectedEvent.account!==row.account))
+      throw Error("Already reviewed on a different calendar. Remove that receipt before switching.");
+    const moment=prior??createPersonalMoment({description:row.title});
+    moment.description=row.title;
+    moment.selectedEvent={...row};
+    if (!prior) store.moments.push(moment);
+    return moment.id;
+  },check);
+}
+
+export async function removeCalendarSelections(id?:string) {
+  requireConnectedPreview();
+  await mutateStore(store=>{
+    const grant=store.calendarPreparation;
+    if(grant && !id) throw Error("Disconnect through the current grant.");
+    const row=store.moments.find(m=>m.id===id);
+    if(grant && row?.selectedEvent && row.submissionDigest===calendarGrantTag(grant.id)) {
+      if(grant.excluded.length>=100) throw Error("Disconnect the calendar to clear all meetings.");
+      grant.excluded.push(row.selectedEvent.key);
+      grant.revision++;
+    }
+    store.moments=store.moments.filter(m=>!m.selectedEvent || (id!==undefined && m.id!==id));
+  });
+}
+
+function reviewedMeetings(store:StoreFile,personId?:string) {
+  return store.moments.flatMap(moment=>{
+    const event=moment.selectedEvent;
+    if (moment.submissionDigest?.startsWith("calendar-grant:") && (!store.calendarPreparation ||
+        moment.submissionDigest!==calendarGrantTag(store.calendarPreparation.id) || !freshCalendarCoverage(store.calendarPreparation))) return [];
+    if (!event || event.needsRefresh || (personId && event.personId!==personId) || Date.parse(event.start)<=Date.now() ||
+        !calendarIdentityCurrent(event,store.relationships,relationshipToday())) return [];
+    const checkedAt=moment.submissionDigest?.startsWith("calendar-grant:") ? store.calendarPreparation!.refreshedAt : null;
+    return [{event,id:moment.id,checkedAt:checkedAt??moment.createdAt,personLabel:store.relationships.find(p=>p.id===event.personId)!.personLabel}];
+  }).sort((a,b)=>a.event.start.localeCompare(b.event.start));
+}
+
+function calendarParagraph(meeting:ReturnType<typeof reviewedMeetings>[number]):PreparationParagraph {
+  const {event,id,personLabel}=meeting, observedAt=captureLocalDay(meeting.checkedAt);
+  return {meetingWhen:calendarWhen(event),text:"You’re scheduled to meet "+personLabel+" for "+event.title+" on "+calendarWhen(event)+".",
+    evidence:[{id,label:"Reviewed calendar entry",value:event.title,status:calendarWhen(event),observedAt,relationshipId:event.personId,
+      sources:[{id,source:"calendar",observedAt,label:event.calendar+" calendar",href:"/moments#moment-"+id}]}]};
+}
+
+export async function calendarHomeView() {
+  if (!connectedPreview()) return {grant:null,meetings:[],expired:false};
+  const store=await readRenderStore();
+  const grant=store.calendarPreparation??null;
+  const expired=!!grant?.refreshedAt && Date.now()-Date.parse(grant.refreshedAt)>=86400000;
+  const cues=new Map<string,PreparationParagraph|undefined>();
+  const meetings=reviewedMeetings(store).slice(0,3).map(meeting=>{
+    const id=meeting.event.personId;
+    if(!cues.has(id)) {
+      const person=store.relationships.find(p=>p.id===id)!;
+      const captures=capturesFor(store,id);
+      const brief=person.sources.length<=128 && person.durableFacts.length<=128 && captures.length<=64 ?
+        prepareConversation(localCaptureEvidence(person,captures),captures,relationshipToday()) : undefined;
+      cues.set(id,brief?.paragraphs.find(p=>p.evidence[0]?.id==="last" && p.text.length<=165));
+    }
+    return {...meeting,calendarEvidence:calendarParagraph(meeting).evidence,cue:cues.get(id)};
+  });
+  return {grant,meetings,expired};
+}
+export async function upcomingCalendarMeeting(personId?:string) {
+  if (!connectedPreview()) return null;
+  return reviewedMeetings(await readRenderStore(),personId)[0]??null;
+}
+
+export async function privatePreparationContext(personId:string,meetingId?:string):Promise<PreparationParagraph[]> {
+  if (!connectedPreview()) return [];
+  const store=await readRenderStore(), person=store.relationships.find(p=>p.id===personId);
+  if (!person) return [];
+  const paragraphs:PreparationParagraph[]=[];
+  const meetings=reviewedMeetings(store,personId);
+  const meeting=meetingId===undefined?meetings[0]:meetings.find(m=>m.id===meetingId);
+  if(meeting) paragraphs.push(calendarParagraph(meeting));
+  const item=selectPlanConnection(store.moments,store.relationships,relationshipToday()).item;
+  if (item?.relationshipId===personId) {
+    paragraphs.push({text:item.topic+". "+item.context,evidence:item.evidence.flatMap(s=>{
+      const plan=store.moments.find(m=>m.id===s.id);
+      const source=person.sources.find(row=>row.id===s.id);
+      const claimId=s.href && new URL(s.href,"http://localhost").searchParams.get("claim");
+      const fact=person.durableFacts.find(f=>"fact:"+f.id===claimId && f.sourceIds.includes(s.id));
+      if(!plan && (!source || !fact)) return [];
+      return [{id:s.id,label:plan?"your upcoming plan":"relevant experience",value:plan?.description??fact!.value,
+        observedAt:s.observedAt,relationshipId:personId,sources:[{...s,label:plan?"Your plan":source!.label,source:source?.source??"manual"}]}];
+    })});
+  }
+  return paragraphs;
+}
+
+export async function declineIntroduction(a:SourceChoice,b:SourceChoice,basis:string,check:()=>void) {
+  requireConnectedPreview();
+  return mutateStore(store=>{
+    check();
+    const current=possibleIntroduction(store.relationships,a,b,relationshipToday());
+    if(!current || current.basis!==basis) throw Error("The selected evidence changed.");
+    const first=current.sides[0], person=store.relationships.find(p=>p.id===first.personId)!;
+    (person.dismissedConnectionSubjects??=[]).push({kind:"opportunity",description:basis,sourceIds:[first.sourceId],dismissedAt:new Date().toISOString()});
+  },check);
+}
+export async function reconsiderHomePlan(id:string,basis:string,decision:PlanDecision) {
+  requireConnectedPreview();
+  await mutateStore(store=>{
+    const plan=store.moments.find(m=>m.id===id)?.homePlan;
+    if (!plan?.feedback || plan.feedback.basis!==basis || plan.feedback.decision!==decision) throw Error("This decision changed.");
+    delete plan.feedback;
+  });
+}
+
+function activateHomePlan(store:StoreFile,moment:PersonalMoment,day:string) {
+  for(const prior of store.moments) delete prior.homePlan;
+  moment.homePlan={day};
+}
+
+export function savedPlanBinding(moment:PersonalMoment) {
+  return createHash("sha256").update(JSON.stringify([moment.id,moment.createdAt,moment.requestId,moment.description,moment.reflection,moment.url,moment.consideration])).digest("hex");
+}
+
+export async function activateSavedPlan(id:string,binding:string,day:string,consumePermission:()=>void) {
+  requireConnectedPreview();
+  if(!eligiblePlanDay(day,relationshipToday())) throw Error("Choose a date in the next 14 days.");
+  await mutateStore(store=>{
+    const moment=store.moments.find(m=>m.id===id);
+    if(!moment || moment.homePlan || moment.selectedEvent || moment.submissionDigest || moment.consideration!=="private" || savedPlanBinding(moment)!==binding) throw Error("This saved moment changed.");
+    activateHomePlan(store,moment,day);
+  },()=>{
+    if(!eligiblePlanDay(day,relationshipToday())) throw Error("Choose a date in the next 14 days.");
+    consumePermission();
+  });
+}
+
+export async function saveHomePlan(requestId:string, description:string, day:string) {
+  requireConnectedPreview();
+  validateSubmissionId(requestId);
+  if (!requestId || !eligiblePlanDay(day,relationshipToday()) || description.length>140) throw Error("Choose a short plan within the next 14 days.");
+  const moment=createPersonalMoment({description,requestId,submissionDigest:"home-plan:"+day});
+  return mutateStore(store=>{
+    checkSubmissionScope(store,requestId,"moment");
+    const prior=store.moments.find(m=>m.requestId===requestId);
+    if (prior) {
+      if (prior.description!==moment.description || prior.submissionDigest!==moment.submissionDigest) throw Error("Plan selection changed.");
+      return prior.id;
+    }
+    activateHomePlan(store,moment,day);
+    store.moments.push(moment);
+    return moment.id;
+  });
+}
+
+export async function retireHomePlan(id:string, day:string) {
+  requireConnectedPreview();
+  await mutateStore(store=>{
+    const moment=store.moments.find(m=>m.id===id);
+    if (moment?.homePlan?.day!==day || !moment?.homePlan) throw Error("The plan changed.");
+    delete moment.homePlan;
+  });
+}
+
+export async function recordPlanDecision(token:string, decision:PlanDecision) {
+  requireConnectedPreview();
+  if (!["not-relevant","incorrect","acted","later"].includes(decision)) throw Error("Unknown response.");
+  await mutateStore(store=>{
+    const today=relationshipToday();
+    const current=selectPlanConnection(store.moments,store.relationships,today).item;
+    const person=store.relationships.find(p=>p.id===current?.relationshipId);
+    if (!person || !current || homeOpportunityToken(person,current)!==token) throw Error("The supporting evidence changed.");
+    const plan=store.moments.find(m=>m.id===current.id)!.homePlan!;
+    plan.feedback={basis:current.basisId,decision,day:today};
+  });
 }
 
 /** Compare the displayed observation before changing it, including on CAS

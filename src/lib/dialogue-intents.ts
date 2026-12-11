@@ -5,7 +5,7 @@ export const starterQuestions: Record<Starter, string> = {
   "Add someone": "What is their full name?",
   "Prepare for a conversation": "Who are you meeting?",
   "Find someone in my network": "What experience are you looking for? Ask about a title, employer, project or interest.",
-  "Remember something": "What would you like to remember? Tell me a personal observation in your own words, or introduce a conversation with its participant and date.",
+  "Remember something": "What would you like to remember?",
 };
 export function starterFor(text: string) {
   const intent = text.trim().toLowerCase().replace(/[.!?]$/, "").replace(/^(?:please |help me |can you (?:help me )?|i(?: want| would like|['’]d like) to )/, "");

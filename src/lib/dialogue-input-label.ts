@@ -1,3 +1,4 @@
+import {authoredMoment} from "./authored-moment";
 import { clarifiedName, addPattern, expertiseRequest, integrationTerm, prepPattern, starterFor } from "./dialogue-intents";
 import { hasMeetingIntroduction, isPersonName } from "./framed-meeting";
 import { looksLikePastedConversation } from "./conversational-capture";
@@ -13,7 +14,7 @@ export function dialogueInputLabel(text: string, input: Input = {}) {
   if (input.file) return "Text file submitted";
   if (hasMeetingIntroduction(text)) return "Meeting transcript submitted";
   if (looksLikePastedConversation(text)) return "Pasted material submitted";
-  if (input.privateNote || /^my moment:/i.test(text)) return "Private moment submitted";
+  if (input.privateNote || /^my moment:/i.test(text)) return authoredMoment(text,input.pasted)?.line ?? "Private moment submitted";
 
   const line = text.trim();
   const material = input.pasted ? "Pasted material submitted" : "Text submitted";

@@ -54,7 +54,13 @@ export const fixture = {
     sharedDetails: ["Training starts next month"], otherPeople: [], commitments: [],
   }],
   moments: [{ id: "55555555-5555-4555-8555-555555555555", createdAt: instant,
-    description: "Read a fictional article", reflection: "", url: "", consideration: "private" }],
+    description: "Read a fictional article", reflection: "", url: "", consideration: "private" },
+    {id:"55555555-5555-4555-8555-555555555556",createdAt:instant,description:"I plan to visit Lisbon",reflection:"",url:"",consideration:"private",
+      homePlan:{day:"2026-11-29",feedback:{basis:"c".repeat(64),decision:"later",day}}},
+    {id:"55555555-5555-4555-8555-555555555557",createdAt:instant,description:"Workshop planning",reflection:"",url:"",consideration:"private",
+      submissionDigest:"calendar-grant:55555555-1111-4555-8555-555555555555",
+      selectedEvent:{account:"studio@example.test",calendar:"studio",key:"d".repeat(64),personId,title:"Workshop planning",eventId:"fictional-instance",
+        start:"2026-11-27T18:00:00.000Z",zone:"America/Denver",addressHash:"e".repeat(64),needsRefresh:true}}],
   connectionJourneys: [{
     id: "66666666-6666-4666-8666-666666666666", relationshipId: personId, startedAt: instant,
     subject: "The running group", basisId: "", basisSourceIds: [sourceId],
@@ -62,5 +68,7 @@ export const fixture = {
       happenedOn: day, recordedAt: instant, summary: "Judy replied", outcome: "Still considering a 5K" }],
   }],
   roleAcceptances: [{ id: roleId, day, requests: [{ id: roleId, scope: "home" }], matches: [{ personId, sourceId }] }],
+  calendarPreparation:{purpose:"upcoming-preparation-v1",id:"55555555-1111-4555-8555-555555555555",account:"studio@example.test",
+    calendar:"studio",createdAt:instant,revision:1,refreshedAt:instant,coverage:"complete",excluded:[]},
   unknownFutureRootProperty: { retained: true },
 };

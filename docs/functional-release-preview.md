@@ -23,6 +23,7 @@ The launcher verifies its own Git blob, exports the specified commit into a temp
 
 | Mode | What the fixture exercises | Browser check |
 | --- | --- | --- |
+| `connected-context` | One authorized upcoming plan, optional calendar preparation, two mailboxes and a workshop memory | [Integrated rehearsal](../scripts/connected-context-acceptance.py) |
 | `people-map` | Thirteen people with recorded, possible and unresolved homes | [People map](../scripts/people-map-acceptance.py) · [Expected coverage](geography.md#fictional-acceptance) |
 | `full` (default) | People, directory filters, map, commitments, correction and lost acknowledgement | [General preview](../scripts/preview-acceptance.py) |
 | `granola-read-only` | Meeting metadata review | [Read-only pilot](../scripts/granola-pilot-acceptance.py) |
@@ -31,6 +32,19 @@ The launcher verifies its own Git blob, exports the specified commit into a temp
 | `relationship-depth` | Cross-channel evidence, sparse records and two same-day receipts | [Relationship depth](../scripts/relationship-depth-acceptance.py) · [Historical receipts](../scripts/historical-evidence-acceptance.py) |
 
 Browser checks need Python Playwright and Chromium. For the integrated rehearsal, use the sequence and expected observations in [relationship depth](product/relationship-depth-outcomes.md). Each fresh release preview can be discarded and recreated.
+
+## Connected-context owner rehearsal
+
+From the reviewed candidate checkout, use its full SHA in the tracked launcher. On Mac with the existing private development Codespace and SSH identity, run `bash scripts/preview-release-mac.sh FULL_SHA connected-context`. Inside the development Codespace, run `bash scripts/preview-release.sh FULL_SHA connected-context` and use your existing private loopback tunnel. Wait for readiness, then open the printed Home URL at `http://127.0.0.1:3002/`. Control+C closes the disposable preview. No personal checkout edits are needed.
+
+1. On Home, choose **Remember something** and type a short upcoming plan in your own words. The fictional example “I'm organizing a neighborhood seed exchange.” has a supported connection. Read your turn and the reply. An ordinary memory, such as “I enjoyed the book about tide pools.”, ends with its receipt.
+2. Choose a date within 14 days and **Allow Home to use this plan**, or choose **Keep private**. Follow **View saved moment** to the focused entry. After permission, Home can show Inez’s relevant experience for the seed exchange. Moments lets you withdraw the plan.
+3. On Home, open **Calendar settings → Connect fictional studio calendar**. Review the permission and choose **Connect and refresh**. In **Upcoming conversations**, use **Prepare for conversation** on Rowan’s date card.
+4. Read the brief, open the question mark beside the listening-booth update, then follow **View saved memory**. To compare two meetings with Rowan, choose **two meetings** in Calendar settings’ **Fictional testing controls** and refresh. The second card opens the equipment review. **Partial** coverage withdraws the cards and offers a manual refresh.
+
+The [integrated Playwright rehearsal](../scripts/connected-context-acceptance.py) also checks the Lisbon card and feedback, a private introduction, withdrawal, the workshop import, two fictional mailboxes and the People map. On a fresh preview run `python3 -B scripts/connected-context-acceptance.py` for both widths. [Before and after screenshots](review/connected-experience/README.md)
+
+[Measured judgment and personal-use decisions](product/connection-judgment.md) · [Calendar consent and activation](security/selected-calendar.md) · [Memory evidence and limits](product/selected-conversation-outcomes.md)
 
 ## Development Codespace lifecycle
 
