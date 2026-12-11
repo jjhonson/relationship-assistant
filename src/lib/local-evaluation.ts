@@ -4,7 +4,7 @@ import { validPastDate } from "./connection-journey";
 import { factKey } from "./granola/meeting";
 import { supportsClaim, type EvidenceSource } from "./source-observations";
 import type { PersonalMoment } from "./personal-moment";
-import type { RelationshipRecord } from "./relationship-record";
+import type { DurableRelationshipFact, RelationshipRecord, RelationshipSource } from "./relationship-record";
 
 export type ObservationRef = { personId:string; sourceId:string; factId:string };
 export type EvaluationSelection = { momentId:string; day:string; observations:ObservationRef[] };
@@ -32,19 +32,33 @@ function resolveObservation(people:RelationshipRecord[], ref:ObservationRef, tod
       people.some(p => p !== person && identity(p.personLabel) === identity(person.personLabel))) throw unavailable();
   const source = exactlyOne(person.sources.filter(s => s.id === ref.sourceId));
   const fact = exactlyOne(person.durableFacts.filter(f => f.id === ref.factId));
+  const selected = scopedSource(person.id,source,fact,today);
+  if (!selected) throw unavailable();
+  return {person,source:selected,fact};
+}
+
+function scopedSource(personId:string, source:RelationshipSource, fact:DurableRelationshipFact, today:string) {
   if (fact.sourceIds.length !== 1 || source.speakerAttribution || source.uncertainInteractionDate ||
-      source.assumedMeetingYear || !validPastDate(source.observedAt,today) || !supportsClaim(fact,source,new Map([[source.id,source]]))) throw unavailable();
+      source.assumedMeetingYear || !validPastDate(source.observedAt,today) || !supportsClaim(fact,source,new Map([[source.id,source]]))) return null;
   // Only the approved snapshot statement enters retrieval. Sibling facts, topics,
   // references, owner observations and source bodies never enter the judgment.
   const selected:EvidenceSource = {id:source.id, label:source.label, source:source.source, observedAt:source.observedAt};
   if (source.source === "manual" && source.id.startsWith("pasted:") && source.pastedObservations) {
     selected.pastedObservations = {facts:[{category:fact.category,label:fact.label,value:fact.value}],topics:[]};
-  } else if (source.source === "transcript" && source.granola?.relationshipId === person.id &&
+  } else if (source.source === "transcript" && source.granola?.relationshipId === personId &&
       source.granola.spans.some(span => span.factId === fact.id && span.claim === factKey(fact))) {
-    selected.granola = {relationshipId:person.id, spans:source.granola.spans.filter(span =>
+    selected.granola = {relationshipId:personId, spans:source.granola.spans.filter(span =>
       span.factId === fact.id && span.claim === factKey(fact))};
-  } else throw unavailable();
-  return {person, source:selected, fact};
+  } else return null;
+  return selected;
+}
+
+// Only expose copyable links on the already-open selected source receipt.
+export function evaluationFactsAtSource(person:RelationshipRecord, sourceId:string, today:string) {
+  if (person.disposition !== "Relationship worth managing" || person.personLabelAuthority === "inferred-unverified") return [];
+  const sources = person.sources.filter(s=>s.id === sourceId);
+  if (sources.length !== 1) return [];
+  return person.durableFacts.filter(fact=>fact.sourceIds.includes(sourceId) && scopedSource(person.id,sources[0],fact,today));
 }
 
 export function selectedEvaluation(document:EvaluationDocument, selection:EvaluationSelection, today:string) {
@@ -69,6 +83,6 @@ export function selectedEvaluation(document:EvaluationDocument, selection:Evalua
   const review = {plan:original.description, day:selection.day, observations:rows.map(({person,source,fact}) =>
     ({person:person.personLabel, source:source.label, day:source.observedAt, value:fact.value}))};
   // Ephemeral input only. Never attach Home permission or feedback to the saved Moment.
-  const moment = {...original, homePlan:{day:selection.day}};
+  const moment = {id:original.id, description:original.description, createdAt:original.createdAt, homePlan:{day:selection.day}};
   return {review, basis:connectionDigest([selection,review]), assess:() => selectPlanConnection([moment],[...people.values()],today).item};
 }

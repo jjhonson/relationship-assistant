@@ -7,7 +7,7 @@ import { evaluationCases } from "../../fixtures/personal-evaluation-cases";
 import { checkEvaluation, issueEvaluation, revokeEvaluation } from "../../scripts/local-evaluation-grant.mjs";
 import { createPersonalMoment } from "./personal-moment";
 import { decideEvaluation, evaluationEnabled, openEvaluation } from "./local-evaluation-session";
-import { selectedEvaluation } from "./local-evaluation";
+import { evaluationFactsAtSource, selectedEvaluation } from "./local-evaluation";
 import { savedEvidenceHref } from "./attention-evidence";
 import { finishSelectedEvaluation, reviewSelectedEvidence } from "../app/moments/evaluation-actions";
 
@@ -138,6 +138,8 @@ it("matches only approved observations and refuses a swapped source or ambiguous
   expect(select([s.ref]).assess()?.relationshipId).toBe(s.person.id);
   expect(()=>select([{...s.ref,sourceId:second.sourceId}])).toThrow();
   // Any hidden retrieval of an unselected person's facts or sources fails this test.
+  Object.defineProperty(s.moment,"reflection",{get(){throw Error("unapproved reflection");}});
+  Object.defineProperty(s.moment,"url",{get(){throw Error("unapproved URL");}});
   Object.defineProperty(other,"durableFacts",{get(){throw Error("broad read");}});
   Object.defineProperty(other,"sources",{get(){throw Error("broad read");}});
   expect(select().assess()?.relationshipId).toBe(s.person.id);
@@ -170,6 +172,9 @@ it("uses the personal read RPC for a stronger second candidate, a quiet control 
   const control=await s.open(await issueEvaluation(),links);
   expect(await decideEvaluation(control.session,control.offer.handle,true)).toBeNull();
   await revokeEvaluation();
-  delete s.person.sources.at(-1)!.pastedObservations;
+  const source=s.person.sources.at(-1)!;
+  expect(evaluationFactsAtSource(s.person,source.id,today)).toHaveLength(1);
+  delete source.pastedObservations;
+  expect(evaluationFactsAtSource(s.person,source.id,today)).toEqual([]);
   await expect(s.open(await issueEvaluation())).rejects.toThrow();
 });

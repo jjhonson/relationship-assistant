@@ -22,7 +22,9 @@ export function eligiblePlanDay(day: string, today: string) {
   return validPastDate(today,day) && validPastDate(day,day) && Date.parse(day)-Date.parse(today)<=14*dayMs;
 }
 
-export function selectPlanConnection(moments:PersonalMoment[],people:JudgmentPerson[],today:string,
+type PlanMoment = Pick<PersonalMoment,"id"|"description"|"createdAt"|"homePlan">;
+
+export function selectPlanConnection<T extends PlanMoment>(moments:readonly T[],people:JudgmentPerson[],today:string,
   judge:(rows:Candidate[])=>Judgment=localJudgment):{item:HomeOpportunity|null;work:{people:number;judgments:number}} {
   const work={people:0,judgments:0};
   const quiet={item:null,work};
