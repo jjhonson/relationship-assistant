@@ -121,7 +121,8 @@ def run():
         marker = "fictional_packaging_" + uuid4().hex
         auto_copied = [".env", ".env.production"]
         canaries = [*auto_copied, ".env.local", ".env.production.local", ".data/relationships.json",
-                    ".data/personal.env", "credentials/fictional.json", "backups/nested/sample.raenc",
+                    ".data/personal.env", ".data/local-evaluation.allow", ".data/local-evaluation.used",
+                    "credentials/fictional.json", "backups/nested/sample.raenc",
                     "example.raenc", "sample.pem", "sample.key"]
         for name in canaries:
             path = app / name

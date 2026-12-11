@@ -1,3 +1,5 @@
+import { evaluationFactsAtSource } from "@/lib/local-evaluation";
+import { evaluationEnabled } from "@/lib/local-evaluation-session";
 import ClaimEvidence,{PreparationText} from "../../ClaimEvidence";
 import { prepareConversation } from "@/lib/dialogue-recall";
 import GranolaEvidence from "@/app/home/granola/GranolaEvidence";
@@ -256,6 +258,8 @@ export default async function RelationshipDetailPage({
             {selectedEvidence.details.length ? <ul className="space-y-2 text-sm">
               {selectedEvidence.details.map((item,index) => <li key={index}><span className="font-medium">{item.label}:</span> {item.value}</li>)}
             </ul> : <p className="text-sm text-stone-600">No further attributable structured context is recorded for this source.</p>}</details>
+            {evaluationEnabled() && evaluationFactsAtSource(relationship,evidence,today).map(f => <p key={f.id}><Link prefetch={false} className="ra-inline-link underline"
+                href={savedEvidenceHref(id,evidence,"fact:"+f.id)}>Observation link · {f.value}</Link></p>)}
             {granolaSource ? <GranolaEvidence person={relationship} source={granolaSource} claim={typeof claim==="string" ? claim : undefined}/> : evidenceCapture ? <Link href={"/captures/" + encodeURIComponent(evidenceCapture.id)} className="ra-inline-link underline">View saved memory</Link>
               : <p className="text-xs text-stone-600">No linked original material is available here. Pasted transcripts, raw imported mail and images are not retained.</p>}
             {selectedEvidence.canLink && <SourceReference key={selectedEvidence.id} personId={id} sourceId={selectedEvidence.id} url={selectedEvidence.referenceUrl} />}

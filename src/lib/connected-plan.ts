@@ -1,6 +1,5 @@
-import { connectionDigest, interpretTrigger, localJudgment, resolveJudgment, retrieveConnections, type Candidate, type Judgment } from "./connection-judgment";
+import { connectionDigest, interpretTrigger, localJudgment, resolveJudgment, retrieveConnections, type Candidate, type Judgment, type JudgmentPerson } from "./connection-judgment";
 import type { PersonalMoment } from "./personal-moment";
-import type { RelationshipRecord } from "./relationship-record";
 import type { HomeOpportunity } from "./home-view";
 import { validPastDate } from "./connection-journey";
 import { captureLocalDay } from "./capture-calendar";
@@ -23,7 +22,9 @@ export function eligiblePlanDay(day: string, today: string) {
   return validPastDate(today,day) && validPastDate(day,day) && Date.parse(day)-Date.parse(today)<=14*dayMs;
 }
 
-export function selectPlanConnection(moments:PersonalMoment[],people:RelationshipRecord[],today:string,
+type PlanMoment = Pick<PersonalMoment,"id"|"description"|"createdAt"|"homePlan">;
+
+export function selectPlanConnection<T extends PlanMoment>(moments:readonly T[],people:JudgmentPerson[],today:string,
   judge:(rows:Candidate[])=>Judgment=localJudgment):{item:HomeOpportunity|null;work:{people:number;judgments:number}} {
   const work={people:0,judgments:0};
   const quiet={item:null,work};

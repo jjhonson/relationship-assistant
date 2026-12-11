@@ -1,3 +1,5 @@
+import LocalEvaluation from "./LocalEvaluation";
+import { evaluationEnabled } from "@/lib/local-evaluation-session";
 import SavedMomentFocus from "./SavedMomentFocus";
 import { AskHere } from "../ConversationEntry";
 import IntroductionReview from "./IntroductionReview";
@@ -24,6 +26,7 @@ export default async function MomentsPage({
   searchParams: Promise<{ saved?: string; updated?: string }>;
 }) {
   const [moments, people, params, events, calendarGrant] = await Promise.all([listPersonalMoments(), listRelationships(), searchParams, listRoleUpdates(), currentCalendarGrant()]);
+  const pilot = evaluationEnabled();
   const standing = (tag?:string) => calendarGrant && tag==="calendar-grant:"+calendarGrant.id ? calendarGrant : null;
   const observations = people.flatMap(person=>person.sources.flatMap(source=>(source.ownerObservations ?? []).map(item=>({person,source,item}))))
     .sort((a,b)=>b.source.observedAt.localeCompare(a.source.observedAt));
@@ -103,6 +106,7 @@ export default async function MomentsPage({
                   {moment.homePlan ? "Your upcoming plan" : moment.consideration === "private" ? "Private moment" : "Eligible for optional private matching"}
                 </p>
                 <p className="mt-2 whitespace-pre-wrap text-sm font-medium text-stone-900">{moment.description}</p>
+                {pilot && moment.description.length <= 140 && <LocalEvaluation momentId={moment.id} today={relationshipToday()}/>}
                 {connectedPreview() && moment.homePlan && <form action={cancelPlan.bind(null,moment.id,moment.homePlan.day)}>
                   <p>Planned for {homeInteractionDate(moment.homePlan.day)} · authorized for Home</p>
                   <button className="ra-inline-link underline">Cancel plan and withdraw suggestion</button></form>}
