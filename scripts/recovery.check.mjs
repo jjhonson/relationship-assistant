@@ -254,6 +254,7 @@ test("backup source follows the active backend, owner and purpose", async () => 
     const privateEnv = {...env, RA_DATASET_MODE:"personal", RA_PERSONAL_DATA_ENABLED:"yes",
       RA_PERSONAL_DB_OWNER_ID:restoreOwner, RA_PERSONAL_SUPABASE_URL:"https://example.supabase.co",
       RA_PERSONAL_SUPABASE_SECRET_KEY:"sb_secret_personal_fixture"};
+    await writeFile(".data/local-evaluation.used", JSON.stringify({ticket:"synthetic-spent-ticket"}), {mode:0o600});
     const personal = await selectedBackupSnapshot(privateEnv, async (url, init) => {
       assert.equal(url,privateEnv.RA_PERSONAL_SUPABASE_URL + "/rest/v1/rpc/ra_store_read");
       assert.equal(init.headers.apikey,privateEnv.RA_PERSONAL_SUPABASE_SECRET_KEY);
@@ -262,6 +263,9 @@ test("backup source follows the active backend, owner and purpose", async () => 
     });
     assert.equal(personal.ownerId, restoreOwner);
     assert.equal(personal.document.raDatasetPurpose,"personal");
+    const recovered = decryptSnapshot(encryptSnapshot(personal,passphrase),passphrase);
+    assert.deepEqual(recovered.document,{...remote,raDatasetPurpose:"personal"});
+    assert.ok(!JSON.stringify(recovered).includes("synthetic-spent-ticket"));
     assert.equal(await readFile(".data/relationships.json","utf8"), local);
   } finally { process.chdir(previous); await rm(folder,{recursive:true,force:true}); }
 });
