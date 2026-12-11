@@ -2,7 +2,7 @@ import { createHash } from "node:crypto";
 import { validPastDate } from "./connection-journey";
 import { factKey } from "./granola/meeting";
 import { normalizePlace } from "./location-normalization";
-import { supportsClaim } from "./source-observations";
+import { supportsClaim, type EvidenceSource } from "./source-observations";
 import type { RelationshipRecord } from "./relationship-record";
 
 export const connectionDigest = (parts:unknown) => createHash("sha256").update(JSON.stringify(parts)).digest("hex");
@@ -41,7 +41,8 @@ const pastAction=/^(?:previously |formerly )?(?:built|rebuilt|trued|mapped|led|m
 const practice=/^(?:maps|designs|builds|repairs|teaches|teaching|trains|runs|leads|makes|saves|counts|uses|guides|restores|organizes|records)\b/i;
 const excluded=/\b(?:spouse|partner said|client|daughter|son|friend said|medical|allegedly|possibly|maybe|might|supposedly|wants to|hopes to|plans to|never|not|no longer|stopped|failed to|on behalf)\b/i;
 const stopsPractice=/\b(?:left|quit|stopped|no longer|instead of|changed from)\b/i;
-function eligibleClaims(person:RelationshipRecord, trigger:Trigger, today:string,onlySource?:string):Candidate[] {
+export type JudgmentPerson = Pick<RelationshipRecord, "id"|"personLabel"|"personLabelAuthority"|"disposition"|"durableFacts"> & {sources:EvidenceSource[]};
+function eligibleClaims(person:JudgmentPerson, trigger:Trigger, today:string,onlySource?:string):Candidate[] {
   if (person.disposition!=="Relationship worth managing" || person.personLabelAuthority==="inferred-unverified" ||
       person.sources.length>256 || person.durableFacts.length>128) return [];
   const sources=new Map(person.sources.map(source=>[source.id,source]));
@@ -78,7 +79,7 @@ function eligibleClaims(person:RelationshipRecord, trigger:Trigger, today:string
   }
   return claims;
 }
-export function retrieveConnections(trigger:Trigger,people:RelationshipRecord[],today:string,onlySource?:string):Retrieval {
+export function retrieveConnections(trigger:Trigger,people:JudgmentPerson[],today:string,onlySource?:string):Retrieval {
   if (people.length>250) return {candidates:[],people:0,overflow:true};
   const candidates:Candidate[]=[];
   let visited=0;

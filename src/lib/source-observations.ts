@@ -1,11 +1,15 @@
 import { datedSourceTopics } from "./message-exchange";
 import type { ActiveRelationshipThread, DurableRelationshipFact, RelationshipRecord, RelationshipSource } from "./relationship-record";
 
+export type EvidenceSource = Omit<RelationshipSource,"granola"> & {
+  granola?:Pick<NonNullable<RelationshipSource["granola"]>,"relationshipId"|"spans"|"observations">;
+};
+
 type Claim = ActiveRelationshipThread | DurableRelationshipFact;
 
 /** An aggregate can supply its latest wording only when that day's source is
  * identifiable. A dated snapshot can independently support the same wording. */
-export function supportsClaim(item: Claim, source: RelationshipSource, known: Map<string, RelationshipSource>) {
+export function supportsClaim(item: Claim, source: EvidenceSource, known: ReadonlyMap<string, EvidenceSource>) {
   if (item.lastObservedAt !== source.observedAt || !item.sourceIds.includes(source.id)) return false;
   if ("topic" in item) {
     const topics = source.pastedObservations?.topics ?? source.messageExchange?.topics ?? source.granola?.observations?.threads;
