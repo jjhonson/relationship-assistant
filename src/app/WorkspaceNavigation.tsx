@@ -11,7 +11,7 @@ const destinations = [
   { href: "/moments", label: "You", icon: "user" },
 ] as const;
 
-export default function WorkspaceNavigation({ personal, onDestination }: { personal: boolean; onDestination: () => void }) {
+export default function WorkspaceNavigation({ onDestination }: { onDestination: () => void }) {
   const pathname = usePathname();
   const active = workspaceSection(pathname);
   return (
@@ -25,7 +25,6 @@ export default function WorkspaceNavigation({ personal, onDestination }: { perso
           </Link>
         ))}
       </nav>
-      <p className="ra-dataset-label">{personal ? "Personal alpha" : "Fictional development"}</p>
     </header>
   );
 }

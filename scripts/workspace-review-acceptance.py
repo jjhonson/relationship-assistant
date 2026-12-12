@@ -31,7 +31,7 @@ with sync_playwright() as pw:
         def shot(name, full=False):
             assert page.evaluate("document.documentElement.scrollWidth <= innerWidth"), name
             if out:
-                page.screenshot(path=str(out/f"{width}-{name}.png"), full_page=full, animations="disabled")
+                page.screenshot(path=str(out/f"{width}-{name}.png"), full_page=full, animations="disabled", caret="initial")
         goto("/")
         expect(page.locator("main h1")).to_contain_text("Good ")
         expect(page.locator("main .ra-feed-row")).to_have_count(5)

@@ -483,3 +483,7 @@ body {
 .ra-intro-pair {display:grid;gap:1rem;border-block:1px solid var(--ra-divider);padding-block:.8rem;}
 .ra-intro-pair article>* {margin-bottom:.45rem;}
 @media(min-width:700px){.ra-intro-pair {grid-template-columns:1fr 1fr;}}
+
+.ra-topbar {gap:.65rem;}
+.ra-mode {color:var(--ra-secondary);font-size:.72rem;margin-right:auto;}
+@media(max-width:500px){.ra-topbar {flex-wrap:wrap;gap:0 .45rem;}.ra-topbar>div {margin-left:auto;}.ra-mode {font-size:.65rem;}}

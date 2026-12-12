@@ -93,9 +93,10 @@ export default function ConversationEntry({ children, people, footer, personal, 
   }
 
   return <DraftProvider><div className="ra-shell">
-    <WorkspaceNavigation personal={personal} onDestination={() => { if (active) close(active); }}/>
+    <WorkspaceNavigation onDestination={() => { if (active) close(active); }}/>
     <JourneyReturn>
       <header className="ra-topbar"><Link className="ra-top-name" href="/"><InterfaceIcon name="layers"/>Relationship Agent</Link>
+        <small className="ra-mode">{personal ? "Personal alpha" : "Fictional development"}</small>
         <div>{supported && !focused && <button onClick={() => {composers.current.get(fresh.id)?.rememberNote(); engage({...fresh, task:"Remember"});}}>＋ Remember</button>}
         <Link href="/settings" aria-label="Settings" className="ra-settings-link"><InterfaceIcon name="settings"/></Link></div>
       </header>

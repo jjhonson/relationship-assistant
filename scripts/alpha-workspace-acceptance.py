@@ -31,7 +31,7 @@ with sync_playwright() as pw:
                 page.screenshot(path=str(captures / f"{width}-{label}.png"), animations="disabled", caret="initial")
 
         goto("/")
-        expect(page.get_by_text("Fictional development",exact=True)).to_have_count(1)
+        expect(page.get_by_text("Fictional development",exact=True)).to_be_visible()
         button("＋ Remember").click()
         expect(box).to_be_focused()
         picture("capture-entry")
