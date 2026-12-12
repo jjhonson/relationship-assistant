@@ -2,6 +2,10 @@
 
 import { createContext, useCallback, useContext, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import { usePathname, useRouter } from "next/navigation";
+import Link from "next/link";
+import InterfaceIcon from "./InterfaceIcon";
+import {DraftProvider} from "./ConnectionPeople";
+import JourneyReturn from "./JourneyReturn";
 import WorkspaceNavigation from "./WorkspaceNavigation";
 import HomeCapture, { type ComposerHandle } from "./HomeCapture";
 import type { HomePersonChoice } from "@/lib/home-identity";
@@ -17,11 +21,11 @@ export function AskHere({ children, homeCity, statement }: { children: ReactNode
 
 type Session = { id: number; path: string; label: string; personId?: string; sourcePath?: string; task?: string };
 type Props = {
-  personal: boolean; footer: ReactNode; people: HomePersonChoice[]; captureAvailable: boolean; questionAvailable: boolean;
+  greeting: string; personal: boolean; footer: ReactNode; people: HomePersonChoice[]; captureAvailable: boolean; questionAvailable: boolean;
   networkQuestionAvailable: boolean; children: ReactNode;
 };
 
-export default function ConversationEntry({ children, people, footer, personal, ...capabilities }: Props) {
+export default function ConversationEntry({ children, people, footer, personal, greeting, ...capabilities }: Props) {
   const path = usePathname();
   const router = useRouter();
   useEffect(()=>{
@@ -34,8 +38,8 @@ export default function ConversationEntry({ children, people, footer, personal, 
     return ()=>{channel?.close();window.removeEventListener("ra-granola-removed",notifyOtherTabs);window.removeEventListener("pageshow",restored);};
   },[]);
   const person = personForPath(path, people);
-  const supported = !!person || path === "/" || path === "/moments";
-  const label = person?.label ?? (path === "/" ? "Home" : "You");
+  const supported = !!person || path === "/" || path === "/moments" || path === "/relationships";
+  const label = person?.label ?? (path === "/" ? "Home" : path === "/relationships" ? "People" : "You");
   const [sessions, setSessions] = useState<Session[]>([]);
   const [active, setActive] = useState<Session | null>(null);
   const [nextId, setNextId] = useState(1);
@@ -43,7 +47,7 @@ export default function ConversationEntry({ children, people, footer, personal, 
   const launchButton = useRef<HTMLElement | null>(null);
   const returningTo = useRef<string | null>(null);
   const focused = !!active && active.path === path;
-  const fresh = { id: nextId, path, label, personId:person?.id };
+  const fresh: Session = { id: nextId, path, label, personId:person?.id };
   const visibleId = focused ? active.id : supported ? fresh.id : null;
   const mounted = supported && !focused ? [...sessions, fresh] : sessions;
 
@@ -88,16 +92,22 @@ export default function ConversationEntry({ children, people, footer, personal, 
     });
   }
 
-  return <div className="ra-shell">
-    <WorkspaceNavigation personal={personal} onDestination={() => { if (active) close(active); }}/>
-    <div className="ra-workspace">
+  return <DraftProvider><div className="ra-shell">
+    <WorkspaceNavigation onDestination={() => { if (active) close(active); }}/>
+    <JourneyReturn>
+      <header className="ra-topbar"><Link className="ra-top-name" href="/"><InterfaceIcon name="layers"/>Relationship Agent</Link>
+        <small className="ra-mode">{personal ? "Personal alpha" : "Fictional development"}</small>
+        <div>{supported && !focused && <button onClick={() => {composers.current.get(fresh.id)?.rememberNote(); engage({...fresh, task:"Remember"});}}>＋ Remember</button>}
+        <Link href="/settings" aria-label="Settings" className="ra-settings-link"><InterfaceIcon name="settings"/></Link></div>
+      </header>
       <main id="main-content" tabIndex={-1} className={"ra-content" + (focused ? " ra-docked" : path === "/" ? " ra-home-workspace" : "")}>
-        {!focused && path === "/" && <h1 id="workspace-title" tabIndex={-1} className="ra-display">Home</h1>}
+        {!focused && path === "/" && <h1 id="workspace-title" tabIndex={-1} className="ra-display">{greeting}</h1>}
         {mounted.map(session => {
           const visible = session.id === visibleId;
           return <div className={focused ? "ra-dialogue-focused" : "ra-entry-dock"} key={session.id} hidden={!visible || (!focused && path !== "/")}>
             <HomeCapture {...capabilities} people={people} contextRelationshipId={session.personId}
-              moments={session.path === "/moments"} compact={!focused || !visible} focused={focused && visible}
+              moments={session.path === "/moments" && session.task !== "Remember"} compact={!focused || !visible} focused={focused && visible}
+              onRemembered={()=>{setSessions(all=>all.filter(s=>s.id!==session.id));setActive(null);}}
               originLabel={session.label} onEngage={() => engage(session)} onFinish={finish}
               onInspect={href => close(session, new URL(href, window.location.href).pathname)}
               ref={handle => { if (handle) composers.current.set(session.id, handle); else composers.current.delete(session.id); }} />
@@ -117,7 +127,7 @@ export default function ConversationEntry({ children, people, footer, personal, 
           </OpenConversation.Provider>
         </div>
       </main>
-      {footer}
-    </div>
-  </div>;
+      {!focused && footer}
+    </JourneyReturn>
+  </div></DraftProvider>;
 }

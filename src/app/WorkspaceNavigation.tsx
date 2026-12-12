@@ -11,12 +11,12 @@ const destinations = [
   { href: "/moments", label: "You", icon: "user" },
 ] as const;
 
-export default function WorkspaceNavigation({ personal, onDestination }: { personal: boolean; onDestination: () => void }) {
+export default function WorkspaceNavigation({ onDestination }: { onDestination: () => void }) {
   const pathname = usePathname();
   const active = workspaceSection(pathname);
   return (
     <header className="ra-rail">
-      <Link onNavigate={onDestination} href="/" className="ra-wordmark">Relationship Agent</Link>
+      <Link onNavigate={onDestination} href="/" className="ra-wordmark"><InterfaceIcon name="layers" />Relationship Agent</Link>
       <nav className="ra-navigation" aria-label="Primary navigation">
         {destinations.map(({href,label,icon}) => (
           <Link onNavigate={onDestination} key={href} href={href} className="ra-nav-link"
@@ -25,8 +25,6 @@ export default function WorkspaceNavigation({ personal, onDestination }: { perso
           </Link>
         ))}
       </nav>
-      <Link href="/settings" onNavigate={onDestination} aria-current={pathname === "/settings" ? "page" : undefined} className="ra-settings-link" aria-label="Settings" title="Settings"><InterfaceIcon name="settings" className="size-5"/></Link>
-      <p className="ra-dataset-label">{personal ? "Personal alpha" : "Fictional development"}</p>
     </header>
   );
 }

@@ -899,7 +899,7 @@ export async function savePersonGmailMemory(input: PersonImportMemoryInput, chec
 
 /** An explicitly reviewed fictional selection commits together. Recheck the
  * exact person revision and all mailbox grants at the final write boundary. */
-export async function saveReviewedMailBatch(id:string, revision:string, inputs:PersonImportMemoryInput[], check:()=>void) {
+export async function saveReviewedMailBatch(id:string, revision:string, inputs:(PersonImportMemoryInput & {corrections?:{original:string;wording:string}[]})[], check:()=>void,ownerNote="") {
   if (!inputs.length || inputs.length > 5) throw Error("Review up to five selected messages.");
   return mutateStore(store => {
     check();
@@ -909,7 +909,21 @@ export async function saveReviewedMailBatch(id:string, revision:string, inputs:P
       if (input.scope.personId !== id) throw Error("The selected person changed.");
       const result = applyPersonImportMemory(store.relationships, store.captures, store.connectionJourneys, input);
       if (result.kind !== "saved") throw Error("The selected evidence changed.");
+      if (input.corrections?.length) {
+        const receipt=result.record.sources.find(s=>s.gmailImport?.providerKey===input.candidate.providerKey)?.gmailImport;
+        if (!receipt) throw Error("The selected source changed.");
+        receipt.reviewedCorrections=input.corrections.map(({original,wording})=>{
+          if (!authoredNoteEligible(wording)) throw Error("Enter your own corrected wording.");
+          const note=newCaptureEvent(wording,id);
+          store.captures.push(note);
+          return {original,noteId:note.id};
+        });
+      }
       store.relationships[index] = result.record;
+    }
+    if (ownerNote) {
+      if (!authoredNoteEligible(ownerNote) || ownerNote.length>500) throw Error("Enter your own brief note.");
+      store.captures.push(newCaptureEvent(ownerNote,id));
     }
     return inputs.length;
   },check);

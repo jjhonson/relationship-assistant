@@ -127,8 +127,20 @@ export default async function RelationshipDetailPage({
   const stats = relationshipConnectionStats(relationship, history, today);
   const savedTopics = [shared, ...portrait.filter((group) => group.label !== "Earlier chapters").flatMap((group) => group.items.slice(0, 1))].filter((item,index,all) => item && all.indexOf(item) === index).slice(0,3).map(item => ({label:wording(item!.label),value:wording(item!.value,item===shared)+(item!.contextSourceIds ? " (source unverified)" : "")}));
 
+  if (prepare==="1") return <article className="ra-task-page" id="preparation">
+    <Link className="ra-back" href={meeting!==undefined?"/":"/relationships/"+encodeURIComponent(id)}>‹ {meeting!==undefined?"Home":relationship.personLabel}</Link>
+    <header className="ra-detail-heading"><PersonAvatar id={id} name={relationship.personLabel} large/>
+      <div><p className="ra-caption">{selectedMeeting?.meetingWhen ?? "Conversation briefing"}</p>
+        <h1>{selectedMeeting?.evidence[0].value ?? "Prepare with "+relationship.personLabel}</h1>
+        {selectedMeeting && <p>{relationship.personLabel}<ClaimEvidence label="this scheduled meeting" items={selectedMeeting.evidence}/></p>}
+      </div></header>
+    {meeting!==undefined && !selectedMeeting && <p role="status">This calendar entry is no longer available.</p>}
+    <PreparationText paragraphs={preparation.paragraphs.filter(p=>!selectedMeeting || p.evidence!==selectedMeeting.evidence)} personId={id}/>
+    <div className="ra-task-actions"><Link href={"/relationships/"+encodeURIComponent(id)}>View person</Link>
+      {lastConversation && <Link href={"/relationships/"+encodeURIComponent(id)+"?review=cadence#history-heading"}>Last conversation</Link>}</div>
+  </article>;
   return (
-    <div className="mx-auto max-w-4xl space-y-7 pb-12">
+    <div className="ra-person-page mx-auto max-w-4xl space-y-5 pb-12">
       <Link href="/relationships" className="text-sm font-medium text-stone-600 hover:underline">
         ← People
       </Link>
@@ -200,7 +212,31 @@ export default async function RelationshipDetailPage({
             <dd className="break-words text-sm">{field.primary!.value}</dd>
           </div>)}
         </dl>}
-        <div className="ra-person-tools">
+      </header>
+
+      <div className="ra-person-overview"><div>
+      {capturedNotes.some(n=>n.source==="user-text" && n.contextRelationshipId===id && n.status==="pending") && <section className="ra-pane">
+        <h2>What you remembered</h2>{capturedNotes.filter(n=>n.source==="user-text" && n.contextRelationshipId===id && n.status==="pending").slice(0,3).map(n=>
+          <div key={n.id}><blockquote className="ra-quote">{n.note}</blockquote><Link className="ra-inline-link" href={"/captures/"+encodeURIComponent(n.id)}>Original note · {captureLocalDay(n.capturedAt)}</Link></div>)}</section>}
+      <ConnectionSubjectsReview
+        key={id + ":" + relationship.updatedAt + ":" + (relationship.actionableMemoryFeedback?.length ?? 0) +
+          ":" + (relationship.dismissedConnectionSubjects?.length ?? 0)}
+        personLabel={relationship.personLabel} relationshipId={relationship.id} modelAvailable={Boolean(process.env.OPENAI_API_KEY)} savedTopics={savedTopics}>
+        <PersonalPortrait captureIds={new Set(capturedNotes.map(note => note.id))} record={relationship} groups={portrait.map(group => ({...group, items:group.items.filter(item => item.id !== shared?.id)})).filter(group => group.items.length)} today={today} />
+        {unconfirmedMember && <p className="text-sm text-stone-600">How is {unconfirmedMember.name} related to {relationship.personLabel}?
+          {" "}<AskHere>Clarify household relationship</AskHere></p>}
+      </ConnectionSubjectsReview></div><aside>      {lastConversation && recollection && <section className="ra-recollection">
+        <h2>Where you left off</h2>
+        <p>{wording(recollection)}</p>
+        <details className="ra-answer-sources"><summary>Source</summary>
+          <p>{lastConversation.label} · {homeInteractionDate(lastConversation.date)} {lastConversation.sourceId
+            ? <Link className="underline" href={savedEvidenceHref(id,lastConversation.sourceId)}>View source</Link>
+            : lastConversation.captureId && <Link className="underline" href={"/captures/"+encodeURIComponent(lastConversation.captureId)}>View memory</Link>}</p>
+        </details>
+      </section>}
+
+      </aside></div>
+<div className="ra-person-secondary">        <div className="ra-person-tools">
           <AskHere>Ask or update · {relationship.personLabel}</AskHere>
         </div>
         <details className="ra-contact-details" open={review==="home" || undefined}><summary>Contact details</summary>
@@ -217,33 +253,8 @@ export default async function RelationshipDetailPage({
             <Link prefetch={false} className="ra-inline-link underline" href={"/home/granola?person="+encodeURIComponent(id)}>Review a selected Granola meeting</Link>
           </div>
         </details>
-      </header>
-
-      {lastConversation && recollection && <section className="ra-recollection">
-        <h2>Where you left off</h2>
-        <p>{wording(recollection)}</p>
-        <details className="ra-answer-sources"><summary>Source</summary>
-          <p>{lastConversation.label} · {homeInteractionDate(lastConversation.date)} {lastConversation.sourceId
-            ? <Link className="underline" href={savedEvidenceHref(id,lastConversation.sourceId)}>View source</Link>
-            : lastConversation.captureId && <Link className="underline" href={"/captures/"+encodeURIComponent(lastConversation.captureId)}>View memory</Link>}</p>
-        </details>
-      </section>}
-
-      <details id="preparation" open={prepare==="1"} className="ra-history">
-        <summary>{prepare==="1"?"Prepare for your conversation with "+relationship.personLabel:"Prepare for a conversation"}</summary>
-        {selectedMeeting && <div className="ra-meeting-brief"><h3>{selectedMeeting.evidence[0].value}</h3>
-          <p>{selectedMeeting.meetingWhen}<ClaimEvidence label="this scheduled meeting" items={selectedMeeting.evidence}/></p></div>}
-        {meeting!==undefined && !selectedMeeting && <p role="status">This calendar entry is no longer available.</p>}
-        <PreparationText paragraphs={preparation.paragraphs.filter(p=>!selectedMeeting || p.evidence!==selectedMeeting.evidence)} personId={id}/>
-      </details>
-      <ConnectionSubjectsReview
-        key={id + ":" + relationship.updatedAt + ":" + (relationship.actionableMemoryFeedback?.length ?? 0) +
-          ":" + (relationship.dismissedConnectionSubjects?.length ?? 0)}
-        relationshipId={relationship.id} modelAvailable={Boolean(process.env.OPENAI_API_KEY)} savedTopics={savedTopics}>
-        <PersonalPortrait captureIds={new Set(capturedNotes.map(note => note.id))} record={relationship} groups={portrait.map(group => ({...group, items:group.items.filter(item => item.id !== shared?.id)})).filter(group => group.items.length)} today={today} />
-        {unconfirmedMember && <p className="text-sm text-stone-600">How is {unconfirmedMember.name} related to {relationship.personLabel}?
-          {" "}<AskHere>Clarify household relationship</AskHere></p>}
-      </ConnectionSubjectsReview>
+      <Link className="ra-inline-link" id="preparation" href={"/relationships/"+encodeURIComponent(id)+"?prepare=1#preparation"}>Prepare for a conversation</Link>
+</div>
 
       {typeof evidence === "string" && (
         <section id="saved-evidence" className="rounded-xl border border-stone-200 bg-white p-5 space-y-3 scroll-mt-4" aria-labelledby="saved-evidence-heading">
@@ -254,6 +265,8 @@ export default async function RelationshipDetailPage({
           {selectedEvidence ? <>
             <p className="text-sm font-medium">{selectedEvidence.label} · {homeInteractionDate(selectedEvidence.day)}{selectedEvidence.assumedYear ? " · Year inferred" : ""}</p>
             <p className="text-sm text-stone-600">Structured memories associated with this saved source, not a verbatim reconstruction of the original material.</p>
+            {relationship.sources.find(s=>s.id===evidence)?.gmailImport?.reviewedCorrections?.map(c=><div key={c.noteId} className="ra-pane">
+              <p>Original proposed observation · {c.original}</p><Link className="ra-inline-link" href={"/captures/"+encodeURIComponent(c.noteId)}>Your correction · {capturedNotes.find(n=>n.id===c.noteId)?.note}</Link></div>)}
             {selectedEvidence.uncertainSpeaker && <p>Speaker attribution is uncertain.</p>}
             {selectedEvidence.uncertainDate && <p>The interaction date is uncertain.</p>}
             {claim && <p className="font-medium">{selectedEvidence.claim ?

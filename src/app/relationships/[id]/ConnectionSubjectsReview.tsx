@@ -9,7 +9,8 @@ import { reviewRelationshipConnection } from "../actions";
 import type { ConnectionReview } from "@/lib/connection-subjects";
 
 /** Conversation context, not a queue of tasks to track. */
-export default function ConnectionSubjectsReview({ relationshipId, children, modelAvailable, savedTopics }: {
+export default function ConnectionSubjectsReview({ personLabel, relationshipId, children, modelAvailable, savedTopics }: {
+  personLabel: string;
   relationshipId: string;
   children: ReactNode;
   modelAvailable: boolean;
@@ -67,7 +68,7 @@ export default function ConnectionSubjectsReview({ relationshipId, children, mod
   return (
     <section aria-labelledby="portrait-heading" className="space-y-3">
       <div className="flex flex-wrap items-center justify-between gap-2">
-        <h2 id="portrait-heading" className="text-lg font-semibold tracking-tight text-stone-900">About them</h2>
+        <h2 id="portrait-heading" className="text-lg font-semibold tracking-tight text-stone-900">About {personLabel.split(" ")[0]}</h2>
         <button type="button" onClick={requestReview} disabled={reviewing || dismissing}
           aria-controls="conversation-ideas-result" aria-expanded={expanded}
           className="inline-flex items-center gap-1.5 rounded-full border border-stone-300 bg-white px-3 min-h-11 text-xs font-medium text-stone-800 hover:border-stone-500 disabled:opacity-50">

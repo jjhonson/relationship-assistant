@@ -181,7 +181,7 @@ test("historical v1 archives and a growing integrated dataset survive SQL restor
 
   async function renderPage(path, id, query={}) {
     const {default: page} = await app.ssrLoadModule("/src/app/" + path + "page.tsx");
-    const tree = await page({params:Promise.resolve({id}), searchParams:Promise.resolve(query)});
+    const tree = await page({params:Promise.resolve({id,token:id}), searchParams:Promise.resolve(query)});
     return renderToStaticMarkup(createElement(AppRouterContext.Provider, {value:{}}, tree));
   }
   try {
@@ -191,7 +191,11 @@ test("historical v1 archives and a growing integrated dataset survive SQL restor
     selectRestoredOwner(recoveryOwner);
     const home = await renderPage("");
     assert.ok(home.includes(fixture.relationships[0].openLoops[0].commitment));
-    assert.ok(home.includes('href="/relationships/' + personId + '"'));
+    const opportunity=home.match(/href="\/home\/opportunity\/([a-f0-9]{64})"/);
+    assert.ok(opportunity);
+    const detail=await renderPage("home/opportunity/[token]/",opportunity[1]);
+    assert.ok(detail.includes(fixture.relationships[0].openLoops[0].commitment));
+    assert.ok(detail.includes('href="/relationships/'+personId+'"'));
     const personPage = await renderPage("relationships/[id]/", personId);
     assert.ok(personPage.includes(fixture.relationships[0].durableFacts[0].value));
     const granolaSource=fixture.relationships[0].sources.find(s=>s.granola);
@@ -259,7 +263,9 @@ test("historical v1 archives and a growing integrated dataset survive SQL restor
           const pending = expected.captures[0];
           const page = await renderPage("captures/[id]/", pending.id);
           assert.ok(page.includes(pending.note));
-          assert.ok(page.includes("Saved, but not yet interpreted"));
+          assert.ok(page.includes("Remembered."));
+          assert.ok(page.includes("Interpretation and source"));
+          assert.ok(page.includes("No relationship interpretation has been applied."));
         }
       }
       if (generation !== "pre-108") {

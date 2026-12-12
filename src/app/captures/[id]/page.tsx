@@ -19,27 +19,16 @@ export default async function SavedCapturePage({ params, searchParams }: { param
   const resolveAction = linkCapturedPerson.bind(null, id);
 
   return (
-    <div className="space-y-6">
+    <div className="ra-task-page ra-saved space-y-4">
       <Link href="/relationships" className="text-sm font-medium text-indigo-700 hover:underline">
         ← People
       </Link>
-      <header className="rounded-2xl border border-stone-200 bg-white p-6">
-        <p className="text-xs font-semibold uppercase tracking-wide text-indigo-700">Saved memory</p>
-        <h1 className="mt-1 text-2xl font-bold text-stone-900">
-          {capture.summary || "A note you wanted to remember"}
-        </h1>
-        <p className="mt-2 text-sm text-stone-500">
-          {capture.source === "user-image" ? "Photo selected" : "Note recorded"} {captureLocalDay(capture.capturedAt)}
-          {capture.source === "user-image" ? " (not necessarily the date of the event)" : ""}
-        </p>
-        {capture.note && (
-          <div className="mt-5 rounded-xl bg-stone-50 p-4">
-            <p className="text-xs font-semibold uppercase tracking-wide text-stone-500">
-              {capture.source === "user-image" ? "Context you added" : "What you wrote"}
-            </p>
-            <p className="mt-2 whitespace-pre-wrap text-sm text-stone-800">{capture.note}</p>
-          </div>
-        )}
+      <header>
+        <span className="ra-success-mark" aria-hidden="true">✓</span>
+        <h1 className="ra-display">Remembered.</h1>
+        <p className="ra-caption">{capture.contextRelationshipId ? "Saved with "+namesById.get(capture.contextRelationshipId) : "Saved in your memories"} · {captureLocalDay(capture.capturedAt)}</p>
+        {capture.summary && <p>{capture.summary}</p>}
+        {capture.note && <blockquote className="ra-quote">{capture.note}</blockquote>}
         {capture.source === "user-image" && (
           <div className="mt-5 space-y-3">
             {capture.sourceText && (
@@ -56,18 +45,17 @@ export default async function SavedCapturePage({ params, searchParams }: { param
             )}
           </div>
         )}
-        <p className="mt-3 text-xs text-stone-500">
-          {capture.source === "user-image"
-            ? "The original image was not retained. Text and visual details were extracted by AI and may be inaccurate; check them before relying on them."
-            : "Your words are saved with this memory. Unknown details stay unknown, and you can return to the original note."}
-        </p>
+        {capture.source==="user-image" && <p className="ra-caption">The original image was not retained. Check the extracted details before relying on them.</p>}
       </header>
-
+      <div className="ra-task-actions"><Link className="ra-small-primary" href="/">Done</Link>
+        {capture.contextRelationshipId && <Link href={"/relationships/"+encodeURIComponent(capture.contextRelationshipId)}>View person</Link>}</div>
       {capture.contextRelationshipId && <Link className="ra-action-link" href={"/relationships/"+encodeURIComponent(capture.contextRelationshipId)+"?review=enrichment#enrichment"}>Find out more about {namesById.get(capture.contextRelationshipId) || "this person"}</Link>}
       {changed && <p role="alert">Check the current person selection. To create someone with a similar name, use a distinguishing label. Your original note is saved.</p>}
       {capture.status === "pending" && capture.source === "user-text" && !capture.contextRelationshipId &&
-        <section className="ra-identity"><h2 className="ra-section-title">Who is this about?</h2>
-          <form action={assignNote.bind(null,id)} className="ra-note-assignment grid gap-3 mt-3">
+        <section className="ra-pane"><h2 className="ra-section-title">Who is this about?</h2>
+          {encounterLabel(capture.note) && <form action={assignNote.bind(null,id)} className="mt-2">
+            <input type="hidden" name="name" value={encounterLabel(capture.note)}/><button name="target" value="__new__" className="ra-action-link">Use the name {encounterLabel(capture.note)}</button></form>}
+          <details><summary>Choose or name a person</summary><form action={assignNote.bind(null,id)} className="ra-note-assignment grid gap-3 mt-3">
             <label htmlFor="capture-person">Person</label>
             <select id="capture-person" required name="target" defaultValue="" className="border rounded p-2">
               <option value="">Choose a person</option><option value="__new__">Someone new</option>
@@ -75,26 +63,12 @@ export default async function SavedCapturePage({ params, searchParams }: { param
             </select>
             <label>Name for a new person <input name="name" maxLength={120} defaultValue={encounterLabel(capture.note)} className="border rounded p-2"/></label>
             <button className="ra-primary-button justify-self-start px-3">Link this note</button>
-          </form></section>}
+          </form></details><Link className="ra-inline-link" href="/">Decide later</Link></section>}
       {capture.status === "pending" ? (
-        <section className="rounded-2xl border border-amber-200 bg-amber-50 p-6">
-          <h2 className="font-semibold text-amber-950">Saved, but not yet interpreted</h2>
-          <p className="mt-2 text-sm text-amber-900">
-            {capture.source === "user-image"
-              ? "The extracted text and observations are saved, but the relationship interpretation is pending. You can retry using those saved details; the image itself was not retained."
-              : "The note is safe. Interpretation may be unavailable because the model is not configured or its response failed validation. You can retry after checking the local model setup."}
-          </p>
-          {process.env.OPENAI_API_KEY && <form action={retryAction} className="mt-4">
-            <button type="submit" className="rounded-lg border border-amber-400 bg-white px-4 py-2 text-sm font-medium text-amber-950">
-              Retry interpretation
-            </button>
-          </form>}
-          {capture.contextRelationshipId && (
-            <Link href={"/relationships/" + capture.contextRelationshipId} className="mt-3 block text-sm font-medium text-indigo-700 hover:underline">
-              Back to {namesById.get(capture.contextRelationshipId) || "relationship"}
-            </Link>
-          )}
-        </section>
+        <details className="ra-source-note"><summary>Interpretation and source</summary>
+          <p>{capture.source==="user-image" ? "Image extraction is saved. Relationship interpretation is pending." : "Your original wording is saved. No relationship interpretation has been applied."}</p>
+          {process.env.OPENAI_API_KEY ? <form action={retryAction}><button className="ra-inline-link">Retry interpretation</button></form> : <p>Interpretation is unavailable offline.</p>}
+        </details>
       ) : (
         <>
           <section className="rounded-2xl border border-stone-200 bg-white p-6">

@@ -1,3 +1,4 @@
+import {supportsClaim} from "@/lib/source-observations";
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { getRelationship } from "@/lib/relationship-store";
@@ -29,13 +30,18 @@ export default async function RelationshipGmailPage({ params, searchParams }: {
   const connected = config ? Boolean(await personalGmailSessionContext()) : false;
   const field = relationshipContactFields(person, relationshipToday()).find((item) => item.label === "Email");
   const initialAddresses = [...new Set((field?.values ?? []).map((item) => item.value.toLowerCase()).filter(isLookupAddress))].slice(0, 5);
+  const sources=new Map(person.sources.map(source=>[source.id,source]));
+  const remembered=fictional ? person.durableFacts.flatMap(fact=>{
+    const source=fact.sourceIds.map(key=>sources.get(key)).find(s=>s?.pastedObservations && !s.uncertainInteractionDate && !s.speakerAttribution && supportsClaim(fact,s,sources));
+    return source ? [{id:fact.id,label:fact.label,value:fact.value,source:source.label,day:source.observedAt,href:savedEvidenceHref(id,source.id,"fact:"+fact.id)}] : [];
+  }).slice(0,2) : [];
   const importedCount = person.sources.filter((source) => source.gmailImport).length;
   const deferredCount = person.sources.reduce((count, source) => count + (source.gmailImport?.deferredFacts.length ?? 0), 0);
   return (
-    <div className="mx-auto max-w-2xl space-y-5 pb-12">
+    <div className="ra-task-page space-y-5 pb-12">
       <Link href={"/relationships/" + encodeURIComponent(id)} className="text-sm font-medium text-stone-600 hover:underline">← {person.personLabel}</Link>
       <header>
-        <h1 className="text-2xl font-semibold tracking-tight">Import from Gmail</h1>
+        <h1 className="text-2xl font-semibold tracking-tight">{fictional ? person.personLabel : "Import from Gmail"}</h1>
         <p className="mt-1 text-sm text-stone-600">Enrich {person.personLabel}&apos;s relationship record from selected correspondence.</p>
       </header>
       {importedCount > 0 && <p className="text-sm text-stone-600">{importedCount} Gmail messages already saved.{deferredCount > 0 ? " " + deferredCount + " conflicting observations remain held for review." : ""}</p>}
@@ -46,7 +52,7 @@ export default async function RelationshipGmailPage({ params, searchParams }: {
         <p className="text-sm">Each search covers only the selected accounts.</p></details>}
       {importedCount > 0 && !fictional && <GmailMemoryPanel personId={id} review={reviewPersonGmailMemory(person)} />}
       {error && <p role="alert" className="text-sm text-amber-900">Gmail authorization did not complete. You can reconnect below.</p>}
-      {fictional ? <FictionalMailPanel id={id} label={person.personLabel}/> : !config ? (
+      {fictional ? <FictionalMailPanel id={id} label={person.personLabel} remembered={remembered}/> : !config ? (
         <p className="rounded-xl border border-stone-200 p-4 text-sm text-stone-600">Personal Gmail is not enabled yet. Connecting requires the reviewed private loopback configuration and separate live-use approval. This page does not request Gmail data while disabled.</p>
       ) : !connected ? (
         <section className="space-y-3 rounded-xl border border-stone-200 bg-white p-5">

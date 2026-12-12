@@ -16,7 +16,10 @@ try {
     const {relationshipDepthFixture} = await vite.ssrLoadModule("/fixtures/relationship-depth.ts");
     Object.assign(document,relationshipDepthFixture());
   }
-  if (process.env.RA_CONNECTED_CONTEXT_FIXTURE === "yes") {
+  if (process.env.RA_CONNECTED_CONTEXT_FIXTURE === "yes" && process.env.RA_WORKSPACE_REVIEW_FIXTURE === "yes") {
+    const {workspaceReviewFixture}=await vite.ssrLoadModule("/fixtures/workspace-review.ts");
+    Object.assign(document,workspaceReviewFixture());
+  } else if (process.env.RA_CONNECTED_CONTEXT_FIXTURE === "yes") {
     const { connectedContextFixture } = await vite.ssrLoadModule("/fixtures/connected-context.ts");
     Object.assign(document, connectedContextFixture());
   }

@@ -23,16 +23,21 @@ export default async function RootLayout({ children }: { children: React.ReactNo
   const questionAvailable = captureAvailable || (fictionalDevelopment && (!process.env.RA_STORAGE_BACKEND || process.env.RA_STORAGE_BACKEND === "json"));
   const networkQuestionAvailable = fictionalDevelopment ||
     (process.env.NODE_ENV === "production" && datasetMode === "personal" && process.env.CODESPACES === "true");
+  const hour = Number(new Intl.DateTimeFormat("en-GB", {hour:"2-digit", hourCycle:"h23",
+    timeZone:process.env.RELATIONSHIP_USER_TIME_ZONE || "America/Denver"}).format(new Date()));
+  const label = process.env.RELATIONSHIP_USER_LABEL?.trim();
+  const greeting = "Good " + (hour < 12 ? "morning" : hour < 18 ? "afternoon" : "evening") + (label ? ", " + label : "") + ".";
   return (
     <html lang="en">
       <body>
         <a className="ra-skip-link" href="#main-content">Skip to content</a>
-        <ConversationEntry personal={datasetMode === "personal"} people={people} captureAvailable={captureAvailable}
+        <ConversationEntry greeting={greeting} personal={datasetMode === "personal"} people={people} captureAvailable={captureAvailable}
           questionAvailable={questionAvailable} networkQuestionAvailable={networkQuestionAvailable} footer={
             <footer className="ra-footer">
-              {!captureAvailable && <p className="mb-2 text-xs text-stone-600">Offline tools · General AI and image interpretation are unavailable.</p>}
+
               <details className="text-xs leading-relaxed text-stone-500">
                 <summary className="cursor-pointer hover:text-stone-800">Memory &amp; privacy</summary>
+                {!captureAvailable && <p>General AI and image interpretation are unavailable offline.</p>}
                 <p className="mt-2 max-w-2xl">
                   Working conversations clear on reload or close. Pasted conversations are reduced to sourced memory without saving the transcript.
                   Your own notes retain their wording; personal moments stay private.
