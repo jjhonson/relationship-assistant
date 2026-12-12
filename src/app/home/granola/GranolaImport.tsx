@@ -49,7 +49,7 @@ function SpeakerSample({handle}:{handle:string}) {
       finally {setLoading(false);}
     }}>Check short speaker excerpts</button>{sample && <p role="alert">{sample.message}</p>}</>}</div>;
 }
-export default function GranolaImport({available,fictional,modeled}:{available:boolean;fictional:boolean;modeled:boolean}) {
+export default function GranolaImport({available,fictional,modeled,person}:{person?:{id:string;label:string};available:boolean;fictional:boolean;modeled:boolean}) {
   const [view,setView]=useState<GranolaView>(),[listing,setListing]=useState<Listing>(),[selected,setSelected]=useState("");
   const [before,setBefore]=useState(""),[day,setDay]=useState(""),[from,setFrom]=useState(""),[speaker,setSpeaker]=useState(false);
   const [ready,setReady]=useState(false);
@@ -105,7 +105,7 @@ export default function GranolaImport({available,fictional,modeled}:{available:b
   function list(more?:string) {
     void run(async order=>{
       if (!more) {
-        const opened=await startGranola();
+        const opened=await startGranola(person?.id);
         if (!opened.ok) return {kind:"error",message:opened.message};
         if (sequence.current!==order) {void interrupt(opened.challenge).catch(()=>{});return {kind:"error",message:"Session closed."};}
         token.current=opened.challenge;setUntil(opened.until);setListing(undefined);setSelected("");
@@ -115,7 +115,7 @@ export default function GranolaImport({available,fictional,modeled}:{available:b
   }
   function select(handle:string) {setSelected(handle);void run(()=>selectGranola(handle));}
   return <section className="mx-auto max-w-2xl space-y-4 p-4" aria-labelledby="granola-title">
-    <Link href="/" prefetch={false} className="underline">Home</Link>
+    <Link href={person ? "/relationships/"+encodeURIComponent(person.id)+"?review=enrichment#enrichment" : "/"} prefetch={false} className="underline">{person ? "Back to "+person.label : "Home"}</Link>
     <h1 id="granola-title" className="text-2xl font-semibold">Import a Granola conversation</h1>
     <p>{fictional ? (modeled ? "Fictional Granola connection · Simulated model" : "Fictional Granola connection · Local interpretation") : available ? "Private Granola connection · Review selected meetings" : "Personal Granola import is disabled."}</p>
     {available && !view && <form className="flex flex-wrap items-end gap-3" onSubmit={e=>{e.preventDefault();list();}}>

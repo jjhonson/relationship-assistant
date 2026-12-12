@@ -206,13 +206,17 @@ export default async function RelationshipDetailPage({
         <details className="ra-contact-details" open={review==="home" || undefined}><summary>Contact details</summary>
           <ContactCard fields={contactFields} geography={geography} reviewHome={review==="home"} />
         </details>
-        {(getDatasetMode() === "personal" || (connectedPreview() && matchesAttendee(relationship,"rowan@example.test",today))) && (
-          <div className="mt-4 border-t border-stone-100 pt-3">
-            <Link href={"/relationships/" + encodeURIComponent(relationship.id) + "/gmail"} className="text-sm font-medium text-stone-700 underline underline-offset-4">
-              Import from Gmail
-            </Link>
+        <details id="enrichment" open={review==="enrichment" || undefined} className="ra-contact-details">
+          <summary>Find out more</summary>
+          <p>Choose a source for {relationship.personLabel}. Each source has its own identity and permission review.</p>
+          <div className="mt-3 grid justify-items-start gap-3">
+            <AskHere>Add your recollection or a selected exchange</AskHere>
+            {(getDatasetMode() === "personal" || (connectedPreview() && matchesAttendee(relationship,"rowan@example.test",today)))
+              ? <Link className="ra-inline-link underline" href={"/relationships/"+encodeURIComponent(id)+"/gmail"}>Import from Gmail</Link>
+              : <p>Gmail review is unavailable for this record in this workspace.</p>}
+            <Link prefetch={false} className="ra-inline-link underline" href={"/home/granola?person="+encodeURIComponent(id)}>Review a selected Granola meeting</Link>
           </div>
-        )}
+        </details>
       </header>
 
       {lastConversation && recollection && <section className="ra-recollection">

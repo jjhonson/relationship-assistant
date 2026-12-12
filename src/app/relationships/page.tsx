@@ -5,6 +5,9 @@ import { relationshipMemoryVersion } from "@/lib/relationship-memory-version";
 import { directorySnapshot } from "@/lib/relationship-store";
 import { projectDirectoryEntry } from "@/lib/network-directory-projection";
 import { localCityLookup } from "@/lib/geonames-local";
+import DiscoveryReview from "./DiscoveryReview";
+import {discoverySuggestion} from "@/lib/deliberate-discovery";
+import {connectedPreview} from "@/lib/connected-plan";
 import RelationshipDirectory from "./RelationshipDirectory";
 import { captureLocalDay, localCaptureEvidence } from "@/lib/capture-calendar";
 
@@ -46,12 +49,14 @@ export default async function RelationshipsPage() {
 
   const revision = createHash("sha256").update(JSON.stringify(relationships.map(person => [person.id, relationshipMemoryVersion(person)]))).digest("hex");
 
+  const discover = (goal:"rekindle"|"extend"|"develop") => discoverySuggestion(recentCaptures,people.map(p=>p.label),goal,[]);
   return (
     <div className="mx-auto max-w-4xl space-y-5 pb-12">
       <div className="flex flex-wrap items-center justify-between gap-3">
         <h1 className="ra-display">People</h1>
       </div>
       <RelationshipDirectory revision={revision} people={people} cityPoints={cityPoints} />
+      {connectedPreview() && <DiscoveryReview suggestions={{rekindle:discover("rekindle"),extend:discover("extend"),develop:discover("develop")}}/>}
       <details className="rounded-xl border border-stone-200 bg-white p-4">
         <summary className="cursor-pointer text-sm font-medium text-stone-600">Other tools</summary>
         <div className="mt-4 space-y-5">

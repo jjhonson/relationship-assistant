@@ -1,5 +1,7 @@
 "use server";
 
+import {relationshipMemoryVersion} from "@/lib/relationship-memory-version";
+import type {PersonImportMemoryInput} from "@/lib/gmail/person-import-memory";
 import { randomUUID } from "node:crypto";
 import { mailboxGrantReader,type MailboxGrant } from "@/lib/gmail/mailbox-grant";
 import { revalidatePath } from "next/cache";
@@ -8,10 +10,10 @@ import { newFictionalReview,getFictionalReview,closeFictionalReview } from "@/li
 import { selectAcrossMailboxes,type AccountMessage } from "@/lib/gmail/combined-selection";
 import { retrievePersonImportContent } from "@/lib/gmail/person-import-content";
 import { matchesAttendee } from "@/lib/granola/meeting";
-import { listRelationships,inspectPersonGmailMemory,savePersonGmailMemory } from "@/lib/relationship-store";
+import { listRelationships,inspectPersonGmailMemory,saveReviewedMailBatch } from "@/lib/relationship-store";
 import { fictionalGmail,fictionalMailboxes,fictionalMailObservation } from "../../../../../fixtures/connected-gmail";
 
-type Review={id:string;label:string;unavailable:string;rows:AccountMessage[];grants:MailboxGrant[];used:boolean};
+type Review={id:string;label:string;unavailable:string;rows:AccountMessage[];grants:MailboxGrant[];used:boolean;revision:string;proposals?:PersonImportMemoryInput[]};
 const address="rowan@example.test";
 async function selectedPerson(id:string) {
   await requireFictionalOrigin();
@@ -30,18 +32,19 @@ export async function reviewFictionalMail(id:string,accounts:string[],unavailabl
   const provider=fictionalGmail(unavailable);
   const readers=new Map(grants.map(grant=>[grant.scope.mailboxAddress,mailboxGrantReader(grant,()=>grant,provider)]));
   const result=await selectAcrossMailboxes(scopes,(scope,limit)=>readers.get(scope.mailboxAddress)!.headers(scope,limit),person.sources.flatMap(s=>s.gmailImport?.providerKey??[]));
-  const handle=await newFictionalReview<Review>("gmail",{id,label:person.personLabel,unavailable,rows:result.candidates,grants,used:false});
+  const handle=await newFictionalReview<Review>("gmail",{id,label:person.personLabel,unavailable,rows:result.candidates,grants,used:false,revision:relationshipMemoryVersion(person)});
   return {handle,accounts:result.accounts,held:result.held,rows:result.candidates.map(({scope,candidate})=>({
     account:scope.mailboxAddress,key:candidate.providerKey,id:candidate.messageId,day:candidate.observedAt.slice(0,10),
     subject:candidate.reviewSubject,direction:candidate.direction}))};
 }
-export async function importFictionalMail(id:string,handle:string,keys:string[],read:boolean,interpret:boolean) {
+export async function prepareFictionalMail(id:string,handle:string,keys:string[],read:boolean,interpret:boolean) {
   const {value,check}=await getFictionalReview<Review>("gmail",handle);
   if (value.used || value.id!==id || read!==true || interpret!==true || !Array.isArray(keys) || !keys.length ||
       keys.length>5 || new Set(keys).size!==keys.length || keys.some(k=>!value.rows.some(r=>r.candidate.providerKey===k))) throw Error("Review the exact selection and both permissions.");
   value.used=true;
   const provider=fictionalGmail(value.unavailable);
-  let saved=0,held=0;
+  const proposals:PersonImportMemoryInput[]=[];
+  let held=0;
   for (const key of keys) {
     check();
     const person=await selectedPerson(id);
@@ -56,11 +59,38 @@ export async function importFictionalMail(id:string,handle:string,keys:string[],
     const content=await retrievePersonImportContent(row.scope.mailboxAddress,row.scope,[row.candidate],reader);
     check();
     if (!content.messages.length) {held++;continue;}
-    const result=await savePersonGmailMemory({...basis,extraction:{durableFacts:fictionalMailObservation(content.messages[0])}},reader.check);
-    if(result.kind==="saved") saved++;else held++;
+    reader.check();
+    proposals.push({...basis,extraction:{durableFacts:fictionalMailObservation(content.messages[0])}});
   }
+  check().proposals = proposals;
+  return {held,rows:proposals.map(({candidate,scope,extraction})=>({
+    key:candidate.providerKey, account:scope.mailboxAddress, subject:candidate.reviewSubject,
+    day:candidate.observedAt.slice(0,10), facts:extraction.durableFacts.map(f=>f.value),
+  }))};
+}
+
+export async function keepFictionalMail(id:string,handle:string,keys:string[]) {
+  const {value,check}=await getFictionalReview<Review>("gmail",handle);
+  if (value.id !== id || !Array.isArray(keys) || !keys.length || keys.length > 5 ||
+      new Set(keys).size !== keys.length || !value.proposals) throw Error("Review your selected additions.");
+  const selected=keys.map(key=>{
+    const row=value.proposals!.find(p=>p.candidate.providerKey===key);
+    if (!row) throw Error("The proposed addition changed.");
+    return row;
+  });
+  const checks=selected.map(p=>{
+    const grant=value.grants.find(g=>g.scope.mailboxAddress===p.scope.mailboxAddress);
+    if (!grant) throw Error("Mailbox permission changed.");
+    return mailboxGrantReader(grant,()=>check().grants.find(g=>g.epoch===grant.epoch)??null,fictionalGmail(value.unavailable)).check;
+  });
+  const saved=await saveReviewedMailBatch(id,value.revision,selected,()=>checks.forEach(assert=>assert()));
   await closeFictionalReview("gmail");
   revalidatePath("/relationships/"+id);
-  return {saved,held};
+  return saved;
+}
+
+export async function revokeFictionalMailbox(handle:string,account:string) {
+  const {value}=await getFictionalReview<Review>("gmail",handle);
+  value.grants=value.grants.filter(grant=>grant.scope.mailboxAddress!==account);
 }
 export async function cancelFictionalMail() {await closeFictionalReview("gmail");}

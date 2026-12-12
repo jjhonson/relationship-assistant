@@ -63,6 +63,7 @@ export default async function SavedCapturePage({ params, searchParams }: { param
         </p>
       </header>
 
+      {capture.contextRelationshipId && <Link className="ra-action-link" href={"/relationships/"+encodeURIComponent(capture.contextRelationshipId)+"?review=enrichment#enrichment"}>Find out more about {namesById.get(capture.contextRelationshipId) || "this person"}</Link>}
       {changed && <p role="alert">Check the current person selection. To create someone with a similar name, use a distinguishing label. Your original note is saved.</p>}
       {capture.status === "pending" && capture.source === "user-text" && !capture.contextRelationshipId &&
         <section className="ra-identity"><h2 className="ra-section-title">Who is this about?</h2>
