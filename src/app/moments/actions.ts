@@ -2,10 +2,13 @@
 
 import { requirePrivateAlphaRuntime } from "@/lib/private-alpha-runtime";
 
+import { authoredNoteEligible } from "@/lib/authored-note";
+import type { StatementDraft } from "@/lib/personal-statement";
 import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 import { reviewPeopleForMoment } from "@/lib/moment-people";
 import {
+  reviseMomentWording,
   retractRoleUpdate,
   correctOwnerObservation,
   getPersonalMoment,
@@ -74,4 +77,20 @@ export async function retractUserRoleUpdate(id: string) {
   await retractRoleUpdate(id);
   revalidatePath("/");
   revalidatePath("/moments");
+}
+
+export async function saveStatement(draft: StatementDraft, wording: string, requestId: string) {
+  requirePrivateAlphaRuntime();
+  if (!authoredNoteEligible(wording)) throw Error("Enter your own statement.");
+  let id: string;
+  if (draft.mode === "revise") {
+    id = await reviseMomentWording(draft.id, draft.version, wording);
+  } else {
+    if (draft.mode !== "declare" || !["objective","preference"].includes(draft.kind) || !requestId)
+      throw Error("Choose a declaration for your own words.");
+    const saved = await savePersonalMoment({description: wording, declaration: draft.kind, requestId});
+    id = saved.id;
+  }
+  revalidatePath("/", "layout");
+  return "/moments#moment-" + encodeURIComponent(id);
 }

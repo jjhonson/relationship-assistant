@@ -4,7 +4,7 @@ import Link from "next/link";
 import { inspectSavedEvidence, savedEvidenceHref } from "@/lib/attention-evidence";
 import { undatedSourceWording, type PortraitGroup } from "@/lib/relationship-overview";
 import type { RelationshipRecord } from "@/lib/relationship-record";
-import { homeInteractionDate } from "@/lib/home-view";
+import { homeInteractionDate } from "@/lib/home-date";
 
 export default function PersonalPortrait({groups, record, today, captureIds}: {groups:PortraitGroup[]; record:RelationshipRecord; today:string; captureIds:ReadonlySet<string>}) {
   const wording = relationshipVoice(record);

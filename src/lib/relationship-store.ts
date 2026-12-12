@@ -237,6 +237,17 @@ export async function pastedSubmissionTarget(id:string, requestId:string) {
 // and the mutation queue always read the active backend afresh.
 const readRenderStore = cache(readStore);
 
+export async function renderPersonalWorkspace() {
+  const store = await readRenderStore();
+  return {
+    moments: [...store.moments].sort((a,b) => b.createdAt.localeCompare(a.createdAt)),
+    people: sortedRelationships(store),
+    events: store.roleAcceptances?.filter(event => !event.retracted) ?? [],
+    calendarGrant: connectedPreview() ? store.calendarPreparation ?? null : null,
+    journeys: store.connectionJourneys,
+  };
+}
+
 export async function renderPersonChoices() {
   return sortedRelationships(await readRenderStore()).map(p => ({id:p.id,label:p.personLabel}));
 }
@@ -547,7 +558,7 @@ export async function savePersonalMoment(input: PersonalMomentInput): Promise<Pe
     if (input.requestId) {
       const existing = store.moments.find((item) => item.requestId === input.requestId);
       if (existing) {
-        if (existing.description !== moment.description ||
+        if (!matchesSubmittedDescription(existing, moment.description) || existing.declaration !== moment.declaration ||
             existing.reflection !== moment.reflection || existing.url !== moment.url ||
             (existing.submittedConsideration ?? existing.consideration) !== moment.consideration ||
             (existing.submissionDigest && existing.submissionDigest !== moment.submissionDigest)) {
@@ -565,6 +576,39 @@ export async function savePersonalMoment(input: PersonalMomentInput): Promise<Pe
   });
 }
 
+
+function descriptionHash(text: string) {
+  return createHash("sha256").update(text).digest("hex");
+}
+
+function matchesSubmittedDescription(moment: PersonalMoment, text: string) {
+  return moment.submittedDescriptionHash ? descriptionHash(text) === moment.submittedDescriptionHash : moment.description === text;
+}
+
+export function momentWordingVersion(moment: PersonalMoment) {
+  return descriptionHash(JSON.stringify([savedPlanBinding(moment), moment.correctedAt, moment.homePlan, moment.declaration]));
+}
+
+export async function reviseMomentWording(id: string, version: string, wording: string) {
+  const description = wording.trim();
+  if (description.length > 3000 || !authoredNoteEligible(description)) throw Error("Enter your own statement.");
+  return mutateStore(store => {
+    const moment = store.moments.find(item => item.id === id);
+    if (!moment || moment.selectedEvent || (!moment.homePlan && moment.submissionDigest?.startsWith("home-plan:")) ||
+        momentWordingVersion(moment) !== version) throw Error("This saved record changed.");
+    if (moment.homePlan) {
+      requireConnectedPreview();
+      if (description.length > 140 || !eligiblePlanDay(moment.homePlan.day, relationshipToday())) throw Error("This plan needs a new dated review.");
+    }
+    if (description === moment.description) return moment.id;
+    if (moment.requestId) moment.submittedDescriptionHash ??= descriptionHash(moment.description);
+    moment.description = description;
+    moment.correctedAt = new Date().toISOString();
+    if (moment.homePlan) delete moment.homePlan.feedback;
+    if (connectedPreview()) invalidateFictionalReviews("saved-plan", id);
+    return moment.id;
+  });
+}
 
 /** Changing eligibility is a local choice; it never initiates an AI review. */
 export async function setPersonalMomentConsideration(
@@ -1335,7 +1379,7 @@ export async function saveHomePlan(requestId:string, description:string, day:str
     checkSubmissionScope(store,requestId,"moment");
     const prior=store.moments.find(m=>m.requestId===requestId);
     if (prior) {
-      if (prior.description!==moment.description || prior.submissionDigest!==moment.submissionDigest) throw Error("Plan selection changed.");
+      if (!matchesSubmittedDescription(prior, moment.description) || prior.submissionDigest!==moment.submissionDigest) throw Error("Plan selection changed.");
       return prior.id;
     }
     activateHomePlan(store,moment,day);

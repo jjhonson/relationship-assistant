@@ -24,7 +24,7 @@ def check(browser, width, captures):
     canvas = page.get_by_role("group", name=re.compile("^Map viewport"))
     assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
     if captures:
-        page.screenshot(path=str(captures / f"after-{width}.png"), animations="disabled")
+        page.screenshot(path=str(captures / f"after-{width}.png"), animations="disabled", caret="initial")
     possible = page.get_by_role("button", name=re.compile("Reykjavík.*0 recorded, 1 possible"))
     possible.focus()
     possible.press("Enter")
@@ -140,7 +140,7 @@ def check_inline_entry(browser, width, captures):
     assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
     if captures:
         choices.scroll_into_view_if_needed()
-        page.screenshot(path=str(captures / f"entry-{width}.png"), animations="disabled")
+        page.screenshot(path=str(captures / f"entry-{width}.png"), animations="disabled", caret="initial")
     if width == 1280:
         stale_page = context.new_page()
         stale_page.goto(url)

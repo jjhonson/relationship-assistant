@@ -29,7 +29,7 @@ import { AskHere } from "@/app/ConversationEntry";
 import SourceReference from "./SourceReference";
 import PersonalPortrait from "./PersonalPortrait";
 import { promiseOwnerLabel } from "@/lib/commitment-evidence";
-import { homeInteractionDate } from "@/lib/home-view";
+import { homeInteractionDate } from "@/lib/home-date";
 import { isConditionalIntention, isRoutineCourtesy } from "@/lib/contact-normalization";
 import { inspectSavedEvidence, savedEvidenceHref } from "@/lib/attention-evidence";
 import { relationshipCadence } from "@/lib/relationship-cadence";

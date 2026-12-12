@@ -4,7 +4,7 @@ import Link from "next/link";
 import {useEffect, useId, useRef, useState} from "react";
 import {currentPreparationEvidence} from "./home/preparation-actions";
 import {evidenceBasis} from "@/lib/preparation-evidence";
-import {homeInteractionDate} from "@/lib/home-view";
+import {homeInteractionDate} from "@/lib/home-date";
 import {savedEvidenceHref} from "@/lib/attention-evidence";
 import type {AnswerEvidence} from "@/lib/relationship-entry";
 import InterfaceIcon from "./InterfaceIcon";

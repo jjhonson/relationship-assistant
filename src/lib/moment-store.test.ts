@@ -9,6 +9,7 @@ import {
   listRelationships,
   saveNewCapture,
   savePersonalMoment,
+  reviseMomentWording, momentWordingVersion,
   setPersonalMomentConsideration,
 } from "./relationship-store";
 
@@ -76,6 +77,32 @@ describe("private local personal moment persistence", () => {
     expect(stored.moments).toHaveLength(1);
     expect(stored.moments[0].id).toBe(moment.id);
     expect(stored.captures[0].id).toBe(capture.id);
+  });
+
+  it("preserves declared purpose, stable links and original retry after editing a private record", async () => {
+    const input = {description:"I prefer a short note before meeting.", declaration:"preference" as const, requestId:crypto.randomUUID()};
+    const moment = await savePersonalMoment(input);
+    const version = momentWordingVersion(moment);
+    const edited = "I prefer a call on Friday afternoons.";
+    await reviseMomentWording(moment.id,version,edited);
+    const replay = await savePersonalMoment(input);
+    expect(replay).toMatchObject({id:moment.id,createdAt:moment.createdAt,description:edited,consideration:"private",replayed:true});
+    expect((await readFile(path.join(testDir,".data/relationships.json"),"utf8"))).not.toContain(input.description);
+    expect(await listPersonalMoments()).toHaveLength(1);
+    await expect(reviseMomentWording(moment.id,version,"I prefer an afternoon walk.")).rejects.toThrow("changed");
+    await expect(savePersonalMoment({...input,declaration:"objective"})).rejects.toThrow();
+    await expect(savePersonalMoment({...input,description:edited})).rejects.toThrow();
+    await expect(reviseMomentWording(moment.id,momentWordingVersion(replay),"Alice: Good morning.")).rejects.toThrow();
+  });
+
+  it("rechecks sharing eligibility when an older tab revises a moment", async () => {
+    const moment = await savePersonalMoment({description:"I plan to visit the arboretum."});
+    const version = momentWordingVersion(moment);
+    await setPersonalMomentConsideration(moment.id,"consider-people");
+    await expect(reviseMomentWording(moment.id,version,"I plan to visit the park.")).rejects.toThrow();
+    const current = await getPersonalMoment(moment.id);
+    await reviseMomentWording(moment.id,momentWordingVersion(current!), "I plan to visit the park.");
+    expect(await getPersonalMoment(moment.id)).toMatchObject({id:moment.id,consideration:"consider-people"});
   });
 
   it.each([

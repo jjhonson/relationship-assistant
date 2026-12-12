@@ -368,3 +368,24 @@ body {
 }
 
 .ra-kind-birthday { background:#9f4265; color:white; }
+.ra-reported-activity { background:var(--ra-feature); color:#fff; border-radius:var(--ra-radius); padding:clamp(1.1rem,3vw,2rem); }
+.ra-reported-activity h2 { color:inherit; font-size:1.45rem; font-weight:650; }
+.ra-reported-activity p { margin-top:.45rem; color:#e2eee8; font-size:.9rem; }
+.ra-reported-activity dl { display:flex; flex-wrap:wrap; gap:1.5rem; margin:.8rem 0; }
+.ra-reported-activity dd { font-size:1.5rem; color:var(--ra-highlight); font-weight:650; }
+.ra-reported-activity summary,.ra-reported-activity a { color:white; text-decoration:underline; }
+/* Keep the undocked capture field above its actions on both screen sizes. */
+.ra-home-workspace .ra-composer { grid-template-columns:1fr auto; }
+.ra-home-workspace .ra-composer-input { grid-area:1 / 1 / 2 / -1; min-height:4.5rem; }
+.ra-home-workspace .ra-composer .ra-attach { grid-area:2 / 1; }
+.ra-home-workspace .ra-composer .ra-primary-button { grid-area:2 / 2; background:var(--ra-accent); border-radius:50%; }
+.ra-note-assignment { grid-template-columns:minmax(0,1fr); }
+.ra-note-assignment :is(select,input) { min-width:0; max-width:100%; }
+.ra-note-assignment input { display:block; width:100%; }
+@media (max-width:899px) {
+  .ra-shell { grid-template-rows:auto 1fr; }
+}
+@media (min-width:900px) {
+  .ra-wordmark { font-size:1.05rem; }
+  .ra-home-workspace .ra-composer-input { min-height:6rem; }
+}

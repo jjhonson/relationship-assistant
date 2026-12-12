@@ -1,3 +1,4 @@
+import {factKey} from "./granola/meeting";
 import {validPastDate} from "./connection-journey";
 import {planFollowUp} from "./conversation-plans";
 import {supportsClaim} from "./source-observations";
@@ -35,7 +36,8 @@ export function upcomingBirthday(person:RelationshipRecord,today:string) {
   const sources=new Map(person.sources.map(s=>[s.id,s]));
   const evidence=facts.flatMap(f=>f.sourceIds.map(id=>sources.get(id)).filter(s=>s &&
     validPastDate(s.observedAt,today) && !s.speakerAttribution && !s.uncertainInteractionDate && !s.assumedMeetingYear &&
-    (s.pastedObservations || s.granola?.observations) && supportsClaim(f,s,sources)));
+    supportsClaim(f,s,sources) && (s.pastedObservations || (s.granola?.relationshipId===person.id &&
+      s.granola.spans.some(span=>span.factId===f.id && span.claim===factKey(f)) ))));
   const source=evidence.find(s=>s!==undefined);
   if (!source) return null;
   for (let offset=0;offset<=7;offset++) {

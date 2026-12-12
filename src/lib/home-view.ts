@@ -1,3 +1,5 @@
+import {knownInteractionDate,homeInteractionDate} from "./home-date";
+export {homeInteractionDate} from "./home-date";
 import {cadenceStarter,upcomingBirthday} from "./maintenance-opportunity";
 import { roleOpportunities, type RoleAcceptance } from "./role-acceptance";
 import { roleEvent, roleIntention } from "./meeting-observations";
@@ -20,13 +22,6 @@ export type HomeOpportunity = {
   kind: "commitment" | "cadence" | "role-update" | "plan-connection" | "birthday";
 };
 
-/** Treat malformed or impossible interaction dates as unknown. */
-function knownInteractionDate(value: string | null): string {
-  if (!value || !/^\d{4}-\d{2}-\d{2}$/.test(value)) return "";
-  const date = new Date(value + "T00:00:00.000Z");
-  return !Number.isNaN(date.valueOf()) && date.toISOString().slice(0, 10) === value ? value : "";
-}
-
 /** Keep the directory predictable; timely reasons to connect rank separately. */
 export function orderHomeRelationships(people: RelationshipRecord[]) {
   return [...people].sort((a, b) =>
@@ -46,15 +41,6 @@ export function homeRelationshipDetail(person: RelationshipRecord): string | nul
       item.sourceIds.some((id) => sourced.has(id)))
     .sort((a, b) => b.lastObservedAt.localeCompare(a.lastObservedAt))[0];
   return fact?.value.trim() || null;
-}
-
-export function homeInteractionDate(value: string | null): string {
-  const known = knownInteractionDate(value);
-  if (!known) return "Not recorded";
-  const date = new Date(known + "T00:00:00.000Z");
-  return new Intl.DateTimeFormat("en-US", {
-    month: "short", day: "numeric", year: "numeric", timeZone: "UTC",
-  }).format(date);
 }
 
 /**

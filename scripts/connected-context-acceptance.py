@@ -1,4 +1,6 @@
 """Rehearse a fresh exact-SHA connected-context preview on private loopback."""
+import argparse
+from pathlib import Path
 import re
 import shutil
 from datetime import date, timedelta
@@ -6,6 +8,11 @@ from urllib.parse import urlsplit
 
 from playwright.sync_api import expect, sync_playwright
 
+parser = argparse.ArgumentParser()
+parser.add_argument("--screenshots", type=Path)
+captures = parser.parse_args().screenshots
+if captures:
+    captures.mkdir(parents=True, exist_ok=True)
 origin = "http://127.0.0.1:3002"
 with sync_playwright() as pw:
     browser = pw.chromium.launch(executable_path=shutil.which("chromium"))
@@ -14,6 +21,10 @@ with sync_playwright() as pw:
         context.route("**/*", lambda route: route.continue_() if urlsplit(route.request.url).netloc == "127.0.0.1:3002" else route.abort())
         page = context.new_page()
         page.set_default_timeout(18000)
+
+        def picture(label):
+            if captures:
+                page.screenshot(path=str(captures / f"{width}-{label}.png"), animations="disabled", caret="initial")
 
         def goto(path):
             page.goto(origin + path)
@@ -59,9 +70,11 @@ with sync_playwright() as pw:
 
         goto("/")
         expect(page.get_by_text("Nothing worth suggesting yet.")).to_be_visible()
+        picture("home-quiet")
         plan("I am visiting Lisbon")
         expect(page.get_by_role("heading", name="Ask about getting around Lisbon")).to_be_visible()
         fits()
+        picture("home-plan")
         why = button("Why this came to mind for Luz Vale")
         why.focus()
         expect(page.get_by_role("link", name=re.compile("Tram accessibility workshop"))).to_be_visible()
@@ -80,6 +93,7 @@ with sync_playwright() as pw:
         why_plan.press("Escape")
         expect(why_plan).to_be_focused()
         (why_plan.tap if width == 390 else why_plan.click)()
+        picture("preparation-source")
         source_link = disclosure.get_by_role("link", name="View saved memory")
         expect(source_link).to_have_attribute("href", re.compile(r"&claim=fact%3Atram-routes#saved-evidence$"))
         source_link.click()
@@ -142,7 +156,16 @@ with sync_playwright() as pw:
         expect(page).to_have_url(origin+saved_url)
         expect(page.locator("#"+urlsplit(saved_url).fragment)).to_contain_text("authorized for Home")
         goto("/")
-        expect(page.get_by_role("button", name="Why this came to mind for Inez Hart")).to_be_visible()
+        people = page.get_by_text("People and private drafts", exact=True)
+        people.click()
+        expect(page.get_by_text("Draft for Inez Hart",exact=True)).to_be_visible()
+        expect(page.get_by_text("Draft for Sylva Reed",exact=True)).to_be_visible()
+        page.get_by_text("Draft for Inez Hart",exact=True).click()
+        page.get_by_role("textbox",name="Private draft").fill("Could I ask you about organizing a seed exchange?")
+        button("Copy draft").click()
+        expect(page.get_by_role("status").filter(has_text=re.compile("Copied to clipboard|copy it manually"))).to_be_visible()
+        picture("grouped-plan")
+        people.click()
         page.get_by_role("link", name="Prepare a conversation", exact=True).click()
         expect(page.locator("#preparation")).to_contain_text("neighborhood seed exchange at the library")
         goto("/moments")
@@ -161,6 +184,7 @@ with sync_playwright() as pw:
         expect(intro.get_by_text("Decide privately", exact=False)).to_be_visible()
         expect(intro.locator('a[href*="evidence="]')).to_have_count(2)
         fits()
+        picture("introduction")
         if width == 1280:
             button("Done").click()
         else:
@@ -178,6 +202,7 @@ with sync_playwright() as pw:
         goto("/")
         upcoming = page.get_by_role("region", name="Upcoming conversations")
         expect(upcoming.get_by_role("link",name="Rowan Vale")).to_be_visible()
+        picture("upcoming-meeting")
         original_time = upcoming.locator(".ra-meeting-date").get_attribute("datetime")
         upcoming.get_by_role("link",name="Prepare for conversation").click()
         brief = page.locator("#preparation")
@@ -186,8 +211,10 @@ with sync_playwright() as pw:
         expect(brief).to_contain_text("you sent the field guide")
         expect(brief.get_by_role("heading",name="Listening workshop planning")).to_be_visible()
         expect(brief.locator(".ra-meeting-brief")).to_contain_text("America/Denver")
+        picture("meeting-brief")
+        expect(brief.get_by_text("Last substantive discussion",exact=True)).to_be_visible()
         paragraphs = brief.locator('.ra-prep-text > p').evaluate_all("""rows => rows.map(row => {
-            const copy=row.cloneNode(true); copy.querySelectorAll('button,[popover]').forEach(n=>n.remove()); return copy.textContent.trim();
+            const copy=row.cloneNode(true); copy.querySelectorAll('button,[popover],strong').forEach(n=>n.remove()); return copy.textContent.trim();
         })""")
         assert len(paragraphs) >= 4
         person_path = urlsplit(page.url).path
@@ -200,6 +227,7 @@ with sync_playwright() as pw:
         box.fill("Rowan Vale")
         box.press("Enter")
         answer = page.locator(".ra-agent-turn:visible").last
+        expect(answer.get_by_text("Last substantive discussion",exact=True)).to_be_visible()
         for paragraph in paragraphs:
             expect(answer).to_contain_text(paragraph)
         expect(answer.get_by_role("link", name="View record")).to_have_attribute("href", person_path + "?prepare=1#preparation")
@@ -255,10 +283,12 @@ with sync_playwright() as pw:
         page.get_by_label(re.compile("I confirm rowan@")).check()
         button("Review up to 40 headers across selected accounts").click()
         expect(page.get_by_text(re.compile("Possible copies held"))).to_be_visible()
+        picture("mailbox-coverage")
         if width == 1280:
             page.get_by_label("Read only the checked fictional messages.").check()
             page.get_by_label(re.compile("Allow simulated interpretation")).check()
             button("Review proposed additions").click()
+            picture("proposed-mail-additions")
             button("Keep selected additions").click()
             expect(page.get_by_text(re.compile("3 messages saved"))).to_be_visible()
         else:
@@ -276,6 +306,7 @@ with sync_playwright() as pw:
         expect(page.get_by_text("Saves the complete photograph", exact=False)).to_have_count(0)
         page.get_by_role("link", name="View saved source").click()
         expect(page.get_by_role("heading", name="Saved evidence")).to_be_visible()
+        picture("selected-meeting-memory")
         source_url = page.url
         plan("I am planning a listening class")
         expect(page.get_by_role("heading", name="A listening exercise for your workshop")).to_be_visible()

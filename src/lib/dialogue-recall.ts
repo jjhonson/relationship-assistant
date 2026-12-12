@@ -9,7 +9,7 @@ import { validPastDate } from "./connection-journey";
 import { conversationTakeaways } from "./conversation-takeaways";
 import { relationshipInteractionHistory, relationshipMemory } from "./relationship-overview";
 import type { AnswerEvidence, PersonEntryAnswer } from "./relationship-entry";
-import { homeInteractionDate } from "./home-view";
+import { homeInteractionDate } from "./home-date";
 import { integrationTerm } from "./dialogue-intents";
 import type { CaptureEvent } from "./capture";
 
