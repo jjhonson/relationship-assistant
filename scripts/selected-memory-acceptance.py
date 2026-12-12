@@ -17,6 +17,7 @@ with sync_playwright() as playwright:
             assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
         def open_picker():
             page.goto(origin)
+            page.get_by_role("link", name="Settings", exact=True).click()
             page.get_by_role("link", name="Import a Granola conversation", exact=True).click()
             expect(page.get_by_text("Fictional Granola connection · Simulated model")).to_be_visible()
         def remove_source():
@@ -44,7 +45,10 @@ with sync_playwright() as playwright:
         evidence_url = page.url
         fits()
         page.goto(origin)
-        button("Prepare for a conversation").click()
+        box = page.locator(".ra-composer textarea:visible")
+        box.fill("Prepare for a conversation")
+        box.press("Enter")
+        expect(box).to_have_attribute("placeholder", "Who are you meeting?")
         box = page.locator(".ra-composer textarea:visible")
         box.fill("Rowan Vale")
         box.press("Enter")
@@ -83,7 +87,10 @@ with sync_playwright() as playwright:
         expect(page.get_by_role("listitem").filter(has_text="Promise reported at this meeting · You: bring the folding map")).to_be_visible()
         full_evidence = page.url
         page.goto(origin)
-        button("Prepare for a conversation").click()
+        box = page.locator(".ra-composer textarea:visible")
+        box.fill("Prepare for a conversation")
+        box.press("Enter")
+        expect(box).to_have_attribute("placeholder", "Who are you meeting?")
         box = page.locator(".ra-composer textarea:visible")
         box.fill("Rowan Vale")
         box.press("Enter")

@@ -33,6 +33,7 @@ with sync_playwright() as playwright:
 
         # A complete meeting supplies rich history before the new exchange.
         page.goto(origin)
+        page.get_by_role("link", name="Settings", exact=True).click()
         page.get_by_role("link", name="Import a Granola conversation").click()
         button("List meetings").click()
         button("Harbor listening workshop").click()

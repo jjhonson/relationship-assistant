@@ -1,5 +1,6 @@
 "use client";
 
+import {useDirectorySession} from "./DirectorySession";
 import Link from "next/link";
 import MapHomeCityEditor from "./MapHomeCityEditor";
 import {useEffect,useRef,useState,type KeyboardEvent,type PointerEvent,type ReactNode} from "react";
@@ -27,8 +28,13 @@ export default function NetworkMap({people,cityPoints,radii=[],filterKey}:{peopl
   const [editing, setEditing] = useState<DirectoryPerson | null>(null);
   const [notice, setNotice] = useState("");
   const receipt = useRef<HTMLParagraphElement>(null);
-  const [manual,setManual]=useState<{filterKey:string;view:MapViewport}|null>(null);
-  const [selected,setSelected]=useState<number[]>([]);
+  const session = useDirectorySession();
+  const [restored] = useState(() => session?.read().map?.filterKey === filterKey ? session.read().map : undefined);
+  const [manual,setManual]=useState<{filterKey:string;view:MapViewport}|null>(restored?.manual ?? null);
+  const [selected,setSelected]=useState<number[]>(restored?.selected ?? []);
+  useEffect(() => {
+    session?.remember({map: {filterKey,manual,selected}});
+  }, [session,filterKey,manual,selected]);
   const [pixelWidth,setPixelWidth]=useState(800);
   const surface=useRef<HTMLDivElement>(null);
   const drag=useRef<{x:number;y:number;view:MapViewport}|null>(null);

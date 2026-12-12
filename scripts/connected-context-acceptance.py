@@ -41,6 +41,7 @@ with sync_playwright() as pw:
             expect(page.get_by_role("heading", name=name, exact=True)).to_be_visible()
 
         def settings():
+            goto("/settings")
             panel = page.locator("details").filter(has=page.locator("summary", has_text="Calendar settings")).first
             if not panel.evaluate("(el)=>el.open"):
                 panel.locator("summary").first.click()
@@ -53,6 +54,8 @@ with sync_playwright() as pw:
                 controls.click()
             page.get_by_label("Fictional schedule").select_option(scenario)
             button("Refresh upcoming conversations").click()
+            expect(button("Refresh upcoming conversations")).to_be_enabled()
+            goto("/")
 
         goto("/")
         expect(page.get_by_text("Nothing worth suggesting yet.")).to_be_visible()
@@ -98,7 +101,10 @@ with sync_playwright() as pw:
         goto("/")
         def remember(words):
             goto("/")
-            button("Remember something").click()
+            box = page.locator(".ra-composer textarea:visible")
+            box.fill("Remember something")
+            box.press("Enter")
+            expect(box).to_have_attribute("placeholder", "What would you like me to remember?")
             box = page.locator(".ra-composer textarea:visible")
             box.fill(words)
             box.press("Enter")
@@ -168,6 +174,8 @@ with sync_playwright() as pw:
         expect(button("Connect and refresh")).to_be_disabled()
         page.get_by_label("Allow this calendar to show upcoming conversations when I refresh.").check()
         button("Connect and refresh").click()
+        expect(button("Refresh upcoming conversations")).to_be_visible()
+        goto("/")
         upcoming = page.get_by_role("region", name="Upcoming conversations")
         expect(upcoming.get_by_role("link",name="Rowan Vale")).to_be_visible()
         original_time = upcoming.locator(".ra-meeting-date").get_attribute("datetime")
@@ -184,7 +192,10 @@ with sync_playwright() as pw:
         assert len(paragraphs) >= 4
         person_path = urlsplit(page.url).path
         goto("/")
-        button("Prepare for a conversation").click()
+        box = page.locator(".ra-composer textarea:visible")
+        box.fill("Prepare for a conversation")
+        box.press("Enter")
+        expect(box).to_have_attribute("placeholder", "Who are you meeting?")
         box = page.locator(".ra-composer textarea:visible")
         box.fill("Rowan Vale")
         box.press("Enter")
@@ -220,6 +231,7 @@ with sync_playwright() as pw:
         goto("/")
         calendar("partial")
         expect(upcoming.locator("article")).to_have_count(0)
+        settings()
         expect(button("Refresh calendar")).to_be_visible()
         goto(second_url)
         expect(brief).to_contain_text("This calendar entry is no longer available.")
@@ -228,6 +240,7 @@ with sync_playwright() as pw:
         expect(upcoming.locator("article")).to_have_count(1)
         calendar("cancelled")
         expect(upcoming.locator("article")).to_have_count(0)
+        settings()
         button("Disconnect calendar").click()
         expect(page.get_by_text("Disconnected and removed calendar plans.")).to_be_visible()
 

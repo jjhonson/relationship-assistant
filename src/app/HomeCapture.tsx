@@ -440,7 +440,7 @@ export default function HomeCapture({
         </div>
       )}
       {focused && <header className="ra-task-heading">
-        <div className="flex items-center gap-2">{contextRelationshipId && currentPersonLabel && <PersonAvatar id={contextRelationshipId} name={currentPersonLabel} />}<h1>{task === "Home" ? "Conversation" : task === "Moments" ? "Your moment" : task}</h1></div>
+        <div className="flex items-center gap-2">{contextRelationshipId && currentPersonLabel && <PersonAvatar id={contextRelationshipId} name={currentPersonLabel} />}<h1>{task === "Home" ? "Conversation" : task === "You" ? "Your moment" : task}</h1></div>
         <button type="button" className="ra-inline-link" onClick={onFinish}>Return to {originLabel}</button>
       </header>}
       {history.length > 0 && <ol className="ra-turns" aria-live="polite" aria-label="Session replies">

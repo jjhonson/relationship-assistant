@@ -1,3 +1,4 @@
+import {createHash} from "node:crypto";
 import Link from "next/link";
 import { createManualRelationship } from "./actions";
 import { relationshipMemoryVersion } from "@/lib/relationship-memory-version";
@@ -43,12 +44,14 @@ export default async function RelationshipsPage() {
     : {...person, homeEditVersion:relationshipMemoryVersion(relationships[index])});
   const cityPoints=[...new Map(entries.flatMap(entry=>entry.cityPoint?[[entry.cityPoint.id,entry.cityPoint] as const]:[])).values()];
 
+  const revision = createHash("sha256").update(JSON.stringify(relationships.map(person => [person.id, relationshipMemoryVersion(person)]))).digest("hex");
+
   return (
     <div className="mx-auto max-w-4xl space-y-5 pb-12">
       <div className="flex flex-wrap items-center justify-between gap-3">
         <h1 className="ra-display">People</h1>
       </div>
-      <RelationshipDirectory people={people} cityPoints={cityPoints} />
+      <RelationshipDirectory key={revision} revision={revision} people={people} cityPoints={cityPoints} />
       <details className="rounded-xl border border-stone-200 bg-white p-4">
         <summary className="cursor-pointer text-sm font-medium text-stone-600">Other tools</summary>
         <div className="mt-4 space-y-5">

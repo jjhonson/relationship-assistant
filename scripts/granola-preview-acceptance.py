@@ -36,6 +36,7 @@ with sync_playwright() as playwright:
         expect(page.get_by_text("Fictional development", exact=True)).to_be_visible()
         box = page.locator(".ra-composer textarea:visible")
         if width == 1280:
+            page.get_by_role("link", name="Settings", exact=True).click()
             link = page.get_by_role("link", name="Import a Granola conversation")
             link.focus()
             link.press("Enter")
@@ -129,7 +130,10 @@ with sync_playwright() as playwright:
         button("Close passage").click()
         assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
         page.goto(origin)
-        page.get_by_role("button",name="Prepare for a conversation",exact=True).click()
+        box = page.locator(".ra-composer textarea:visible")
+        box.fill("Prepare for a conversation")
+        box.press("Enter")
+        expect(box).to_have_attribute("placeholder", "Who are you meeting?")
         box.fill("Rowan Vale")
         box.press("Enter")
         answer=page.locator(".ra-agent-turn:visible").last
