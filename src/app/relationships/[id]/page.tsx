@@ -212,26 +212,8 @@ export default async function RelationshipDetailPage({
             <dd className="break-words text-sm">{field.primary!.value}</dd>
           </div>)}
         </dl>}
-        <div className="ra-person-tools">
-          <AskHere>Ask or update · {relationship.personLabel}</AskHere>
-        </div>
-        <details className="ra-contact-details" open={review==="home" || undefined}><summary>Contact details</summary>
-          <ContactCard fields={contactFields} geography={geography} reviewHome={review==="home"} />
-        </details>
-        <details id="enrichment" open={review==="enrichment" || undefined} className="ra-contact-details">
-          <summary>Find out more</summary>
-          <p>Choose a source for {relationship.personLabel}. Each source has its own identity and permission review.</p>
-          <div className="mt-3 grid justify-items-start gap-3">
-            <AskHere>Add your recollection or a selected exchange</AskHere>
-            {(getDatasetMode() === "personal" || (connectedPreview() && matchesAttendee(relationship,"rowan@example.test",today)))
-              ? <Link className="ra-inline-link underline" href={"/relationships/"+encodeURIComponent(id)+"/gmail"}>Import from Gmail</Link>
-              : <p>Gmail review is unavailable for this record in this workspace.</p>}
-            <Link prefetch={false} className="ra-inline-link underline" href={"/home/granola?person="+encodeURIComponent(id)}>Review a selected Granola meeting</Link>
-          </div>
-        </details>
       </header>
 
-      <Link className="ra-inline-link" id="preparation" href={"/relationships/"+encodeURIComponent(id)+"?prepare=1#preparation"}>Prepare for a conversation</Link>
       <div className="ra-person-overview"><div>
       {capturedNotes.some(n=>n.source==="user-text" && n.contextRelationshipId===id && n.status==="pending") && <section className="ra-pane">
         <h2>What you remembered</h2>{capturedNotes.filter(n=>n.source==="user-text" && n.contextRelationshipId===id && n.status==="pending").slice(0,3).map(n=>
@@ -254,6 +236,25 @@ export default async function RelationshipDetailPage({
       </section>}
 
       </aside></div>
+<div className="ra-person-secondary">        <div className="ra-person-tools">
+          <AskHere>Ask or update · {relationship.personLabel}</AskHere>
+        </div>
+        <details className="ra-contact-details" open={review==="home" || undefined}><summary>Contact details</summary>
+          <ContactCard fields={contactFields} geography={geography} reviewHome={review==="home"} />
+        </details>
+        <details id="enrichment" open={review==="enrichment" || undefined} className="ra-contact-details">
+          <summary>Find out more</summary>
+          <p>Choose a source for {relationship.personLabel}. Each source has its own identity and permission review.</p>
+          <div className="mt-3 grid justify-items-start gap-3">
+            <AskHere>Add your recollection or a selected exchange</AskHere>
+            {(getDatasetMode() === "personal" || (connectedPreview() && matchesAttendee(relationship,"rowan@example.test",today)))
+              ? <Link className="ra-inline-link underline" href={"/relationships/"+encodeURIComponent(id)+"/gmail"}>Import from Gmail</Link>
+              : <p>Gmail review is unavailable for this record in this workspace.</p>}
+            <Link prefetch={false} className="ra-inline-link underline" href={"/home/granola?person="+encodeURIComponent(id)}>Review a selected Granola meeting</Link>
+          </div>
+        </details>
+      <Link className="ra-inline-link" id="preparation" href={"/relationships/"+encodeURIComponent(id)+"?prepare=1#preparation"}>Prepare for a conversation</Link>
+</div>
 
       {typeof evidence === "string" && (
         <section id="saved-evidence" className="rounded-xl border border-stone-200 bg-white p-5 space-y-3 scroll-mt-4" aria-labelledby="saved-evidence-heading">

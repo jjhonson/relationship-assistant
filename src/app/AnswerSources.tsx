@@ -24,8 +24,8 @@ function Sources({ items, personId }: { items: AnswerEvidence[]; personId?: stri
   </details>;
 }
 
-export default function AnswerSources({ answer, personId }: { answer: PersonEntryAnswer; personId?: string }) {
-  if(answer.connections) return <ConnectionPeople people={answer.connections}/>;
+export default function AnswerSources({ answer, personId, scope }: { scope?:string; answer: PersonEntryAnswer; personId?: string }) {
+  if(answer.connections) return <ConnectionPeople people={answer.connections} scope={scope}/>;
   if(answer.paragraphs) return <PreparationText paragraphs={answer.paragraphs} personId={personId}/>;
   return <>
     {answer.note && <p className="mt-1 text-sm text-stone-600">{answer.note}</p>}

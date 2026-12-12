@@ -299,7 +299,7 @@ export default function HomeCapture({
         const scope = draftPerson ?? (contextRelationshipId ? {id:contextRelationshipId,label:contextPersonLabel} : null);
         const destination = await rememberWords(text, submissionRef.current, scope);
         changeText("");
-        onInspect(destination);
+        onFinish();
         router.push(destination);
       } catch {
         setError("Save could not be confirmed. Check the person and retry with your draft.");
@@ -478,7 +478,7 @@ export default function HomeCapture({
   }}>
     <button className="ra-back" onClick={onFinish}>‹ Return to {originLabel}</button>
     <p className="ra-quote">{connectionTurn.user}</p><h1 className="ra-display">{connectionTurn.answer.connections.length} people came to mind.</h1>
-    <div className="ra-agent-turn"><AnswerSources answer={connectionTurn.answer}/></div>
+    <div className="ra-agent-turn"><AnswerSources answer={connectionTurn.answer} scope={inputId+"-"+history.length}/></div>
     <button className="ra-inline-link" onClick={()=>setHistory([])}>Ask another question</button>
   </section>;
 
@@ -488,7 +488,7 @@ export default function HomeCapture({
         const link = event.target instanceof Element && event.target.closest("a");
         if (link && !event.defaultPrevented && !event.metaKey && !event.ctrlKey && !event.shiftKey) onInspect(link.href);
       }} onDragEnter={enterDropArea} onDragOver={overDropArea} onDragLeave={leaveDropArea} onDrop={statement ? e => e.preventDefault() : dropAttachment}
-      className={"ra-dialogue relative mb-5 " +
+      className={"ra-dialogue relative mb-5 " + (explicitRemember ? "ra-remember-task " : "") +
         (draggingFile ? "border-stone-500 ring-2 ring-stone-300" : "border-stone-300")}>
       {draggingFile && (
         <div aria-hidden="true" className="pointer-events-none absolute inset-0 z-10 flex items-center justify-center rounded-xl bg-white/85 p-4 text-center">

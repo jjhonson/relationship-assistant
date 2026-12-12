@@ -4,6 +4,7 @@ import { createContext, useCallback, useContext, useEffect, useLayoutEffect, use
 import { usePathname, useRouter } from "next/navigation";
 import Link from "next/link";
 import InterfaceIcon from "./InterfaceIcon";
+import {DraftProvider} from "./ConnectionPeople";
 import WorkspaceNavigation from "./WorkspaceNavigation";
 import HomeCapture, { type ComposerHandle } from "./HomeCapture";
 import type { HomePersonChoice } from "@/lib/home-identity";
@@ -90,10 +91,10 @@ export default function ConversationEntry({ children, people, footer, personal, 
     });
   }
 
-  return <div className="ra-shell">
+  return <DraftProvider><div className="ra-shell">
     <WorkspaceNavigation personal={personal} onDestination={() => { if (active) close(active); }}/>
     <div className="ra-workspace">
-      <header className="ra-topbar"><Link className="ra-top-name" href="/">Relationship Agent</Link>
+      <header className="ra-topbar"><Link className="ra-top-name" href="/"><InterfaceIcon name="layers"/>Relationship Agent</Link>
         <div>{supported && !focused && <button onClick={() => {composers.current.get(fresh.id)?.rememberNote(); engage({...fresh, task:"Remember"});}}>＋ Remember</button>}
         <Link href="/settings" aria-label="Settings" className="ra-settings-link"><InterfaceIcon name="settings"/></Link></div>
       </header>
@@ -123,7 +124,7 @@ export default function ConversationEntry({ children, people, footer, personal, 
           </OpenConversation.Provider>
         </div>
       </main>
-      {footer}
+      {!focused && footer}
     </div>
-  </div>;
+  </div></DraftProvider>;
 }

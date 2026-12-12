@@ -466,3 +466,14 @@ body {
 .ra-activity-days>span[data-active=true] {background:#e1c272;}
 .ra-grid-ends {display:flex;justify-content:space-between;font-size:.75rem;margin-top:.25rem;}
 @media(min-width:760px){.ra-you-columns {grid-template-columns:repeat(2,minmax(0,1fr));}}
+.ra-top-name {display:inline-flex;align-items:center;gap:.45rem;}
+.ra-top-name svg {color:#985139;}
+.ra-remember-task .ra-composer {display:grid;grid-template-columns:1fr auto;border:1px solid var(--ra-control-border);align-items:end;}
+.ra-remember-task .ra-composer textarea {grid-area:1/1/2/-1;min-height:9rem;max-height:45dvh;}
+.ra-remember-task .ra-composer .ra-attach {grid-area:2/1;}
+.ra-remember-task .ra-composer .ra-primary-button {grid-area:2/2;}
+.ra-person-secondary {margin-top:.9rem;border-top:1px solid var(--ra-divider);padding-top:.7rem;}
+.ra-matches li {background:transparent;box-shadow:none;border-radius:0;border-inline:0;}
+.ra-result .ra-agent-turn {background:transparent;border:0;padding:0;}
+.ra-detail-heading {align-items:flex-start;}
+.ra-saved .ra-small-primary {padding:.6rem 1.5rem;}

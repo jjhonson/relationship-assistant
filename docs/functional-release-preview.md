@@ -82,3 +82,9 @@ To rehearse the private evaluation controls with synthetic records, build a clea
 The You workspace distinguishes an objective or a communication preference you declare from observations in a selected conversation. Choose **Declare a preference**, type a first-person statement and save. Open its receipt, revise the wording, and return to the same moment. A four-week view uses the dates of preparations, sent messages and interactions you explicitly recorded.
 
 For the current interface, run the connected-context rehearsal above, followed by `python3 -B scripts/alpha-workspace-acceptance.py` on the same fictional preview. Both scripts accept `--screenshots DIRECTORY` for local fictional review images. Start a fresh `people-map` preview for the radius, map keyboard controls and unknown-city checks.
+
+### Integrated fictional workspace review
+
+Run `bash scripts/preview-release.sh FULL_COMMIT_SHA workspace-review` with Node 24 from the matching checkout. Open the loopback URL printed after the readiness check. The fixture includes an authored introduction, a supported birthday, a cadence suggestion, a group plan and dated fictional activity. Calendar access starts off. Use **Settings → Calendar** to review and explicitly enable the fictional calendar. **Settings → Gmail** opens the eligible person's selected-message review. Corrected wording becomes a separate owner note. The original proposed observation remains in its selected source receipt. Ending the launcher discards this disposable store.
+
+Use the existing `connected-context` and `people-map` modes for the independent browser rehearsals. A real meeting and a mail proposal still use their respective review paths. Individual mail-claim correction does not authorize joint review of both sources.

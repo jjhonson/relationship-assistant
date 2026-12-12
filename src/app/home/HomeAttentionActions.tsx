@@ -122,11 +122,11 @@ export default function HomeAttentionSection({items,showQuiet}:{items:AttentionI
       {visible.map(item=><article className="ra-opportunity-detail" key={item.token}>
         <header className="ra-detail-heading"><PersonAvatar id={item.personId} name={item.personLabel}/>
           <div><p className="ra-caption">{item.kind==="plan-connection" ? "People for your plan" : item.personLabel}</p>
-          <h1>{item.topic}</h1></div></header>
+          <h1>{item.people ? item.people.length+" people came to mind." : item.topic}</h1></div></header>
         <p>{item.reason}</p>
-        {item.people && <><h2>{item.people.length} {item.people.length===1?"person":"people"} came to mind.</h2><ConnectionPeople people={item.people}/></>}
+        {item.people && <ConnectionPeople people={item.people} scope={item.token}/>}
         {item.kind!=="plan-connection" && <><Link className="ra-action-link" href={"/relationships/"+encodeURIComponent(item.personId)}>View {item.personLabel}</Link>
-          <PrivateDraft label={item.personLabel} initial={item.kind==="birthday" ? "Happy birthday, "+item.personLabel.split(" ")[0]+"!" : "Hi "+item.personLabel.split(" ")[0]+", I was thinking of you. How have you been?"}/></>}
+          <PrivateDraft draftKey={item.token} label={item.personLabel} initial={item.kind==="birthday" ? "Happy birthday, "+item.personLabel.split(" ")[0]+"!" : "Hi "+item.personLabel.split(" ")[0]+", I was thinking of you. How have you been?"}/></>}
         <Explanation item={item}/>
         <Link className="ra-inline-link" href={"/relationships/"+encodeURIComponent(item.personId)+"?prepare=1#preparation"}>Prepare a conversation</Link>
         {item.kind==="cadence" && <Link className="ra-inline-link" href={"/relationships/"+encodeURIComponent(item.personId)+"?review=cadence#history-heading"}>Adjust contact cadence</Link>}
