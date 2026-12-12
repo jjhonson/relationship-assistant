@@ -1,3 +1,4 @@
+import {newCaptureEvent} from "../src/lib/capture";
 import { relationshipDepthFixture } from "./relationship-depth";
 import { captureLocalDay } from "../src/lib/capture-calendar";
 import { createManualRelationshipRecord } from "../src/lib/relationship-record";
@@ -32,5 +33,6 @@ export function connectedContextFixture(now=new Date()) {
   }
   base.relationships.push(lisbonGuide(now),inez,mira);
   for (const person of base.relationships) person.contactCadenceDays=0;
-  return base;
+  const capture = newCaptureEvent("I met Neri Lark for the first time at the print workshop. We want to practice together.",null,now);
+  return {...base, captures:[capture]};
 }

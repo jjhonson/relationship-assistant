@@ -29,12 +29,18 @@ beforeEach(async()=>{
   personId=rowan.id;await saveRelationship(rowan);
 });
 afterEach(async()=>{vi.unstubAllEnvs();process.chdir(old);await rm(directory,{recursive:true,force:true});});
-async function list() {
-  const opened=await startGranola();if (!opened.ok) throw Error(opened.message);
+async function list(expectedPerson?:string) {
+  const opened=await startGranola(expectedPerson);if (!opened.ok) throw Error(opened.message);
   const v=await listGranola("",undefined,opened.challenge);
   if (v.kind!=="list") throw Error(JSON.stringify(v));
   return v.items;
 }
+it("refuses another person's matched meeting before requesting their transcript",async()=>{
+  const [item]=await list(randomUUID());
+  const result=await selectGranola(item.handle);
+  expect(result).toMatchObject({kind:"error",message:expect.stringContaining("different person")});
+  expect(mock.transport.mock.calls.some(([url])=>String(url).includes("/transcript"))).toBe(false);
+});
 async function reviewed() {
   const [item]=await list();
   const v=await selectGranola(item.handle);

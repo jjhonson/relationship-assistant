@@ -245,6 +245,7 @@ with sync_playwright() as pw:
         expect(page.get_by_text("Disconnected and removed calendar plans.")).to_be_visible()
 
         open_person("Rowan Vale")
+        page.get_by_text("Find out more", exact=True).click()
         page.get_by_role("link", name="Import from Gmail").click()
         page.get_by_role("combobox", name="Archive account", exact=True).select_option("archive@example.test")
         page.get_by_label(re.compile("I confirm rowan@")).check()
@@ -257,10 +258,11 @@ with sync_playwright() as pw:
         if width == 1280:
             page.get_by_label("Read only the checked fictional messages.").check()
             page.get_by_label(re.compile("Allow simulated interpretation")).check()
-            button("Import selected messages").click()
+            button("Review proposed additions").click()
+            button("Keep selected additions").click()
             expect(page.get_by_text(re.compile("3 messages saved"))).to_be_visible()
         else:
-            expect(button("Import selected messages")).to_have_count(0)
+            expect(button("Review proposed additions")).to_have_count(0)
             button("Cancel review").click()
         page.get_by_text("Saved messages by account", exact=True).click()
         expect(page.get_by_role("link", name=re.compile("2021-04-22"))).to_be_visible()

@@ -37,8 +37,11 @@ async function attempt(fn:()=>Promise<GranolaView>, uncertain=false):Promise<Gra
 function saved(person:RelationshipRecord,source:RelationshipSource):GranolaView {
   return {kind:"saved",range:source.granola?.range ?? null,day:source.observedAt,person:person.personLabel,href:savedEvidenceHref(person.id,source.id),takeaways:conversationTakeaways(person,source)};
 }
-export async function startGranola() {
-  try {return {ok:true as const,...await openSession()};}
+export async function startGranola(expectedPerson?:string) {
+  try {
+    if (expectedPerson !== undefined && (typeof expectedPerson !== "string" || !expectedPerson || expectedPerson.length > 120)) throw Error();
+    return {ok:true as const,...await openSession(expectedPerson)};
+  }
   catch {return {ok:false as const,message:"Open Granola using the private loopback connection."};}
 }
 export async function listGranola(before:string, more?:string, challenge?:string) {
@@ -81,6 +84,8 @@ export async function selectGranola(handle:string, from?:string) {
     const people=await listRelationships();
     const today=captureLocalDay(new Date().toISOString(),session.zone);
     const matches=people.filter(p=>matchesAttendee(p,note.other.email,today));
+    if (session.expectedPerson && matches.length === 1 && matches[0].id !== session.expectedPerson)
+      throw new GranolaError("The attendee belongs to a different person. Choose another meeting.");
     if (matches.length>1) throw new GranolaError("A unique confirmed email match is required. Resolve the conflicting saved addresses.");
     try {
       const turns=await selection.reader.transcript(item.id,window,!!session.model);
@@ -110,7 +115,7 @@ export async function selectGranola(handle:string, from?:string) {
         }
       }
       if (!matches.length) {
-        const candidates=eligibleCorrespondents(people,identity,today);
+        const candidates=eligibleCorrespondents(people,identity,today).filter(p=>!session.expectedPerson || p.id===session.expectedPerson);
         if (!candidates.length) throw new GranolaError("No existing relationship fits the available participant evidence. Skip this meeting.");
         return {kind:"choice",handle:session.put({...review,kind:"choice"}),until:review.until,
           suggested:candidates.length===1 && [candidates[0].personLabel,candidates[0].personLabel.split(/\s+/)[0]].some(label=>label.toLowerCase()===reviewed.otherName.toLowerCase()) ? candidates[0].personLabel : ""};
@@ -137,6 +142,7 @@ function offerPermission(session:Session,review:TargetReview,day:string,speaker:
     omitted,range:review.pick.window,until:review.until,fixture:session.fictional};
 }
 async function prepareReview(session:Session,review:Review,person:RelationshipRecord,today:string,current:()=>void):Promise<GranolaView> {
+  if (session.expectedPerson && person.id !== session.expectedPerson) throw new GranolaError("Review the meeting from the correct person.");
   const target:TargetReview={...review,kind:"review",personId:person.id,expectedLabel:person.personLabel,expectedVersion:relationshipMemoryVersion(person)};
   if (review.supportedDay && !review.needsSpeaker) {
     const prior=await inspectGranolaImport({scope:session.scope,noteId:review.pick.id,version:review.pick.version,
@@ -156,7 +162,7 @@ async function personChoices(handle:string) {
   const session=await granolaSession(), review=session.take(handle);
   if (review.kind!=="choice") throw new GranolaError("Review the selected meeting again.");
   const today=captureLocalDay(new Date().toISOString(),session.zone);
-  const people=eligibleCorrespondents(await listRelationships(),review.identity,today);
+  const people=eligibleCorrespondents(await listRelationships(),review.identity,today).filter(p=>!session.expectedPerson || p.id===session.expectedPerson);
   const current=()=>{if (session.take(handle)!==review) throw new GranolaError("This selection was replaced.");};
   current();
   return {session,review,people,today,current};

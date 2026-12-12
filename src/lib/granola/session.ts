@@ -17,7 +17,7 @@ export type Review = {
 type Selection = Pick | {kind:"page";before:string;cursors:string[]} | {kind:"passage";pick:Pick} |
   (Review & ({kind:"choice"} | {kind:"review";personId:string;expectedVersion:string;expectedLabel:string;offer?:{day:string;speaker:boolean;model:string;budget:string;binding:string}}));
 type Saved = {person:RelationshipRecord;source:RelationshipSource};
-type Session = {scope:string; generation:number; pending?:{token:string;digest:string;result:Promise<Saved>};
+type Session = {expectedPerson?:string;scope:string; generation:number; pending?:{token:string;digest:string;result:Promise<Saved>};
   challenge:string; epoch:string; until:number; items:Map<string,Selection>; stop:AbortController; timer:NodeJS.Timeout};
 const globalSessions=globalThis as typeof globalThis & {raGranolaSessions?:Map<string,Session>};
 const sessions=globalSessions.raGranolaSessions ??= new Map<string,Session>();
@@ -31,7 +31,7 @@ function expire(id:string) {
   session.items.clear();
   sessions.delete(id);
 }
-export async function openSession() {
+export async function openSession(expectedPerson?:string) {
   const connection=granolaConnection();
   await checkOrigin(connection.fictional);
   const jar=await cookies(), id=randomUUID(), challenge=randomUUID(), until=Date.now()+lifetime;
@@ -39,7 +39,7 @@ export async function openSession() {
   if (sessions.size>=64) expire(sessions.keys().next().value!);
   const timer=setTimeout(()=>expire(id),lifetime);
   timer.unref();
-  sessions.set(id,{scope:connection.scope,generation:0,epoch:connection.epoch,until,challenge,items:new Map(),stop:new AbortController(),timer});
+  sessions.set(id,{expectedPerson,scope:connection.scope,generation:0,epoch:connection.epoch,until,challenge,items:new Map(),stop:new AbortController(),timer});
   jar.set(name,id,{httpOnly:true,sameSite:"strict",secure:true,maxAge:lifetime/1000,path:"/"});
   return {challenge,until};
 }
@@ -125,7 +125,7 @@ export async function granolaSession(access:"picker"|"evidence"="picker") {
     state.pending={token,digest,result};
     try {return await result;} finally {delete state.pending;}
   }
-  return {...connection,signal:state.stop.signal,challenge:state.challenge,until:state.until,clear:()=>{check();state.items.clear();},
+  return {...connection,expectedPerson:state.expectedPerson,signal:state.stop.signal,challenge:state.challenge,until:state.until,clear:()=>{check();state.items.clear();},
     reader:connection.reader.withSignal(state.stop.signal,check,pace),forget:(handle:string)=>state.items.delete(handle),put,take,check,commitOnce,beginSelection};
 }
 

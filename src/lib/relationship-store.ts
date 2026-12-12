@@ -853,6 +853,24 @@ export async function savePersonGmailMemory(input: PersonImportMemoryInput, chec
   },check);
 }
 
+/** An explicitly reviewed fictional selection commits together. Recheck the
+ * exact person revision and all mailbox grants at the final write boundary. */
+export async function saveReviewedMailBatch(id:string, revision:string, inputs:PersonImportMemoryInput[], check:()=>void) {
+  if (!inputs.length || inputs.length > 5) throw Error("Review up to five selected messages.");
+  return mutateStore(store => {
+    check();
+    const index = store.relationships.findIndex(person => person.id === id);
+    if (index < 0 || relationshipMemoryVersion(store.relationships[index]) !== revision) throw Error("The person changed. Review again.");
+    for (const input of inputs) {
+      if (input.scope.personId !== id) throw Error("The selected person changed.");
+      const result = applyPersonImportMemory(store.relationships, store.captures, store.connectionJourneys, input);
+      if (result.kind !== "saved") throw Error("The selected evidence changed.");
+      store.relationships[index] = result.record;
+    }
+    return inputs.length;
+  },check);
+}
+
 /** Atomic, explicitly confirmed source removal; no Gmail or model request. */
 export async function removePersonGmailSources(relationshipId: string, sourceIds: string[], reviewVersion: string) {
   return mutateStore((store) => {
