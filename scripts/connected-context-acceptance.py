@@ -24,7 +24,7 @@ with sync_playwright() as pw:
 
         def picture(label):
             if captures:
-                page.screenshot(path=str(captures / f"{width}-{label}.png"), animations="disabled")
+                page.screenshot(path=str(captures / f"{width}-{label}.png"), animations="disabled", caret="initial")
 
         def goto(path):
             page.goto(origin + path)
