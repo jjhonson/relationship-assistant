@@ -1,3 +1,4 @@
+import {cadenceStarter,upcomingBirthday} from "./maintenance-opportunity";
 import { roleOpportunities, type RoleAcceptance } from "./role-acceptance";
 import { roleEvent, roleIntention } from "./meeting-observations";
 import { buildConnectionCandidates } from "./connection-subjects";
@@ -16,7 +17,7 @@ export type HomeOpportunity = {
   observedAt: string;
   people?: import("./connection-group").ConnectionPerson[];
   evidence: (ConnectionEvidence & {href?: string})[];
-  kind: "commitment" | "cadence" | "role-update" | "plan-connection";
+  kind: "commitment" | "cadence" | "role-update" | "plan-connection" | "birthday";
 };
 
 /** Treat malformed or impossible interaction dates as unknown. */
@@ -110,18 +111,27 @@ export function selectHomeOpportunities(
         observedAt:event.observedAt,evidence:[basis,event].map(({id,label,observedAt})=>({id,label,observedAt})),priority:1,daysPast:0});
       continue;
     }
+    const birthday=upcomingBirthday(person,today);
+    if (birthday) {
+      const {day,basisId,source}=birthday;
+      opportunities.push({id:person.id+":"+basisId,kind:"birthday",relationshipId:person.id,personLabel:person.personLabel,
+        topic:"Birthday · "+homeInteractionDate(day),context:"Birthday recorded in "+source.label+".",
+        basisId,observedAt:source.observedAt,evidence:[{id:source.id,label:source.label,observedAt:source.observedAt}],priority:1,daysPast:0});
+      continue;
+    }
     const due = dueCadence(person, today);
     if (!due) continue;
     const last = person.lastInteractionAt!;
+    const starter=cadenceStarter(person,today);
     opportunities.push({
       id: person.id + ":" + due.basisId, relationshipId: person.id,
       personLabel: person.personLabel, basisId: due.basisId, kind: "cadence",
-      topic: "Time to catch up?",
+      topic: starter?.question ?? "Time to catch up?",
       context: "Last recorded contact: " + homeInteractionDate(last) + ". " +
         (due.userSelected ? "Your preferred cadence: " : "Suggested cadence: ") +
         due.label.toLowerCase() + ".",
       observedAt: last,
-      evidence: person.sources.filter((source) => source.observedAt === last &&
+      evidence: person.sources.filter((source) => source.id===starter?.source.id || source.observedAt === last &&
         (source.id.startsWith("pasted:") || source.source === "transcript" ||
          source.id.startsWith("connection-event:") || source.label === "Your note about a reported conversation"))
         .map(({ id, label, observedAt }) => ({ id, label, observedAt })),

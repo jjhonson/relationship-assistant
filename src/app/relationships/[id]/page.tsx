@@ -271,9 +271,9 @@ export default async function RelationshipDetailPage({
         </section>
       )}
 
-      <details className="ra-history space-y-3" id="history-heading">
+      <details className="ra-history space-y-3" id="history-heading" open={review==="cadence" || undefined}>
         <summary>History and cadence{lastConversation ? " · " + homeInteractionDate(lastConversation.date) : ""}</summary>
-        <ConnectionStats stats={stats} lastContact={lastContact} cadence={cadence} relationshipId={relationship.id} cadenceDays={relationship.contactCadenceDays} />
+        <ConnectionStats adjusting={review==="cadence"} stats={stats} lastContact={lastContact} cadence={cadence} relationshipId={relationship.id} cadenceDays={relationship.contactCadenceDays} />
         <h3 className="pt-2 text-sm font-semibold text-stone-700">History</h3>
         {history.length ? (
           <>

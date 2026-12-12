@@ -30,6 +30,11 @@ export function applyHomeOpportunityFeedback(
   if (!["done", "dismiss", "not-important", "incorrect"].includes(decision)) throw new Error("Unsupported attention response.");
   const current = selectHomeOpportunities([person], userLabel, 1, today)[0];
   if (!current || token !== homeOpportunityToken(person, current)) throw new Error("This attention item changed or was already handled.");
+  if (current.kind === "birthday") {
+    if (decision!=="dismiss") throw Error("A birthday only supports dismissal.");
+    return {...person,dismissedConnectionSubjects:[...(person.dismissedConnectionSubjects ?? []),
+      {kind:"opportunity",scope:"home",description:current.basisId,sourceIds:current.evidence.map(s=>s.id),dismissedAt:now.toISOString()}]};
+  }
   if (current.kind === "role-update") {
     if (decision !== "dismiss") throw new Error("A role update only supports dismissal.");
     return {...person,updatedAt:now.toISOString(),sources:person.sources.map(s=>s.id===current.basisId ? {...s,roleUpdateDismissed:true as const} : s)};
@@ -105,6 +110,11 @@ export function applyHomeDismissalFollowup(person: RelationshipRecord, receipt: 
       throw new Error("This neutral dismissal is no longer available.");
     }
     restored = {...person, dismissedConnectionSubjects: dismissed.slice(0,-1)};
+  } else if (receipt.kind==="birthday" && followup==="undo") {
+    const dismissed=person.dismissedConnectionSubjects ?? [];
+    const last=dismissed.at(-1);
+    if (last?.scope!=="home" || last.kind!=="opportunity" || !last.description.startsWith("birthday:")) throw Error("This birthday dismissal changed.");
+    restored={...person,dismissedConnectionSubjects:dismissed.slice(0,-1)};
   } else if (receipt.kind === "cadence") {
     if (followup !== "undo" || !person.dismissedCadenceCycle) throw new Error("This catch-up dismissal has changed.");
     restored = {...person};
