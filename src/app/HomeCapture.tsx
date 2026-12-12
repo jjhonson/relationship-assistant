@@ -48,7 +48,7 @@ function AttachmentThumbnail({file}: {file:File}) {
   return <img ref={image} alt="Attached image preview" className="size-16 shrink-0 rounded-lg border border-stone-200 bg-white object-contain" />;
 }
 
-type Turn = {planOffer?:SavedPlanOffer;earlier?:EarlierMoment; user:string; message:string; href?:string; answer?:PersonEntryAnswer; personId?:string};
+type Turn = {draftScope?:string;planOffer?:SavedPlanOffer;earlier?:EarlierMoment; user:string; message:string; href?:string; answer?:PersonEntryAnswer; personId?:string};
 export type ComposerHandle = { rememberNote: () => void; draftStatement: (draft: StatementDraft) => void; draftHomeCity: () => void; start: (starter: Starter) => void; unfinished: () => boolean; task: string };
 const prompts: Record<Starter, string> = {
   "Add someone": "Enter their name",
@@ -64,7 +64,7 @@ const kinds: Array<{ value: "conversation" | "note" | "moment"; label: string }>
 
 /** One Save, one concrete question only if the meaning needs clarification. */
 export default function HomeCapture({
-  people, contextRelationshipId: originPersonId, moments = false, compact = false, captureAvailable = true, questionAvailable = false, networkQuestionAvailable = false, focused, originLabel, onEngage, onFinish, onInspect, ref,
+  people, contextRelationshipId: originPersonId, moments = false, compact = false, captureAvailable = true, questionAvailable = false, networkQuestionAvailable = false, focused, originLabel, onRemembered, onEngage, onFinish, onInspect, ref,
 }: {
   people: HomePersonChoice[];
   contextRelationshipId?: string;
@@ -76,6 +76,7 @@ export default function HomeCapture({
   focused: boolean;
   originLabel: string;
   onEngage: () => void;
+  onRemembered: () => void;
   onFinish: () => void;
   onInspect: (href: string) => void;
   ref: Ref<ComposerHandle>;
@@ -161,7 +162,7 @@ export default function HomeCapture({
   }, [focused, saving, importing, clarification]);
 
   function remember(user:string,message:string,href?:string,answer?:PersonEntryAnswer,earlier?:EarlierMoment,planOffer?:SavedPlanOffer) {
-    setHistory(previous=>[...previous.slice(-5),{user,message,href,answer,earlier,planOffer,personId:contextRelationshipId}]);
+    setHistory(previous=>[...previous.slice(-5),{user,message,href,answer,earlier,planOffer,draftScope:answer?.connections ? crypto.randomUUID() : undefined,personId:contextRelationshipId}]);
   }
   function changeText(next: string) {
     setContactReview(null);
@@ -299,7 +300,7 @@ export default function HomeCapture({
         const scope = draftPerson ?? (contextRelationshipId ? {id:contextRelationshipId,label:contextPersonLabel} : null);
         const destination = await rememberWords(text, submissionRef.current, scope);
         changeText("");
-        onFinish();
+        onRemembered();
         router.push(destination);
       } catch {
         setError("Save could not be confirmed. Check the person and retry with your draft.");
@@ -320,7 +321,7 @@ export default function HomeCapture({
           remember("My wording", "Saved your wording.", href);
           setStatement(undefined);
           changeText("");
-          router.refresh();
+          // The write already revalidates the layout and returns the current receipt.
         } catch {
           setError("The change could not be confirmed. Your draft is here. Check the saved record before trying again.");
         } finally { sending.current = false; }
@@ -472,13 +473,22 @@ export default function HomeCapture({
   }));
 
   const connectionTurn = history.at(-1);
+  if(focused && connectionTurn?.answer?.paragraphs && connectionTurn.href?.includes("?prepare=1")) return <section className="ra-task-page ra-result">
+    <button className="ra-back" onClick={onFinish}>‹ Return to {originLabel}</button>
+    <p className="ra-caption">Conversation briefing</p>
+    <h1 className="ra-display">Prepare with {people.find(p=>connectionTurn.href?.startsWith("/relationships/"+encodeURIComponent(p.id)+"?"))?.label ?? "this person"}</h1>
+    <div className="ra-agent-turn" onClickCapture={e=>{const link=e.target instanceof Element && e.target.closest("a");if(link && !e.metaKey && !e.ctrlKey && !e.shiftKey)onInspect(link.href);}}>
+      <AnswerSources answer={connectionTurn.answer} personId={connectionTurn.personId}/>
+      <Link className="ra-action-link" href={connectionTurn.href}>View record</Link>
+    </div>
+  </section>;
   if (focused && connectionTurn?.answer?.connections?.length) return <section className="ra-task-page ra-result" onClickCapture={event=>{
     const link=event.target instanceof Element && event.target.closest("a");
     if(link && !event.metaKey && !event.ctrlKey && !event.shiftKey)onInspect(link.href);
   }}>
     <button className="ra-back" onClick={onFinish}>‹ Return to {originLabel}</button>
     <p className="ra-quote">{connectionTurn.user}</p><h1 className="ra-display">{connectionTurn.answer.connections.length} people came to mind.</h1>
-    <div className="ra-agent-turn"><AnswerSources answer={connectionTurn.answer} scope={inputId+"-"+history.length}/></div>
+    <div className="ra-agent-turn"><AnswerSources answer={connectionTurn.answer} scope={connectionTurn.draftScope}/></div>
     <button className="ra-inline-link" onClick={()=>setHistory([])}>Ask another question</button>
   </section>;
 

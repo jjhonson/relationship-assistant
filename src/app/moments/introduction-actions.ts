@@ -16,6 +16,12 @@ export async function reviewIntroduction(a:SourceChoice,b:SourceChoice,approved:
   const handle=await newFictionalReview<Pair>("introduction",{a,b,basis:result.basis});
   return {sides:result.sides,handle};
 }
+export async function resumeIntroduction(handle:string) {
+  const {value,check}=await getFictionalReview<Pair>("introduction",handle);
+  const result=possibleIntroduction(await listRelationships(),value.a,value.b,relationshipToday());
+  check();
+  return result?.basis===value.basis ? {sides:result.sides,handle} : null;
+}
 export async function dismissIntroduction(handle:string) {
   const {value,check}=await getFictionalReview<Pair>("introduction",handle);
   await declineIntroduction(value.a,value.b,value.basis,check);

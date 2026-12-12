@@ -5,6 +5,7 @@ import { usePathname, useRouter } from "next/navigation";
 import Link from "next/link";
 import InterfaceIcon from "./InterfaceIcon";
 import {DraftProvider} from "./ConnectionPeople";
+import JourneyReturn from "./JourneyReturn";
 import WorkspaceNavigation from "./WorkspaceNavigation";
 import HomeCapture, { type ComposerHandle } from "./HomeCapture";
 import type { HomePersonChoice } from "@/lib/home-identity";
@@ -93,7 +94,7 @@ export default function ConversationEntry({ children, people, footer, personal, 
 
   return <DraftProvider><div className="ra-shell">
     <WorkspaceNavigation personal={personal} onDestination={() => { if (active) close(active); }}/>
-    <div className="ra-workspace">
+    <JourneyReturn>
       <header className="ra-topbar"><Link className="ra-top-name" href="/"><InterfaceIcon name="layers"/>Relationship Agent</Link>
         <div>{supported && !focused && <button onClick={() => {composers.current.get(fresh.id)?.rememberNote(); engage({...fresh, task:"Remember"});}}>＋ Remember</button>}
         <Link href="/settings" aria-label="Settings" className="ra-settings-link"><InterfaceIcon name="settings"/></Link></div>
@@ -105,6 +106,7 @@ export default function ConversationEntry({ children, people, footer, personal, 
           return <div className={focused ? "ra-dialogue-focused" : "ra-entry-dock"} key={session.id} hidden={!visible || (!focused && path !== "/")}>
             <HomeCapture {...capabilities} people={people} contextRelationshipId={session.personId}
               moments={session.path === "/moments" && session.task !== "Remember"} compact={!focused || !visible} focused={focused && visible}
+              onRemembered={()=>{setSessions(all=>all.filter(s=>s.id!==session.id));setActive(null);}}
               originLabel={session.label} onEngage={() => engage(session)} onFinish={finish}
               onInspect={href => close(session, new URL(href, window.location.href).pathname)}
               ref={handle => { if (handle) composers.current.set(session.id, handle); else composers.current.delete(session.id); }} />
@@ -125,6 +127,6 @@ export default function ConversationEntry({ children, people, footer, personal, 
         </div>
       </main>
       {!focused && footer}
-    </div>
+    </JourneyReturn>
   </div></DraftProvider>;
 }

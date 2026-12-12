@@ -126,7 +126,7 @@ export default function HomeAttentionSection({items,showQuiet}:{items:AttentionI
         <p>{item.reason}</p>
         {item.people && <ConnectionPeople people={item.people} scope={item.token}/>}
         {item.kind!=="plan-connection" && <><Link className="ra-action-link" href={"/relationships/"+encodeURIComponent(item.personId)}>View {item.personLabel}</Link>
-          <PrivateDraft draftKey={item.token} label={item.personLabel} initial={item.kind==="birthday" ? "Happy birthday, "+item.personLabel.split(" ")[0]+"!" : "Hi "+item.personLabel.split(" ")[0]+", I was thinking of you. How have you been?"}/></>}
+          <PrivateDraft draftKey={item.token} label={item.personLabel} initial={item.kind==="birthday" ? "Happy birthday, "+item.personLabel.split(" ")[0]+"!" : item.kind==="cadence" && item.topic.includes("?") ? "Hi "+item.personLabel.split(" ")[0]+", "+item.topic.charAt(0).toLowerCase()+item.topic.slice(1) : "Hi "+item.personLabel.split(" ")[0]+", I was thinking of you. How have you been?"}/></>}
         <Explanation item={item}/>
         <Link className="ra-inline-link" href={"/relationships/"+encodeURIComponent(item.personId)+"?prepare=1#preparation"}>Prepare a conversation</Link>
         {item.kind==="cadence" && <Link className="ra-inline-link" href={"/relationships/"+encodeURIComponent(item.personId)+"?review=cadence#history-heading"}>Adjust contact cadence</Link>}

@@ -477,3 +477,9 @@ body {
 .ra-result .ra-agent-turn {background:transparent;border:0;padding:0;}
 .ra-detail-heading {align-items:flex-start;}
 .ra-saved .ra-small-primary {padding:.6rem 1.5rem;}
+.ra-journey-return {order:1;padding:.45rem clamp(1rem,3vw,2rem);font-size:.85rem;color:var(--ra-secondary);}
+.ra-workspace>.ra-content {order:2;}
+.ra-workspace>.ra-footer {order:3;}
+.ra-intro-pair {display:grid;gap:1rem;border-block:1px solid var(--ra-divider);padding-block:.8rem;}
+.ra-intro-pair article>* {margin-bottom:.45rem;}
+@media(min-width:700px){.ra-intro-pair {grid-template-columns:1fr 1fr;}}

@@ -25,7 +25,9 @@ export default async function HomePage(){
           reason={personLabel+" · "+parts.weekday+" · "+parts.time}/>;
       })}
       {items.map(item=><AttentionRow key={item.token} href={"/home/opportunity/"+encodeURIComponent(item.token)}
-        title={item.topic} reason={item.reason} icon={<span className={"ra-activity-icon ra-kind-"+item.kind}><InterfaceIcon name={icons[item.kind]}/></span>}/>)}
+        title={item.kind==="birthday" ? item.personLabel+"’s birthday" : item.kind==="cadence" ? "Catch up with "+item.personLabel :
+          item.kind==="commitment" ? item.personLabel+" · "+item.topic : item.topic}
+        reason={item.kind==="cadence" ? item.topic : item.kind==="birthday" ? item.topic+" · "+item.reason : item.reason} icon={<span className={"ra-activity-icon ra-kind-"+item.kind}><InterfaceIcon name={icons[item.kind]}/></span>}/>)}
       {discovery && <AttentionRow href="/relationships/discovery?from=home" icon={<span className="ra-activity-icon ra-kind-cadence"><InterfaceIcon name="compass"/></span>}
         title={"Get to know "+discovery.name} reason="Someone you mentioned meeting in a recent note."/>}
       {intro && <AttentionRow href="/home/introduction" icon={<span className="ra-activity-icon ra-kind-connection"><InterfaceIcon name="family"/></span>}
