@@ -12,5 +12,5 @@ export function authoredNoteEligible(value: string) {
 
 // Only prefill an editable label. The owner chooses the record on the receipt.
 export function encounterLabel(note: string) {
-  return /^(?:Yesterday |Today )?(?:I )?(?:met|spoke with|talked to|saw)\s+([\p{Lu}][\p{L}\p{M}'’-]*(?: [\p{Lu}][\p{L}\p{M}'’-]*){0,3})(?=[\s,.!]|$)/u.exec(note)?.[1] ?? "";
+  return /^(?:Yesterday |Today )?(?:I )?(?:[Mm]et|[Ss]poke with|[Tt]alked to|[Ss]aw)\s+([\p{Lu}][\p{L}\p{M}'’-]*(?: [\p{Lu}][\p{L}\p{M}'’-]*){0,3})(?=[\s,.!]|$)/u.exec(note)?.[1] ?? "";
 }
