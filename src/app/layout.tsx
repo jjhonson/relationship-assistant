@@ -34,7 +34,7 @@ export default async function RootLayout({ children }: { children: React.ReactNo
         <ConversationEntry greeting={greeting} personal={datasetMode === "personal"} people={people} captureAvailable={captureAvailable}
           questionAvailable={questionAvailable} networkQuestionAvailable={networkQuestionAvailable} footer={
             <footer className="ra-footer">
-              
+
               <details className="text-xs leading-relaxed text-stone-500">
                 <summary className="cursor-pointer hover:text-stone-800">Memory &amp; privacy</summary>
                 {!captureAvailable && <p>General AI and image interpretation are unavailable offline.</p>}

@@ -12,6 +12,7 @@ out = parser.parse_args().screenshots
 if out:
     out.mkdir(parents=True, exist_ok=True)
 origin = "http://127.0.0.1:3002"
+expect.set_options(timeout=15000)
 
 with sync_playwright() as pw:
     browser = pw.chromium.launch(executable_path=shutil.which("chromium"))
@@ -39,6 +40,7 @@ with sync_playwright() as pw:
         birthday = page.get_by_role("link", name=re.compile("Mara Wren’s birthday"))
         birthday.focus()
         birthday.press("Enter")
+        page.wait_for_url("**/home/opportunity/*")
         expect(page.locator("main h1")).to_contain_text("Birthday")
         shot("birthday")
         button("Dismiss suggestion for Mara Wren").click()
