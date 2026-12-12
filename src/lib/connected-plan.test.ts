@@ -54,3 +54,17 @@ it.each([20,100,250])("visits %i people once and judges one candidate",count=>{
   people.push(lisbonGuide(now));
   expect(selectPlanConnection([plan()],people,today).work).toEqual({people:count,judgments:1});
 });
+
+it("binds grouped feedback to all distinct people and their current evidence",async()=>{
+  const {selectHomePlanConnections}=await import("./connected-plan");
+  const {connectedContextFixture}=await import("../../fixtures/connected-context");
+  const people=connectedContextFixture(now).relationships;
+  const m={...plan(),description:"I'm organizing a neighborhood seed exchange."};
+  const project=()=>selectHomePlanConnections([m],people,today).item;
+  const item=project()!;
+  expect(item.people?.map(p=>p.label).sort()).toEqual(["Inez Hart","Sylva Reed"]);
+  m.homePlan.feedback={basis:item.basisId,day:today,decision:"not-relevant"};
+  expect(project()).toBeNull();
+  people.find(p=>p.personLabel==="Sylva Reed")!.durableFacts=[];
+  expect(project()?.people?.map(p=>p.label)).toEqual(["Inez Hart"]);
+});

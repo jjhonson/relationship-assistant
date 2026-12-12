@@ -21,7 +21,7 @@ import { composerSubmissionAvailable } from "@/lib/composer-availability";
 import { meetingHeaderDay, recentAssumedMeetingDay, parseMeetingExport } from "@/lib/meeting-export";
 
 import AnswerSources from "./AnswerSources";
-import { type Starter, starterFor, personalNote, addPattern, prepPattern, integrationTerm, type DialogueContext } from "@/lib/dialogue-intents";
+import { connectionRequest, type Starter, starterFor, personalNote, addPattern, prepPattern, integrationTerm, type DialogueContext } from "@/lib/dialogue-intents";
 import { reportsRoleAcceptance } from "@/lib/meeting-observations";
 import { dialogueInputLabel } from "@/lib/dialogue-input-label";
 import { extractAttributedTurns } from "@/lib/meeting-observations";
@@ -120,7 +120,7 @@ export default function HomeCapture({
   const granolaRequest = !originPersonId && !moments && !photo && !importedTextFile && !clarification &&
     !contactReview && /^import (?:a |my )?granola (?:conversation|meeting)[.!]?$/i.test(text.trim());
   const localTurn = networkQuestionAvailable && !photo && (!importedTextFile || canResolveMeeting || !!clarification) && (moments || !!dialogue.awaiting || !!dialogue.household || (!!contextRelationshipId && (!!householdStatement(text) || !!localContactProposal(text,contextPersonLabel) || !!contactReview)) || !!dialogue.network ||
-    reportsRoleAcceptance(text) || canResolveMeeting || !!clarification || !!starterFor(text) || personalNote.test(text) || addPattern.test(text) || prepPattern.test(text) || integrationTerm.test(text) || /^my moment:/i.test(text));
+    connectionRequest.test(text.trim()) || reportsRoleAcceptance(text) || canResolveMeeting || !!clarification || !!starterFor(text) || personalNote.test(text) || addPattern.test(text) || prepPattern.test(text) || integrationTerm.test(text) || /^my moment:/i.test(text));
   const canSubmit = granolaRequest || localTurn || composerSubmissionAvailable({text,captureAvailable,questionAvailable,networkQuestionAvailable,
     hasContext:!!contextRelationshipId,hasPhoto:!!photo,importedTextFile});
   const canRemember = !moments && !photo && !clarification && !contactReview && !importedTextFile &&

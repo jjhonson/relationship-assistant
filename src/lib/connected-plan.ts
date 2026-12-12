@@ -1,3 +1,4 @@
+import {rankConnectionGroup, connectionPerson} from "./connection-group";
 import { connectionDigest, interpretTrigger, localJudgment, resolveJudgment, retrieveConnections, type Candidate, type Judgment, type JudgmentPerson } from "./connection-judgment";
 import type { PersonalMoment } from "./personal-moment";
 import type { HomeOpportunity } from "./home-view";
@@ -25,7 +26,7 @@ export function eligiblePlanDay(day: string, today: string) {
 type PlanMoment = Pick<PersonalMoment,"id"|"description"|"createdAt"|"homePlan">;
 
 export function selectPlanConnection<T extends PlanMoment>(moments:readonly T[],people:JudgmentPerson[],today:string,
-  judge:(rows:Candidate[])=>Judgment=localJudgment):{item:HomeOpportunity|null;work:{people:number;judgments:number}} {
+  judge:(rows:Candidate[])=>Judgment=localJudgment, grouped=false):{item:HomeOpportunity|null;work:{people:number;judgments:number}} {
   const work={people:0,judgments:0};
   const quiet={item:null,work};
   const moment=moments.findLast(m=>m.homePlan && eligiblePlanDay(m.homePlan.day,today));
@@ -35,12 +36,13 @@ export function selectPlanConnection<T extends PlanMoment>(moments:readonly T[],
   work.people=retrieved.people;
   work.judgments=retrieved.candidates.length;
   if (!work.judgments || retrieved.overflow) return quiet;
-  const claim=resolveJudgment(retrieved.candidates,judge(retrieved.candidates));
+  const group=grouped ? rankConnectionGroup(retrieved.candidates) : [];
+  const claim=grouped ? group[0] : resolveJudgment(retrieved.candidates,judge(retrieved.candidates));
   if (!claim) return quiet;
-  const basis=connectionDigest([moment.id,moment.description,moment.homePlan.day,claim.ref]);
+  const basis=connectionDigest([moment.id,moment.description,moment.homePlan.day,...(group.length ? group.map(c=>c.ref) : [claim.ref])]);
   const previous=connectionDigest([moment.description,moment.homePlan.day,claim.personId,claim.value]);
   const feedback=moment.homePlan.feedback;
-  if (feedback && [previous,basis].includes(feedback.basis) && (feedback.decision!=="later" ||
+  if (feedback && (feedback.basis===basis || group.length<=1 && feedback.basis===previous) && (feedback.decision!=="later" ||
       Date.parse(today)-Date.parse(feedback.day)<3*dayMs)) return quiet;
   const place=trigger.destination?.replace(/\b\p{L}/gu,ch=>ch.toUpperCase());
   const teaching=claim.overlap.includes("instruction") && claim.overlap.includes("listening");
@@ -49,8 +51,13 @@ export function selectPlanConnection<T extends PlanMoment>(moments:readonly T[],
     ? "Their work mapping step-free tram routes could help you plan your visit."
     : claim.personLabel+" "+claim.value.charAt(0).toLowerCase()+claim.value.slice(1).replace(/[.!]$/,"")+". For your "+(place?"visit":"upcoming plan")+", ask what worked and what they would change.";
   return {work,item:{kind:"plan-connection",id:moment.id,relationshipId:claim.personId,personLabel:claim.personLabel,basisId:basis,
-    observedAt:claim.day,topic,context,evidence:[
+    observedAt:claim.day,topic:group.length>1 ? "People for your upcoming plan" : topic,
+    context:group.length>1 ? moment.description : context,...(group.length ? {people:group.map(connectionPerson)} : {}),evidence:[
       {id:moment.id,label:moment.description+" · planned "+moment.homePlan.day,observedAt:captureLocalDay(moment.createdAt),href:"/moments#moment-"+encodeURIComponent(moment.id)},
       {id:claim.sourceId,label:claim.sourceLabel+" · "+claim.value,observedAt:claim.day,href:"/relationships/"+encodeURIComponent(claim.personId)+
         "?evidence="+encodeURIComponent(claim.sourceId)+"&claim="+encodeURIComponent("fact:"+claim.factId)+"#saved-evidence"}]}};
+}
+
+export function selectHomePlanConnections(moments:PlanMoment[],people:JudgmentPerson[],today:string) {
+  return selectPlanConnection(moments,people,today,localJudgment,true);
 }

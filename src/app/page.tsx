@@ -24,7 +24,7 @@ export default async function HomePage() {
           const person = byId.get(item.relationshipId);
           if (!person) return [];
           return [{personId:item.relationshipId,personLabel:item.personLabel,token:homeOpportunityToken(person,item),
-            kind:item.kind,topic:item.topic,reason:homeAttentionReason(item),
+            people:item.people,kind:item.kind,topic:item.topic,reason:homeAttentionReason(item),
             sources:homeAttentionSources(item)}];
         })} />
       </section>

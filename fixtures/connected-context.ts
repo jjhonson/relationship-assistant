@@ -31,7 +31,8 @@ export function connectedContextFixture(now=new Date()) {
     source.pastedObservations!.topics.push({topic,state});
     person.activeThreads.push({id:"need:"+person.id,topic,state,whyItMatters:"",nextChangeSignal:"",sourceIds:[source.id],lastObservedAt:source.observedAt});
   }
-  base.relationships.push(lisbonGuide(now),inez,mira);
+  const kit=experiencedPerson("Sylva Reed","Hosted a seed exchange for a neighborhood nursery",now);
+  base.relationships.push(lisbonGuide(now),inez,mira,kit);
   for (const person of base.relationships) person.contactCadenceDays=0;
   const capture = newCaptureEvent("I met Neri Lark for the first time at the print workshop. We want to practice together.",null,now);
   return {...base, captures:[capture]};

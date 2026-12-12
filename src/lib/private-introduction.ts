@@ -28,6 +28,18 @@ export function introductionOptions(people:RelationshipRecord[],today:string) {
       return need?[{personId:person.id,sourceId,label:person.personLabel+" · "+need.source.label+" · "+need.source.observedAt}]:[];
     });
   });
+  // Keep the earlier need choices first. A contributor may have a supported
+  // skill without having asked the owner for anything in return.
+  for (const person of people) {
+    if (person.disposition!=="Relationship worth managing" || person.personLabelAuthority==="inferred-unverified" ||
+        person.sources.length>256 || person.durableFacts.length>128) continue;
+    for (const source of person.sources) {
+      if (!source.pastedObservations || source.speakerAttribution || source.uncertainInteractionDate || source.assumedMeetingYear ||
+          !source.pastedObservations.facts.length || rows.some(r=>r.personId===person.id && r.sourceId===source.id)) continue;
+      rows.push({personId:person.id,sourceId:source.id,label:person.personLabel+" · "+source.label+" · "+source.observedAt});
+      if (rows.length>20) return [];
+    }
+  }
   return rows.length<=20?rows:[];
 }
 export function possibleIntroduction(people:RelationshipRecord[],a:SourceChoice,b:SourceChoice,today:string) {
@@ -36,20 +48,22 @@ export function possibleIntroduction(people:RelationshipRecord[],a:SourceChoice,
     const person=people.find(p=>p.id===choice.personId);
     if(!person || people.filter(p=>p.personLabel.toLowerCase()===person.personLabel.toLowerCase()).length!==1) return null;
     const request=selectedNeed(person,choice.sourceId,today);
-    return request && {person,...request};
+    const source=person.sources.find(s=>s.id===choice.sourceId);
+    return source ? {person,request,source} : null;
   });
   const [first,second]=sides;
   if(!first || !second) return null;
   const support=(from:NonNullable<typeof first>,to:NonNullable<typeof first>)=>{
-    const {candidates}=retrieveConnections(to.trigger,[from.person],today,from.source.id);
+    if (!to.request) return null;
+    const {candidates}=retrieveConnections(to.request.trigger,[from.person],today,from.source.id);
     return resolveJudgment(candidates,localJudgment(candidates));
   };
   const left=support(first,second),right=support(second,first);
-  if(!left || !right) return null;
-  const basis="intro-review:"+connectionDigest([left.ref,first.need.state,right.ref,second.need.state]);
+  if (!(left || right) || (first.request && !right) || (second.request && !left)) return null;
+  const basis="intro-review:"+connectionDigest([left?.ref ?? null,first.request?.need.state ?? null,right?.ref ?? null,second.request?.need.state ?? null]);
   if(first.person.dismissedConnectionSubjects?.some(d=>d.kind==="opportunity" && d.description===basis)) return null;
   return {basis,sides:[{record:first,claim:left},{record:second,claim:right}].map(({record,claim})=>({
-    personId:record.person.id,name:record.person.personLabel,need:record.need.state,experience:claim.value,
+    personId:record.person.id,name:record.person.personLabel,need:record.request?.need.state,experience:claim?.value,
     sourceId:record.source.id,sourceLabel:record.source.label,day:record.source.observedAt,
-    href:savedEvidenceHref(record.person.id,record.source.id,"fact:"+claim.factId)}))};
+    href:savedEvidenceHref(record.person.id,record.source.id,claim ? "fact:"+claim.factId : undefined)}))};
 }

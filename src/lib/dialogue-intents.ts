@@ -25,3 +25,5 @@ export const integrationTerm = /\b(?:post[- ](?:merger|acquisition) integration|
 export function clarifiedName(text:string) {
   return /^(?:I (?:meant|mean)|I was referring to) (.+?)[.!]?$/i.exec(text.trim())?.[1] ?? text.trim();
 }
+
+export const connectionRequest = /^who (?:could|can) help me (.{4,110})[?]$/i;

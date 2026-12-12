@@ -1,5 +1,7 @@
 "use client";
 
+import ConnectionPeople from "../ConnectionPeople";
+import type {ConnectionPerson} from "@/lib/connection-group";
 import InterfaceIcon from "../InterfaceIcon";
 import { respondToPlan } from "./plan-actions";
 import Link from "next/link";
@@ -10,7 +12,7 @@ import type { HomeDismissalReceipt, HomeDismissalFollowup } from "@/lib/home-opp
 
 type AttentionItem = {
   personId:string; personLabel:string; token:string; kind:"commitment"|"cadence"|"role-update"|"plan-connection";
-  topic:string; reason:string; sources:{id:string;label:string;href:string}[];
+  people?:ConnectionPerson[];topic:string; reason:string; sources:{id:string;label:string;href:string}[];
 };
 type Receipt = {personId:string;personLabel:string;value:HomeDismissalReceipt};
 
@@ -121,12 +123,13 @@ export default function HomeAttentionSection({items,showQuiet}:{items:AttentionI
         {visible.map(item=><li key={item.token} className={"ra-tile ra-attention-card "+(item.kind==="commitment"?"ra-attention-commitment":"ra-attention-cadence")}>
           <span className={"ra-activity-icon ra-kind-"+item.kind}><InterfaceIcon name={({"cadence":"chat","commitment":"history","role-update":"work","plan-connection":"link"} as const)[item.kind]} className="size-5"/></span>
           <div className="ra-attention-copy">
-            <Link className="ra-attention-person" href={"/relationships/"+encodeURIComponent(item.personId)}>{item.personLabel}</Link>
+            {(!item.people || item.people.length < 2) && <Link className="ra-attention-person" href={"/relationships/"+encodeURIComponent(item.personId)}>{item.personLabel}</Link>}
             <h3 className="ra-attention-title">{item.kind === "role-update" ? "You said you’d update " + item.personLabel + " if you accepted a new role." : item.topic}</h3>
             {item.kind === "role-update" && <p className="text-sm text-stone-600">You’ve since accepted one.</p>}
             {item.kind === "plan-connection" && <>
               <p className="text-sm">{item.reason}</p>
               <Link className="ra-inline-link underline" href={"/relationships/"+encodeURIComponent(item.personId)+"?prepare=1#preparation"}>Prepare a conversation</Link>
+              {item.people && <details><summary>People and private drafts</summary><ConnectionPeople people={item.people}/></details>}
               <details><summary>Review suggestion</summary>
                 <form action={respondToPlan.bind(null,item.token)} className="flex flex-wrap gap-3 text-sm">
                   <button name="decision" value="not-relevant">Not relevant</button><button name="decision" value="incorrect">Incorrect</button>

@@ -1,7 +1,9 @@
 import {authoredMoment} from "./authored-moment";
 import {connectedPreview,eligiblePlanDay} from "./connected-plan";
 import {newFictionalReview} from "./fictional-review";
-import { clarifiedName, addPattern, personalNote, prepPattern, starterFor, starterQuestions, type DialogueContext } from "./dialogue-intents";
+import {interpretTrigger,retrieveConnections} from "./connection-judgment";
+import {connectionPerson,rankConnectionGroup} from "./connection-group";
+import { connectionRequest, clarifiedName, addPattern, personalNote, prepPattern, starterFor, starterQuestions, type DialogueContext } from "./dialogue-intents";
 import { localAnswer, prepareConversation } from "./dialogue-recall";
 import { reportsRoleAcceptance } from "./meeting-observations";
 import { isPersonName } from "./framed-meeting";
@@ -37,6 +39,13 @@ export async function handleDialogueTurn(input:Input, people:RelationshipRecord[
   if (starter && (!input.moments || starter==="Remember something")) return continueWith(starterQuestions[starter],{awaiting:starter});
   if (/^(?:stop|skip|never mind|no thanks)[.!]?$/i.test(line)) return continueWith("Okay.",{});
   if (!person && !input.moments && (searching || !state?.awaiting)) {
+    const requested = connectedPreview() && connectionRequest.exec(line);
+    if (requested) {
+      const trigger=interpretTrigger("I want to "+requested[1]);
+      const pool=trigger && retrieveConnections(trigger,people,today);
+      const connections=pool && !pool.overflow ? rankConnectionGroup(pool.candidates).map(connectionPerson) : [];
+      return {...localAnswer(connections.length ? "These saved experiences relate to your request." : "I couldn't find enough relevant evidence."),connections};
+    }
     const result = networkDiscovery(line,people,today,state,localCityLookup);
     if (result) return result;
   }
