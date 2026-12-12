@@ -1,8 +1,8 @@
 "use client";
 
-import ConnectionPeople from "../ConnectionPeople";
+import PersonAvatar from "../PersonAvatar";
+import ConnectionPeople, {PrivateDraft} from "../ConnectionPeople";
 import type {ConnectionPerson} from "@/lib/connection-group";
-import InterfaceIcon from "../InterfaceIcon";
 import { respondToPlan } from "./plan-actions";
 import Link from "next/link";
 import { useEffect, useId, useRef, useState, useTransition } from "react";
@@ -119,33 +119,26 @@ export default function HomeAttentionSection({items,showQuiet}:{items:AttentionI
   const visible=items;
   return (
     <div className="ra-attention-section" aria-busy={pending}>
-      {visible.length>0?<ul className="ra-attention-list">
-        {visible.map(item=><li key={item.token} className={"ra-tile ra-attention-card "+(item.kind==="commitment"?"ra-attention-commitment":"ra-attention-cadence")}>
-          <span className={"ra-activity-icon ra-kind-"+item.kind}><InterfaceIcon name={({"birthday":"cake","cadence":"chat","commitment":"history","role-update":"work","plan-connection":"link"} as const)[item.kind]} className="size-5"/></span>
-          <div className="ra-attention-copy">
-            {(!item.people || item.people.length < 2) && <Link className="ra-attention-person" href={"/relationships/"+encodeURIComponent(item.personId)}>{item.personLabel}</Link>}
-            <h3 className="ra-attention-title">{item.kind === "role-update" ? "You said you’d update " + item.personLabel + " if you accepted a new role." : item.topic}</h3>
-            {item.kind === "cadence" && <Link className="ra-inline-link underline" href={"/relationships/"+encodeURIComponent(item.personId)+"?review=cadence#history-heading"}>Adjust contact cadence</Link>}
-            {item.kind === "role-update" && <p className="text-sm text-stone-600">You’ve since accepted one.</p>}
-            {item.kind === "plan-connection" && <>
-              <p className="text-sm">{item.reason}</p>
-              <Link className="ra-inline-link underline" href={"/relationships/"+encodeURIComponent(item.personId)+"?prepare=1#preparation"}>Prepare a conversation</Link>
-              {item.people && <details><summary>People and private drafts</summary><ConnectionPeople people={item.people}/></details>}
-              <details><summary>Review suggestion</summary>
-                <form action={respondToPlan.bind(null,item.token)} className="flex flex-wrap gap-3 text-sm">
-                  <button name="decision" value="not-relevant">Not relevant</button><button name="decision" value="incorrect">Incorrect</button>
-                  <button name="decision" value="later">Later in 3 days</button><button name="decision" value="acted">I acted on this</button>
-                </form></details></>}
-          </div>
-          <div className="ra-attention-tools">
-            <Explanation item={item}/>
-            {item.kind==="commitment"&&<button type="button" className="ra-attention-done" disabled={pending} onClick={()=>respond(item,"done")}
-              aria-label={"Mark commitment for "+item.personLabel+" done"}><span aria-hidden="true">✓</span> Done</button>}
-            {item.kind!=="plan-connection" && <button type="button" className="ra-attention-icon" aria-label={"Dismiss suggestion for "+item.personLabel}
-              title="Dismiss" disabled={pending} onClick={()=>respond(item,"dismiss")}><span aria-hidden="true">×</span></button>}
-          </div>
-        </li>)}
-      </ul>:showQuiet && <p className="ra-quiet-state">Nothing worth suggesting yet.</p>}
+      {visible.map(item=><article className="ra-opportunity-detail" key={item.token}>
+        <header className="ra-detail-heading"><PersonAvatar id={item.personId} name={item.personLabel}/>
+          <div><p className="ra-caption">{item.kind==="plan-connection" ? "People for your plan" : item.personLabel}</p>
+          <h1>{item.topic}</h1></div></header>
+        <p>{item.reason}</p>
+        {item.people && <><h2>{item.people.length} {item.people.length===1?"person":"people"} came to mind.</h2><ConnectionPeople people={item.people}/></>}
+        {item.kind!=="plan-connection" && <><Link className="ra-action-link" href={"/relationships/"+encodeURIComponent(item.personId)}>View {item.personLabel}</Link>
+          <PrivateDraft label={item.personLabel} initial={item.kind==="birthday" ? "Happy birthday, "+item.personLabel.split(" ")[0]+"!" : "Hi "+item.personLabel.split(" ")[0]+", I was thinking of you. How have you been?"}/></>}
+        <Explanation item={item}/>
+        <Link className="ra-inline-link" href={"/relationships/"+encodeURIComponent(item.personId)+"?prepare=1#preparation"}>Prepare a conversation</Link>
+        {item.kind==="cadence" && <Link className="ra-inline-link" href={"/relationships/"+encodeURIComponent(item.personId)+"?review=cadence#history-heading"}>Adjust contact cadence</Link>}
+        {item.kind==="plan-connection" ? <form action={respondToPlan.bind(null,item.token)} className="ra-task-actions">
+          <button name="decision" value="later">Later in 3 days</button><details><summary>Review suggestion</summary>
+            <button name="decision" value="not-relevant">Not relevant</button> · <button name="decision" value="incorrect">Incorrect</button> · <button name="decision" value="acted">I acted on this</button></details></form> :
+          <div className="ra-task-actions">
+            {item.kind==="commitment" && <button disabled={pending} onClick={()=>respond(item,"done")}>Mark commitment for {item.personLabel} done</button>}
+            <button disabled={pending} onClick={()=>respond(item,"dismiss")} aria-label={"Dismiss suggestion for "+item.personLabel}>Dismiss suggestion</button>
+          </div>}
+      </article>)}
+      {!visible.length && showQuiet && <p>Nothing worth suggesting yet.</p>}
       {receipt&&<div ref={receiptRegion} tabIndex={-1} role="region" aria-label="Dismissal receipt" className="ra-attention-receipt">
         <div className="ra-attention-receipt-row">
           <span role="status">Dismissed · {receipt.personLabel}</span>

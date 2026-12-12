@@ -49,7 +49,7 @@ function AttachmentThumbnail({file}: {file:File}) {
 }
 
 type Turn = {planOffer?:SavedPlanOffer;earlier?:EarlierMoment; user:string; message:string; href?:string; answer?:PersonEntryAnswer; personId?:string};
-export type ComposerHandle = { draftStatement: (draft: StatementDraft) => void; draftHomeCity: () => void; start: (starter: Starter) => void; unfinished: () => boolean; task: string };
+export type ComposerHandle = { rememberNote: () => void; draftStatement: (draft: StatementDraft) => void; draftHomeCity: () => void; start: (starter: Starter) => void; unfinished: () => boolean; task: string };
 const prompts: Record<Starter, string> = {
   "Add someone": "Enter their name",
   "Prepare for a conversation": "Who are you meeting?",
@@ -84,6 +84,7 @@ export default function HomeCapture({
   const inputId = useId();
   const [dialogue,setDialogue] = useState<DialogueContext>({});
   const [history,setHistory] = useState<Turn[]>([]);
+  const [explicitRemember,setExplicitRemember] = useState(false);
   const [statement,setStatement] = useState<StatementDraft>();
   const [momentUrl,setMomentUrl] = useState("");
   const [useRoleForHome,setUseRoleForHome] = useState(false);
@@ -128,7 +129,7 @@ export default function HomeCapture({
     hasContext:!!contextRelationshipId,hasPhoto:!!photo,importedTextFile});
   const canRemember = !moments && !photo && !clarification && !contactReview && !importedTextFile &&
     !pasted.current && !dialogue.awaiting && !dialogue.network && authoredNoteEligible(text);
-  const rememberByDefault = !canSubmit && canRemember;
+  const rememberByDefault = (!canSubmit || explicitRemember) && canRemember;
   const networkOnly = !captureAvailable && networkQuestionAvailable;
   const unavailableMessage = networkOnly
     ? "Local tools are available. General AI extraction and image interpretation are unavailable."
@@ -145,12 +146,12 @@ export default function HomeCapture({
 
   const lastWord = text.trim().split(/\s+/).at(-1);
   const inlineReference = moments && !photo && !importedTextFile && validSourceReference(lastWord) ? lastWord : "";
-  const task = statement ? statementPrompt(statement) : dialogue.awaiting ?? (dialogue.network ? "Network search" : currentPersonLabel || originLabel);
-  const prompt = statement ? statementPrompt(statement) : clarification?.question ?? (contactReview ? "Review the contact changes" :
+  const task = explicitRemember ? "Remember" : statement ? statementPrompt(statement) : dialogue.awaiting ?? (dialogue.network ? "Network search" : currentPersonLabel || originLabel);
+  const prompt = explicitRemember ? (currentPersonLabel ? "Something about "+currentPersonLabel+"…" : "Someone you met, something that happened…") : statement ? statementPrompt(statement) : clarification?.question ?? (contactReview ? "Review the contact changes" :
     dialogue.awaiting ? prompts[dialogue.awaiting] :
     dialogue.introductionSource ? "How did you meet?" : dialogue.offeredGmail ? "Would you like to review Gmail?" :
     currentPersonLabel ? "Ask or update · " + currentPersonLabel :
-    moments ? "What would you like me to remember?" : "Ask or tell me something…");
+    moments ? "What would you like me to remember?" : "Someone you met, something that happened…");
   useEffect(() => {
     if (!focused || saving || importing) return;
     const field = clarification && formRef.current?.querySelector<HTMLElement>("select, input");
@@ -298,8 +299,8 @@ export default function HomeCapture({
         const scope = draftPerson ?? (contextRelationshipId ? {id:contextRelationshipId,label:contextPersonLabel} : null);
         const destination = await rememberWords(text, submissionRef.current, scope);
         changeText("");
-        remember("Remember my note", "Saved your original words.", destination);
-        router.refresh();
+        onInspect(destination);
+        router.push(destination);
       } catch {
         setError("Save could not be confirmed. Check the person and retry with your draft.");
       } finally { sending.current = false; }
@@ -439,7 +440,7 @@ export default function HomeCapture({
               ? {personId:contextRelationshipId, personLabel:contextPersonLabel} : {}));
             const link = "gmailHref" in result ? result.gmailHref : "personHref" in result ? result.personHref : undefined;
             const plainRecall = /^(?:what|when|who|where) (?:is|was|are|were) their (?:spouse[’']s name|birthday|email|home|job title|interests)\?$/i.test(text.trim());
-            remember(userLabel(result.evidence.length > 0 || plainRecall || (!!contextRelationshipId && text.trim().endsWith("?")), false, !!next && typeof next === "object" && "household" in next && !!next.household), result.message, typeof link === "string" ? link : undefined, result);
+            remember(result.connections && !pasted.current && !importedTextFile ? text.trim() : userLabel(result.evidence.length > 0 || plainRecall || (!!contextRelationshipId && text.trim().endsWith("?")), false, !!next && typeof next === "object" && "household" in next && !!next.household), result.message, typeof link === "string" ? link : undefined, result);
             setDraftPerson(undefined);
             pasted.current = false;
             setText(""); setTextRange(null); setImportNotice(""); setImportedTextFile(false); submissionRef.current=null;
@@ -462,12 +463,24 @@ export default function HomeCapture({
   }
 
   useImperativeHandle(ref, () => ({
+    rememberNote: () => setExplicitRemember(true),
     draftStatement: draft => { if (moments) { setStatement(draft); changeText(draft.mode === "revise" ? draft.description : ""); } },
     draftHomeCity: () => { if (originPersonId && !text) changeText("Home location: "); },
     start: starter => send(starter, true), task,
     unfinished: () => !!(saving || importing || statement || text || photo || clarification || contactReview || momentUrl ||
       considerMoment || dialogue.household || dialogue.awaiting || dialogue.introductionSource || dialogue.offeredGmail),
   }));
+
+  const connectionTurn = history.at(-1);
+  if (focused && connectionTurn?.answer?.connections?.length) return <section className="ra-task-page ra-result" onClickCapture={event=>{
+    const link=event.target instanceof Element && event.target.closest("a");
+    if(link && !event.metaKey && !event.ctrlKey && !event.shiftKey)onInspect(link.href);
+  }}>
+    <button className="ra-back" onClick={onFinish}>‹ Return to {originLabel}</button>
+    <p className="ra-quote">{connectionTurn.user}</p><h1 className="ra-display">{connectionTurn.answer.connections.length} people came to mind.</h1>
+    <div className="ra-agent-turn"><AnswerSources answer={connectionTurn.answer}/></div>
+    <button className="ra-inline-link" onClick={()=>setHistory([])}>Ask another question</button>
+  </section>;
 
   return (
     <section aria-label={currentPersonLabel ? "Remember something about " + currentPersonLabel : "Remember something"}
@@ -493,7 +506,7 @@ export default function HomeCapture({
           <p className="ra-user-turn"><strong>You</strong> {item.user}</p>
           <div className="ra-agent-turn"><strong>Assistant</strong> {item.answer?.paragraphs ? null : item.message} {item.href && <Link href={item.href} className="ra-inline-link underline">{item.href.startsWith("/moments?saved=")?"View saved moment":"View record"}</Link>}{item.planOffer && <SavedPlanReview offer={item.planOffer}/>} {item.earlier && <RelatedMomentNotice earlier={item.earlier}/>} {item.answer && <AnswerSources answer={item.answer} personId={item.personId}/>}</div></li>)}
       </ol>}
-      {focused && originPersonId && !history.length && <p className="ra-scoped-hint">
+      {focused && !explicitRemember && originPersonId && !history.length && <p className="ra-scoped-hint">
         Ask about a saved memory or update contact details. Try “Email: name@example.test” or “Title: Studio Director”.
         {!captureAvailable && " Free-form AI edits are unavailable offline."}
       </p>}

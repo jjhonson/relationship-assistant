@@ -2,8 +2,6 @@ import LocalEvaluation from "./LocalEvaluation";
 import { evaluationEnabled } from "@/lib/local-evaluation-session";
 import SavedMomentFocus from "./SavedMomentFocus";
 import { AskHere } from "../ConversationEntry";
-import IntroductionReview from "./IntroductionReview";
-import { introductionOptions } from "@/lib/private-introduction";
 import { relationshipToday } from "@/lib/relationship-cadence";
 import PlanForm from "./PlanForm";
 import { calendarWhen, freshCalendarCoverage } from "@/lib/selected-calendar";
@@ -58,7 +56,7 @@ export default async function MomentsPage({
         <p>Based on actions you recorded and the dates you gave them.</p>
       </section>
 
-      {connectedPreview() && <><PlanForm/><IntroductionReview options={introductionOptions(people,relationshipToday())}/></>}
+      {connectedPreview() && <PlanForm/>}
       {events.length > 0 && <section aria-label="Role updates">
         <h2 className="ra-section-title">Role updates</h2>
         {events.map(event => <article id={"role-update-"+event.id} key={event.id} className="ra-tile p-4 mt-2">

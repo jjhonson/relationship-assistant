@@ -1,5 +1,6 @@
 "use client";
 
+import PersonAvatar from "./PersonAvatar";
 import Link from "next/link";
 import {useState} from "react";
 import type {ConnectionPerson} from "@/lib/connection-group";
@@ -18,7 +19,7 @@ export function PrivateDraft({label,initial}:{label:string;initial:string}) {
 
 export default function ConnectionPeople({people}:{people:ConnectionPerson[]}) {
   return <ul className="ra-matches">{people.map(p=><li key={p.href}>
-    <Link className="ra-action-link" href={"/relationships/"+encodeURIComponent(p.id)}>{p.label}</Link>
+    <PersonAvatar id={p.id} name={p.label}/><Link className="ra-action-link" href={"/relationships/"+encodeURIComponent(p.id)}>{p.label}</Link>
     <p>{p.value}</p><Link className="ra-inline-link underline" href={p.href}>Source · {p.day}</Link>
     <Link className="ra-inline-link ml-3 underline" href={"/relationships/"+encodeURIComponent(p.id)+"?prepare=1#preparation"}>Prepare with {p.label}</Link>
     <PrivateDraft label={p.label} initial={"Hi "+p.label.split(" ")[0]+", could I ask you about your experience with a project I'm planning?"}/>

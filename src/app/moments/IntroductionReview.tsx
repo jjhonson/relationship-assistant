@@ -1,6 +1,7 @@
 "use client";
 
 import {PrivateDraft} from "../ConnectionPeople";
+import PersonAvatar from "../PersonAvatar";
 import Link from "next/link";
 import {useState,useTransition} from "react";
 import {reviewIntroduction,dismissIntroduction,closeIntroduction} from "./introduction-actions";
@@ -10,10 +11,10 @@ export default function IntroductionReview({options}:{options:Option[]}) {
   const [result,setResult]=useState<Awaited<ReturnType<typeof reviewIntroduction>>>(),[notice,setNotice]=useState(""),[busy,start]=useTransition();
   if(options.length<2) return null;
   function act(fn:()=>Promise<void>){start(async()=>{setNotice("");try{await fn();}catch{setResult(undefined);setNotice("Reopen the two sources to review again.");}});}
-  return <details className="ra-tile p-4"><summary>Consider a private introduction</summary>
+  return <section>
     {result ? <div className="space-y-3 mt-3">
-      {result.sides.map((side,i)=><div key={side.personId}><p><Link className="underline" href={"/relationships/"+side.personId}>{side.name}</Link>{side.need ? " "+side.need.charAt(0).toLowerCase()+side.need.slice(1)+"." : ""}
-        {side.need && result.sides[1-i].experience && <> {result.sides[1-i].name} · {result.sides[1-i].experience}.</>}</p>
+      {result.sides.map((side,i)=><div key={side.personId}><div className="ra-detail-heading"><PersonAvatar id={side.personId} name={side.name}/><p><Link className="underline" href={"/relationships/"+side.personId}>{side.name}</Link>{side.need ? " "+side.need.charAt(0).toLowerCase()+side.need.slice(1)+"." : ""}
+        {side.need && result.sides[1-i].experience && <> {result.sides[1-i].name} · {result.sides[1-i].experience}.</>}</p></div>
         <Link className="underline text-sm" href={side.href}>{side.sourceLabel} · {side.day} · {side.name}</Link></div>)}
       <p>Decide privately whether to ask each person. Sharing either note requires their permission.</p>
       {result.sides.map(side=><PrivateDraft key={side.personId} label={side.name} initial={"Hi "+side.name.split(" ")[0]+", would you be open to discussing a possible introduction? I can ask the other person first."}/>)}
@@ -30,5 +31,5 @@ export default function IntroductionReview({options}:{options:Option[]}) {
       <label><input required name="approve" value="yes" type="checkbox"/> Compare only these two notes for my private review.</label>
       <button className="ra-inline-link underline justify-self-start" disabled={busy}>Review possible introduction</button>
     </form>}
-    <p role="status">{notice}</p></details>;
+    <p role="status">{notice}</p></section>;
 }
