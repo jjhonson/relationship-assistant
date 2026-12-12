@@ -263,7 +263,9 @@ test("historical v1 archives and a growing integrated dataset survive SQL restor
           const pending = expected.captures[0];
           const page = await renderPage("captures/[id]/", pending.id);
           assert.ok(page.includes(pending.note));
-          assert.ok(page.includes("Saved, but not yet interpreted"));
+          assert.ok(page.includes("Remembered."));
+          assert.ok(page.includes("Interpretation and source"));
+          assert.ok(page.includes("No relationship interpretation has been applied."));
         }
       }
       if (generation !== "pre-108") {

@@ -66,7 +66,7 @@ export default async function SavedCapturePage({ params, searchParams }: { param
           </form></details><Link className="ra-inline-link" href="/">Decide later</Link></section>}
       {capture.status === "pending" ? (
         <details className="ra-source-note"><summary>Interpretation and source</summary>
-          <p>{capture.source==="user-image" ? "Image extraction is saved. Relationship interpretation is pending." : "Your original wording is saved."}</p>
+          <p>{capture.source==="user-image" ? "Image extraction is saved. Relationship interpretation is pending." : "Your original wording is saved. No relationship interpretation has been applied."}</p>
           {process.env.OPENAI_API_KEY ? <form action={retryAction}><button className="ra-inline-link">Retry interpretation</button></form> : <p>Interpretation is unavailable offline.</p>}
         </details>
       ) : (

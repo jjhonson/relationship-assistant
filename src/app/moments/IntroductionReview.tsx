@@ -8,10 +8,10 @@ import {resumeIntroduction,reviewIntroduction,dismissIntroduction,closeIntroduct
 
 type Option={personId:string;sourceId:string;label:string};
 export default function IntroductionReview({options,previous}:{options:Option[];previous?:string}) {
-  const [result,setResult]=useState<Awaited<ReturnType<typeof reviewIntroduction>>>(),[notice,setNotice]=useState(""),[busy,start]=useTransition();
+  const [result,setResult]=useState<Awaited<ReturnType<typeof resumeIntroduction>>>(),[notice,setNotice]=useState(""),[busy,start]=useTransition();
   useEffect(()=>{
     let current=true;
-    if(previous)resumeIntroduction(previous).then(r=>{if(current)setResult(r);}).catch(()=>{if(current)setNotice("Choose your sources again. The earlier review expired.");});
+    if(previous)resumeIntroduction(previous).then(r=>{if(current)setResult(r ?? undefined);}).catch(()=>{if(current)setNotice("Choose your sources again. The earlier review expired.");});
     return ()=>{current=false;};
   },[previous]);
   if(options.length<2) return null;
