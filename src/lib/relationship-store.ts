@@ -1,3 +1,5 @@
+import {authoredNoteEligible, encounterLabel} from "./authored-note";
+import {suggestHomePerson} from "./home-identity";
 import {invalidateFictionalReviews} from "./fictional-review";
 import { possibleIntroduction, type SourceChoice } from "./private-introduction";
 import { earlierRelatedMoment, type EarlierMoment } from "./related-moment";
@@ -344,6 +346,54 @@ export async function saveCaptureWithReceipt(
   });
 }
 
+/** Keep the receipt's original scope in its digest. A later explicit person
+ * assignment must not change the result of retrying a lost response. */
+export async function rememberAuthoredNote(note:string, requestId:string, scope:{id:string;label:string}|null) {
+  if (!requestId || typeof note !== "string" || !authoredNoteEligible(note)) throw Error("Enter your own note. Review copied material as a conversation.");
+  validateSubmissionId(requestId);
+  const digest = createHash("sha256").update(JSON.stringify(["authored", note.trim(), scope?.id ?? null, scope?.label ?? null])).digest("hex");
+  const event = newCaptureEvent(note, scope?.id ?? null, new Date(), {requestId, submissionDigest:digest});
+  return mutateStore(store => {
+    const previous = store.captures.find(c => c.requestId === requestId);
+    if (previous?.submissionDigest === digest) return previous;
+    checkSubmissionScope(store,requestId,"capture",scope?.id ?? null);
+    if (previous) throw Error("This request already has a different receipt.");
+    if (scope) {
+      const people = store.relationships.map(p => ({id:p.id, label:p.personLabel}));
+      const hint = suggestHomePerson(note, people);
+      const named = encounterLabel(note).toLowerCase();
+      const label = scope.label.toLowerCase();
+      if (!people.some(p => p.id === scope.id && p.label === scope.label) || hint.ambiguous ||
+          hint.id && hint.id !== scope.id || named && named !== label && named !== label.split(" ")[0]) {
+        throw Error("Check the person for this note. Your draft is still here.");
+      }
+    }
+    store.captures.push(event);
+    return event;
+  });
+}
+
+/** Create or choose the relationship and link the existing note in one revision. */
+export async function assignAuthoredNote(id:string, target:string, label:string) {
+  return mutateStore(store => {
+    const capture = store.captures.find(c => c.id === id && c.source === "user-text" && c.status === "pending");
+    if (!capture || capture.contextRelationshipId || !target) throw Error("Review the current saved note.");
+    let person = store.relationships.find(p => p.id === target);
+    if (target === "__new__") {
+      if (!label.trim() || label.length > 120 || /[\x00-\x1f\x7f]/.test(label) ||
+          store.relationships.some(p => p.personLabel.toLowerCase() === label.trim().toLowerCase())) {
+        throw Error("Choose the existing record or a distinguishing name.");
+      }
+      person = createManualRelationshipRecord(label.trim());
+      person.personLabelAuthority = "user-confirmed";
+      store.relationships.push(person);
+    }
+    if (!person) throw Error("The selected record changed.");
+    capture.contextRelationshipId = person.id;
+    return person.id;
+  });
+}
+
 export async function saveNewCapture(...args: Parameters<typeof saveCaptureWithReceipt>) {
   return (await saveCaptureWithReceipt(...args)).event;
 }
@@ -432,10 +482,11 @@ function recentCaptures(store:StoreFile) {
   return [...store.captures].sort((a, b) => b.capturedAt.localeCompare(a.capturedAt)).slice(0, 8);
 }
 
-export async function saveCaptureInterpretation(id: string, extraction: CaptureExtraction) {
+export async function saveCaptureInterpretation(id: string, extraction: CaptureExtraction, expectedScope?:string|null) {
   return mutateStore((store) => {
     const index = store.captures.findIndex((event) => event.id === id);
     if (index < 0) throw new Error("Saved note not found.");
+    if (expectedScope !== undefined && store.captures[index].contextRelationshipId !== expectedScope) throw Error("The person for this note changed.");
     const updated = applyCaptureExtraction(store.captures[index], extraction, store.relationships);
     store.captures[index] = updated.event;
     store.relationships = updated.relationships;

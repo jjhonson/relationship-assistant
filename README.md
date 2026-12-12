@@ -6,6 +6,8 @@ Relationship Agent is a private, single-owner alpha for remembering the details 
 
 Use Home to enter an encounter, ask about a person, or prepare for a conversation. If a name matches several people or the speakers in a pasted exchange are unclear, the app asks for clarification. People brings together contact details, shared history, commitments and recent developments. You can inspect conflicting observations, correct a memory, or record the outcome of a conversation. You gives your own experiences and ideas a place separate from another person’s profile.
 
+Choose **Remember my note** for your own typed words. The app saves a dated receipt locally in fictional mode or to the configured private store in personal mode. Open the receipt to choose a person or give someone new a recognizable label. A first-name match stays unassigned until you choose.
+
 A conversation can come from a manual paste, a copied message exchange, or an explicitly selected import. The person-first Gmail flow reviews candidate messages before requesting their bodies. Settings opens the Granola review and available fictional calendar controls. The Granola flow binds approval to a particular meeting and person. Reopening a receipt shows the observations that source supports, even if a later conversation changed the current picture. When an older receipt lacks enough information, it says so. Imported conversations retain derived observations and provenance. Deliberately authored notes retain their original wording. [Conversation examples](docs/product/relationship-depth-outcomes.md)
 
 ## How it works
