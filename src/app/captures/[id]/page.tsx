@@ -67,11 +67,12 @@ export default async function SavedCapturePage({ params, searchParams }: { param
       {changed && <p role="alert">Check the current person selection. To create someone with a similar name, use a distinguishing label. Your original note is saved.</p>}
       {capture.status === "pending" && capture.source === "user-text" && !capture.contextRelationshipId &&
         <section className="ra-identity"><h2 className="ra-section-title">Who is this about?</h2>
-          <form action={assignNote.bind(null,id)} className="grid gap-3 mt-3">
-            <label>Person <select required name="target" defaultValue="" className="border rounded p-2">
+          <form action={assignNote.bind(null,id)} className="ra-note-assignment grid gap-3 mt-3">
+            <label htmlFor="capture-person">Person</label>
+            <select id="capture-person" required name="target" defaultValue="" className="border rounded p-2">
               <option value="">Choose a person</option><option value="__new__">Someone new</option>
               {relationships.map(p=><option value={p.id} key={p.id}>{p.personLabel}</option>)}
-            </select></label>
+            </select>
             <label>Name for a new person <input name="name" maxLength={120} defaultValue={encounterLabel(capture.note)} className="border rounded p-2"/></label>
             <button className="ra-primary-button justify-self-start px-3">Link this note</button>
           </form></section>}
