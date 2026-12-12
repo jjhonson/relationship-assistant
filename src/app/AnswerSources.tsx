@@ -1,3 +1,4 @@
+import ConnectionPeople from "./ConnectionPeople";
 import {PreparationText} from "./ClaimEvidence";
 import Link from "next/link";
 import type { AnswerEvidence, PersonEntryAnswer } from "@/lib/relationship-entry";
@@ -24,6 +25,7 @@ function Sources({ items, personId }: { items: AnswerEvidence[]; personId?: stri
 }
 
 export default function AnswerSources({ answer, personId }: { answer: PersonEntryAnswer; personId?: string }) {
+  if(answer.connections) return <ConnectionPeople people={answer.connections}/>;
   if(answer.paragraphs) return <PreparationText paragraphs={answer.paragraphs} personId={personId}/>;
   return <>
     {answer.note && <p className="mt-1 text-sm text-stone-600">{answer.note}</p>}

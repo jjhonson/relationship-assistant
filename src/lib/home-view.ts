@@ -14,6 +14,7 @@ export type HomeOpportunity = {
   topic: string;
   context: string;
   observedAt: string;
+  people?: import("./connection-group").ConnectionPerson[];
   evidence: (ConnectionEvidence & {href?: string})[];
   kind: "commitment" | "cadence" | "role-update" | "plan-connection";
 };

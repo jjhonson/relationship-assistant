@@ -42,7 +42,7 @@ const practice=/^(?:maps|designs|builds|repairs|teaches|teaching|trains|runs|lea
 const excluded=/\b(?:spouse|partner said|client|daughter|son|friend said|medical|allegedly|possibly|maybe|might|supposedly|wants to|hopes to|plans to|never|not|no longer|stopped|failed to|on behalf)\b/i;
 const stopsPractice=/\b(?:left|quit|stopped|no longer|instead of|changed from)\b/i;
 export type JudgmentPerson = Pick<RelationshipRecord, "id"|"personLabel"|"personLabelAuthority"|"disposition"|"durableFacts"> & {sources:EvidenceSource[]};
-function eligibleClaims(person:JudgmentPerson, trigger:Trigger, today:string,onlySource?:string):Candidate[] {
+function eligibleClaims(person:JudgmentPerson, trigger:Trigger, today:string,onlySource?:string,selectedFact?:string):Candidate[] {
   if (person.disposition!=="Relationship worth managing" || person.personLabelAuthority==="inferred-unverified" ||
       person.sources.length>256 || person.durableFacts.length>128) return [];
   const sources=new Map(person.sources.map(source=>[source.id,source]));
@@ -57,6 +57,7 @@ function eligibleClaims(person:JudgmentPerson, trigger:Trigger, today:string,onl
   }
   const claims:Candidate[]=[];
   for (const fact of person.durableFacts) {
+    if (selectedFact && fact.id!==selectedFact) continue;
     if (!["Work","Personal","Interest","Other"].includes(fact.category) || !/\b(?:experience|project|practice|technique|craft|story|skill)\b/i.test(fact.label) ||
         fact.value.length>180 || privateOrQuoted.test(fact.value) || excluded.test(fact.value) || !validPastDate(fact.lastObservedAt,today)) continue;
     const enduring=pastAction.test(fact.value);
@@ -66,9 +67,9 @@ function eligibleClaims(person:JudgmentPerson, trigger:Trigger, today:string,onl
     if(trigger.activity==="organize" && !/^(?:organizes|organized|organised|hosted|ran|runs|coordinated|led|managed)\b/i.test(fact.value)) continue;
     const concepts=terms(fact.value);
     const overlap=[...trigger.concepts].filter(c=>concepts.has(c));
-    if (overlap.some(term=>(corrections.get(term)??"")>=fact.lastObservedAt)) continue;
+    if ([...(selectedFact ? concepts : overlap)].some(term=>(corrections.get(term)??"")>=fact.lastObservedAt)) continue;
     const transport = /\b(routes?|stops?|transit|trams?|trains?|stations?|trails?|accessible|step-free)\b/i.test(fact.value);
-    if (trigger.destination ? !transport || !terms(trigger.destination).size || ![...terms(trigger.destination)].every(t=>concepts.has(t)) : overlap.length<2) continue;
+    if (trigger.destination ? !transport || !terms(trigger.destination).size || ![...terms(trigger.destination)].every(t=>concepts.has(t)) : !selectedFact && overlap.length<2) continue;
     const source=fact.sourceIds.filter(id=>!onlySource || id===onlySource).map(id=>sources.get(id)).find(s=>s && !s.speakerAttribution && !s.uncertainInteractionDate && !s.assumedMeetingYear &&
       !privateOrQuoted.test(s.label) && supportsClaim(fact,s,sources) && ((s.source==="manual" && s.id.startsWith("pasted:") && s.pastedObservations) ||
       (s.granola?.relationshipId===person.id && s.granola.spans.some(span=>span.factId===fact.id && span.claim===factKey(fact)))));
@@ -78,6 +79,12 @@ function eligibleClaims(person:JudgmentPerson, trigger:Trigger, today:string,onl
       value:fact.value,day:source.observedAt,ref,overlap,score:overlap.length,kind:trigger.destination?"local-knowledge":"practical-experience"});
   }
   return claims;
+}
+/** Only a specifically selected claim may enter the fictional semantic
+ * rehearsal without a lexical match. All source and privacy checks still run. */
+export function selectedConnectionClaim(trigger:Trigger, person:JudgmentPerson, today:string, sourceId:string, factId:string) {
+  if (!sourceId || !factId) return null;
+  return eligibleClaims(person,trigger,today,sourceId,factId)[0] ?? null;
 }
 export function retrieveConnections(trigger:Trigger,people:JudgmentPerson[],today:string,onlySource?:string):Retrieval {
   if (people.length>250) return {candidates:[],people:0,overflow:true};

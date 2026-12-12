@@ -21,6 +21,16 @@ it("withdraws the real review if either selected source changes or lacks a suppo
   expect(result()).toBeNull();
 });
 
+it("can match a stated need to a contributor who has no reciprocal need",()=>{
+  const day="2026-12-09", {relationships}=connectedContextFixture(new Date(day+"T18:00:00Z"));
+  const options=introductionOptions(relationships,day);
+  const need=options.find(o=>o.label.startsWith("Mira Elm"))!;
+  const expert=options.find(o=>o.label.startsWith("Sylva Reed"))!;
+  const result=possibleIntroduction(relationships,need,expert,day);
+  expect(result?.sides.find(s=>s.personId===expert.personId)).toMatchObject({need:undefined,experience:expect.stringContaining("seed exchange")});
+  expect(possibleIntroduction(relationships,expert,expert,day)).toBeNull();
+});
+
 // Original design regression. Two owner-selected people, two complementary needs.
 // Private evidence locators can justify an owner review, never a message.
 type Offer={person:string;need:string;experience:string;source:string;allowReview:boolean};

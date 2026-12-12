@@ -44,7 +44,7 @@ import { earlierRoleIntention, roleEventHref, roleOpportunities, type RoleAccept
 import { selectHomeOpportunities } from "./home-view";
 import { prepareConversation,type PreparationParagraph } from "./dialogue-recall";
 import { calendarWhen, calendarIdentityCurrent, freshCalendarCoverage, type PreparationGrant, type CalendarBinding, type SelectedEvent, type CalendarReview } from "./selected-calendar";
-import { connectedPreview, eligiblePlanDay, requireConnectedPreview, selectPlanConnection, type PlanDecision } from "./connected-plan";
+import { connectedPreview, eligiblePlanDay, requireConnectedPreview, selectHomePlanConnections, type PlanDecision } from "./connected-plan";
 import { homeOpportunityToken, applyHomeOpportunityFeedback, applyHomeDismissalFollowup, homeDismissalReceipt, type HomeFeedbackDecision, type HomeDismissalReceipt, type HomeDismissalFollowup } from "./home-opportunity-feedback";
 import { looksLikePastedConversation } from "./conversational-capture";
 import { applyPersonImportMemory, assessPersonImportMemory, hasPersonImportAddressConflict, type PersonImportMemoryInput } from "./gmail/person-import-memory";
@@ -1108,7 +1108,7 @@ export async function homeAttention(userLabel: string, forRender = false) {
   const store = forRender ? await readRenderStore() : await readStore();
   const today = relationshipToday();
   const ordinary = selectHomeOpportunities(store.relationships,userLabel,3,today,store.roleAcceptances);
-  const plan = connectedPreview() ? selectPlanConnection(store.moments,store.relationships,today).item : null;
+  const plan = connectedPreview() ? selectHomePlanConnections(store.moments,store.relationships,today).item : null;
   return {people:store.relationships, opportunities:plan ? [plan,...ordinary.filter(i=>i.relationshipId!==plan.relationshipId)].slice(0,3) : ordinary};
 }
 
@@ -1264,9 +1264,15 @@ export async function privatePreparationContext(personId:string,meetingId?:strin
   const meetings=reviewedMeetings(store,personId);
   const meeting=meetingId===undefined?meetings[0]:meetings.find(m=>m.id===meetingId);
   if(meeting) paragraphs.push(calendarParagraph(meeting));
-  const item=selectPlanConnection(store.moments,store.relationships,relationshipToday()).item;
-  if (item?.relationshipId===personId) {
-    paragraphs.push({text:item.topic+". "+item.context,evidence:item.evidence.flatMap(s=>{
+  const item=selectHomePlanConnections(store.moments,store.relationships,relationshipToday()).item;
+  const match=item?.people?.find(p=>p.id===personId);
+  if (item && match) {
+    const factId=new URL(match.href,"http://localhost").searchParams.get("claim");
+    const fact=person.durableFacts.find(f=>"fact:"+f.id===factId);
+    const sourceId=new URL(match.href,"http://localhost").searchParams.get("evidence");
+    const source=person.sources.find(s=>s.id===sourceId);
+    const evidence=source && fact ? [item.evidence[0],{id:source.id,label:source.label,observedAt:match.day,href:match.href}] : [];
+    paragraphs.push({text:item.people!.length>1 ? item.context+". "+match.value+"." : item.topic+". "+item.context,evidence:evidence.flatMap(s=>{
       const plan=store.moments.find(m=>m.id===s.id);
       const source=person.sources.find(row=>row.id===s.id);
       const claimId=s.href && new URL(s.href,"http://localhost").searchParams.get("claim");
@@ -1352,7 +1358,7 @@ export async function recordPlanDecision(token:string, decision:PlanDecision) {
   if (!["not-relevant","incorrect","acted","later"].includes(decision)) throw Error("Unknown response.");
   await mutateStore(store=>{
     const today=relationshipToday();
-    const current=selectPlanConnection(store.moments,store.relationships,today).item;
+    const current=selectHomePlanConnections(store.moments,store.relationships,today).item;
     const person=store.relationships.find(p=>p.id===current?.relationshipId);
     if (!person || !current || homeOpportunityToken(person,current)!==token) throw Error("The supporting evidence changed.");
     const plan=store.moments.find(m=>m.id===current.id)!.homePlan!;
