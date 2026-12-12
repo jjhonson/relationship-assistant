@@ -11,7 +11,7 @@ import { respondToHomeOpportunity, followUpHomeDismissal } from "./opportunity-a
 import type { HomeDismissalReceipt, HomeDismissalFollowup } from "@/lib/home-opportunity-feedback";
 
 type AttentionItem = {
-  personId:string; personLabel:string; token:string; kind:"commitment"|"cadence"|"role-update"|"plan-connection";
+  personId:string; personLabel:string; token:string; kind:"commitment"|"cadence"|"role-update"|"plan-connection"|"birthday";
   people?:ConnectionPerson[];topic:string; reason:string; sources:{id:string;label:string;href:string}[];
 };
 type Receipt = {personId:string;personLabel:string;value:HomeDismissalReceipt};
@@ -121,10 +121,11 @@ export default function HomeAttentionSection({items,showQuiet}:{items:AttentionI
     <div className="ra-attention-section" aria-busy={pending}>
       {visible.length>0?<ul className="ra-attention-list">
         {visible.map(item=><li key={item.token} className={"ra-tile ra-attention-card "+(item.kind==="commitment"?"ra-attention-commitment":"ra-attention-cadence")}>
-          <span className={"ra-activity-icon ra-kind-"+item.kind}><InterfaceIcon name={({"cadence":"chat","commitment":"history","role-update":"work","plan-connection":"link"} as const)[item.kind]} className="size-5"/></span>
+          <span className={"ra-activity-icon ra-kind-"+item.kind}><InterfaceIcon name={({"birthday":"cake","cadence":"chat","commitment":"history","role-update":"work","plan-connection":"link"} as const)[item.kind]} className="size-5"/></span>
           <div className="ra-attention-copy">
             {(!item.people || item.people.length < 2) && <Link className="ra-attention-person" href={"/relationships/"+encodeURIComponent(item.personId)}>{item.personLabel}</Link>}
             <h3 className="ra-attention-title">{item.kind === "role-update" ? "You said you’d update " + item.personLabel + " if you accepted a new role." : item.topic}</h3>
+            {item.kind === "cadence" && <Link className="ra-inline-link underline" href={"/relationships/"+encodeURIComponent(item.personId)+"?review=cadence#history-heading"}>Adjust contact cadence</Link>}
             {item.kind === "role-update" && <p className="text-sm text-stone-600">You’ve since accepted one.</p>}
             {item.kind === "plan-connection" && <>
               <p className="text-sm">{item.reason}</p>

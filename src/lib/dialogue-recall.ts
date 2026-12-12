@@ -123,8 +123,8 @@ export function prepareConversation(person: RelationshipRecord, captures: Captur
       ? "In a "+homeInteractionDate(source.observedAt)+" message, "+first+" said they "+lowerFirst(sentence(selected.row.value))+" " : "";
     add(reported+selected.question!,[support(source,"follow-up","Something to ask",selected.row.value)]);
   }
-  if(!shared && !discussed && !context.length){
-    const item=portrait.find(g=>g.label==="Family & life")?.items.find(i=>usable(sources.get(i.sourceId??"")) && i.value.split(" ").length>=4);
+  if(paragraphs.length<6){
+    const item=portrait.find(g=>g.label==="Family & life")?.items.find(i=>usable(sources.get(i.sourceId??"")) && !administrative.test(i.value) && i.value.split(" ").length>=4);
     if(item && !paragraphs.some(p=>p.text.includes(item.value))) add("On "+homeInteractionDate(item.date)+", your note recorded that "+wording(item.value)+".",[support(sources.get(item.sourceId!)!,item.id,item.label,item.value)]);
   }
   if(!paragraphs.length) add("I don’t have a specific topic or open promise to bring into your conversation with "+name+" yet.",[]);

@@ -33,7 +33,7 @@ export async function followUpHomeDismissal(personId:string,receipt:HomeDismissa
     if (typeof personId !== "string" || !personId || personId.length>256 ||
         !receipt || typeof receipt.token !== "string" || typeof receipt.version !== "string" ||
         !/^[a-f0-9]{64}$/.test(receipt.token) || !/^[a-f0-9]{64}$/.test(receipt.version) ||
-        !["commitment","cadence","role-update"].includes(receipt.kind) ||
+        !["commitment","cadence","role-update","birthday"].includes(receipt.kind) ||
         !["undo","not-important","incorrect"].includes(followup)) {
       return {ok:false as const,message:"Choose a valid response."};
     }

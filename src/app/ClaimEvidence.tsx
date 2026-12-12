@@ -78,8 +78,13 @@ export default function ClaimEvidence({items, label, personId}:{
 
 export function PreparationText({paragraphs,personId}:{paragraphs:{text:string;evidence:AnswerEvidence[]}[];personId?:string}){
   return <div className="ra-prep-text" aria-label="Preparation evidence">{paragraphs.map((part,index)=>{
+    const claim=part.evidence[0];
+    const heading=!claim ? undefined : claim.id==="last" ? "Last substantive discussion" :
+      claim.id.startsWith("promise:") ? "Still open" : claim.id==="completed" ? "Follow-through" :
+      claim.id==="follow-up" ? "Something to ask" : claim.label==="Shared history" ? "How you know each other" :
+      claim.sources.some(s=>s.source==="calendar") ? "Upcoming meeting" : "Relevant context";
     const last=part.text.lastIndexOf(" ")+1;
-    return <p key={index}>{part.text.slice(0,last)}<span className="ra-claim-ending">{part.text.slice(last)}
+    return <p key={index}>{heading && <strong className="block mb-1">{heading}</strong>}{part.text.slice(0,last)}<span className="ra-claim-ending">{part.text.slice(last)}
       <ClaimEvidence items={part.evidence} personId={personId} label={part.evidence[0]?.label.toLowerCase()??"this statement"}/></span></p>;
   })}</div>;
 }

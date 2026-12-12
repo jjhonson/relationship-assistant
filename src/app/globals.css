@@ -366,3 +366,5 @@ body {
   .ra-shell { padding-bottom:calc(3.5rem + env(safe-area-inset-bottom)); }
   .ra-dataset-label { margin-left:auto; }
 }
+
+.ra-kind-birthday { background:#9f4265; color:white; }

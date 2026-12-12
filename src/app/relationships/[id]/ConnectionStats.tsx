@@ -3,7 +3,8 @@ import type { ContactCadence } from "@/lib/relationship-cadence";
 import { contactCadenceOptions } from "@/lib/relationship-cadence";
 import { updateContactCadence } from "../cadence-actions";
 
-export default function ConnectionStats({ stats, lastContact, cadence, relationshipId, cadenceDays }: {
+export default function ConnectionStats({ adjusting, stats, lastContact, cadence, relationshipId, cadenceDays }: {
+  adjusting?:boolean;
   stats: RelationshipConnectionStats;
   lastContact: { date: string; elapsed: string };
   cadence: ContactCadence | null;
@@ -29,7 +30,7 @@ export default function ConnectionStats({ stats, lastContact, cadence, relations
         <div className="col-span-2 sm:col-span-1">
           <dt className="text-xs text-stone-500">{cadence?.userSelected ? "Your cadence" : "Suggested cadence"}</dt>
           <dd className="mt-1">
-            <details>
+            <details open={adjusting || undefined}>
               <summary className="cursor-pointer list-none text-sm font-semibold text-stone-900 hover:underline [&::-webkit-details-marker]:hidden">
                 {cadence?.label ?? "Still learning"} <span className="text-xs font-normal text-stone-500" aria-hidden="true">⌄</span>
                 <span className="sr-only">, adjust cadence</span>
