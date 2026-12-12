@@ -10,14 +10,26 @@ export default function FictionalMailPanel({id,label}:{id:string;label:string}) 
     setNotice("");
     start(async()=>{try{await fn();}catch{setReview(undefined);setProposal(undefined);setNotice("Check saved sources and review again. The operation could not be confirmed.");}});
   }
-  return <section className="ra-tile p-4 space-y-3"><h2>Review correspondence with {label}</h2>
+  return <section className="ra-tile p-4 space-y-3"><h2>{proposal ? "Here’s what I found" : "Review correspondence with "+label}</h2>
     {proposal && review ? <form className="grid gap-3" action={form=>act(async()=>{
-      const saved=await keepFictionalMail(id,review.handle,form.getAll("keep").map(String));
+      const keys=form.getAll("keep").map(String);
+      const changes=proposal.rows.flatMap((row,r)=>keys.includes(row.key)?row.facts.flatMap((fact,index)=>{
+        const wording=String(form.get("word-"+r+"-"+index)??"").trim();
+        return !form.has("claim-"+r+"-"+index) ? [{key:row.key,index,wording:null as string|null}] :
+          wording && wording!==fact ? [{key:row.key,index,wording}] : [];
+      }):[]);
+      const saved=await keepFictionalMail(id,review.handle,keys,changes);
       setProposal(undefined);setReview(undefined);setNotice(saved+" messages saved. Open a receipt below to inspect its evidence.");
     })}><h3 className="font-semibold">Proposed additions</h3>
-      {proposal.rows.map(row=><label key={row.key} className="rounded-lg border p-3">
-        <input type="checkbox" defaultChecked name="keep" value={row.key}/> {row.facts.join(" · ") || "Keep source receipt only"}
-        <small className="block">{row.subject} · {row.day} · {row.account}</small></label>)}
+      <p>Choose what to keep about {label}. Corrected wording is saved as your own note alongside the dated source.</p>
+      {proposal.rows.map((row,r)=><fieldset className="ra-pane" key={row.key}><legend><label>
+        <input type="checkbox" defaultChecked name="keep" value={row.key}/> {row.subject}</label></legend>
+        <p className="ra-caption">{row.day} · {row.account}</p>
+        {row.facts.map((fact,index)=><div key={index} className="mt-2">
+          <label><input type="checkbox" defaultChecked name={"claim-"+r+"-"+index}/> {fact}</label>
+          <details><summary>Correct wording</summary><label>Your correction <input className="border rounded p-2 w-full" maxLength={500} name={"word-"+r+"-"+index}/></label></details>
+        </div>)}
+        {!row.facts.length && <p>Source receipt only.</p>}</fieldset>)}
       {proposal.held > 0 && <p>{proposal.held} messages held for review.</p>}
       {!!proposal.rows.length && <button disabled={busy} className="ra-primary-button">Keep selected additions</button>}
       <button type="button" disabled={busy} onClick={()=>act(async()=>{await cancelFictionalMail();setReview(undefined);setProposal(undefined);})}>Discard review</button>

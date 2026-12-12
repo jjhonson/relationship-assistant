@@ -53,6 +53,7 @@ export type RelationshipSource = {
     direction: "sent" | "received";
     contactAddress: string;
     // Structured conflicting observations, NOT current facts or raw email.
+    reviewedCorrections?: {original:string; noteId:string}[];
     deferredFacts: Array<Pick<DurableRelationshipFact, "category" | "label" | "value">>;
   };
 };

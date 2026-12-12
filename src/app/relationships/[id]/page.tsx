@@ -264,6 +264,8 @@ export default async function RelationshipDetailPage({
           {selectedEvidence ? <>
             <p className="text-sm font-medium">{selectedEvidence.label} · {homeInteractionDate(selectedEvidence.day)}{selectedEvidence.assumedYear ? " · Year inferred" : ""}</p>
             <p className="text-sm text-stone-600">Structured memories associated with this saved source, not a verbatim reconstruction of the original material.</p>
+            {relationship.sources.find(s=>s.id===evidence)?.gmailImport?.reviewedCorrections?.map(c=><div key={c.noteId} className="ra-pane">
+              <p>Original proposed observation · {c.original}</p><Link className="ra-inline-link" href={"/captures/"+encodeURIComponent(c.noteId)}>Your correction · {capturedNotes.find(n=>n.id===c.noteId)?.note}</Link></div>)}
             {selectedEvidence.uncertainSpeaker && <p>Speaker attribution is uncertain.</p>}
             {selectedEvidence.uncertainDate && <p>The interaction date is uncertain.</p>}
             {claim && <p className="font-medium">{selectedEvidence.claim ?

@@ -440,7 +440,7 @@ export default function HomeCapture({
               ? {personId:contextRelationshipId, personLabel:contextPersonLabel} : {}));
             const link = "gmailHref" in result ? result.gmailHref : "personHref" in result ? result.personHref : undefined;
             const plainRecall = /^(?:what|when|who|where) (?:is|was|are|were) their (?:spouse[’']s name|birthday|email|home|job title|interests)\?$/i.test(text.trim());
-            remember(result.connections && !pasted.current && !importedTextFile ? text.trim() : userLabel(result.evidence.length > 0 || plainRecall || (!!contextRelationshipId && text.trim().endsWith("?")), false, !!next && typeof next === "object" && "household" in next && !!next.household), result.message, typeof link === "string" ? link : undefined, result);
+            remember(userLabel(result.evidence.length > 0 || plainRecall || (!!contextRelationshipId && text.trim().endsWith("?")), false, !!next && typeof next === "object" && "household" in next && !!next.household), result.message, typeof link === "string" ? link : undefined, result);
             setDraftPerson(undefined);
             pasted.current = false;
             setText(""); setTextRange(null); setImportNotice(""); setImportedTextFile(false); submissionRef.current=null;

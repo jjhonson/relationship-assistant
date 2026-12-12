@@ -457,3 +457,12 @@ body {
  .ra-person-overview:has(aside:not(:empty)) {grid-template-columns:minmax(0,1.8fr) minmax(0,1fr);}
  .ra-task-page .ra-prep-text {grid-template-columns:repeat(2,minmax(0,1fr));align-items:start;}
 }
+.ra-settings-icon {width:2rem;height:2rem;display:grid;place-items:center;color:#346a60;background:#e6eee6;border-radius:.55rem;}
+.ra-you-columns {display:grid;gap:1.4rem;align-items:start;}
+.ra-you-columns section {min-width:0;}
+.ra-you-columns .ra-tile {padding:.8rem;border-radius:.6rem;}
+.ra-activity-days {display:grid;grid-template-columns:repeat(28,minmax(0,1fr));gap:3px;margin-top:1rem;}
+.ra-activity-days>span {display:block;background:#407066;aspect-ratio:1;border-radius:3px;}
+.ra-activity-days>span[data-active=true] {background:#e1c272;}
+.ra-grid-ends {display:flex;justify-content:space-between;font-size:.75rem;margin-top:.25rem;}
+@media(min-width:760px){.ra-you-columns {grid-template-columns:repeat(2,minmax(0,1fr));}}

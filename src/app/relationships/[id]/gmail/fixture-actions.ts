@@ -1,5 +1,6 @@
 "use server";
 
+import {authoredNoteEligible} from "@/lib/authored-note";
 import {relationshipMemoryVersion} from "@/lib/relationship-memory-version";
 import type {PersonImportMemoryInput} from "@/lib/gmail/person-import-memory";
 import { randomUUID } from "node:crypto";
@@ -69,14 +70,24 @@ export async function prepareFictionalMail(id:string,handle:string,keys:string[]
   }))};
 }
 
-export async function keepFictionalMail(id:string,handle:string,keys:string[]) {
+export async function keepFictionalMail(id:string,handle:string,keys:string[],changes:{key:string;index:number;wording:string|null}[]=[]) {
   const {value,check}=await getFictionalReview<Review>("gmail",handle);
   if (value.id !== id || !Array.isArray(keys) || !keys.length || keys.length > 5 ||
       new Set(keys).size !== keys.length || !value.proposals) throw Error("Review your selected additions.");
+  if (!Array.isArray(changes) || changes.length>200 || new Set(changes.map(c=>JSON.stringify([c.key,c.index]))).size!==changes.length ||
+      changes.some(c=>!keys.includes(c.key) || !Number.isSafeInteger(c.index) || c.index<0 ||
+        c.index>=(value.proposals!.find(p=>p.candidate.providerKey===c.key)?.extraction.durableFacts.length ?? 0) ||
+        (c.wording!==null && (typeof c.wording!=="string" || c.wording.length>500 || !authoredNoteEligible(c.wording))))) throw Error("Check the selected claims and your wording.");
   const selected=keys.map(key=>{
     const row=value.proposals!.find(p=>p.candidate.providerKey===key);
     if (!row) throw Error("The proposed addition changed.");
-    return row;
+    const corrections:{original:string;wording:string}[]=[];
+    const durableFacts=row.extraction.durableFacts.filter((fact,index)=>{
+      const change=changes.find(c=>c.key===key && c.index===index);
+      if (change?.wording) corrections.push({original:fact.value,wording:change.wording});
+      return !change;
+    });
+    return {...row,extraction:{...row.extraction,durableFacts},corrections};
   });
   const checks=selected.map(p=>{
     const grant=value.grants.find(g=>g.scope.mailboxAddress===p.scope.mailboxAddress);

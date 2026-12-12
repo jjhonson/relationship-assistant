@@ -230,3 +230,22 @@ it("binds Gmail consent to exact messages and accounts; rejects denied, cancelle
   expect((await review()).rows).toEqual([]);
   expect(await readFile(".data/relationships.json","utf8")).not.toContain("I used to repair the windshields");
 });
+
+it("retains a corrected proposal as separate owner wording and omits unchecked claims atomically",async()=>{
+  const review=await reviewFictionalMail(rowan,fictionalMailboxes,"",true);
+  const keys=review.rows.map(r=>r.key);
+  const proposal=await prepareFictionalMail(rowan,review.handle,keys,true,true);
+  const [correct,omit]=proposal.rows.filter(r=>r.facts.length);
+  const wording="We use headphones before comparing pictures.";
+  const changes=[{key:correct.key,index:0,wording},{key:omit.key,index:0,wording:null}];
+  await expect(keepFictionalMail(rowan,review.handle,keys,[{...changes[0],index:999}])).rejects.toThrow();
+  await expect(keepFictionalMail(rowan,review.handle,keys,changes)).resolves.toBe(3);
+  const person=(await listRelationships()).find(p=>p.id===rowan)!;
+  const receipt=person.sources.find(s=>s.gmailImport?.providerKey===correct.key)!.gmailImport!;
+  expect(receipt.reviewedCorrections).toEqual([{original:correct.facts[0],noteId:expect.any(String)}]);
+  const original=JSON.parse(await readFile(".data/relationships.json","utf8")).captures.find((c:{id:string})=>c.id===receipt.reviewedCorrections![0].noteId);
+  expect(original).toMatchObject({source:"user-text",note:wording,contextRelationshipId:rowan});
+  expect(person.durableFacts.map(f=>f.value)).not.toContain(omit.facts[0]);
+  expect(person.durableFacts.map(f=>f.value)).not.toContain(wording);
+  await expect(keepFictionalMail(rowan,review.handle,keys,changes)).rejects.toThrow();
+});

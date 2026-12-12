@@ -45,7 +45,7 @@ export default function ConversationEntry({ children, people, footer, personal, 
   const launchButton = useRef<HTMLElement | null>(null);
   const returningTo = useRef<string | null>(null);
   const focused = !!active && active.path === path;
-  const fresh = { id: nextId, path, label, personId:person?.id };
+  const fresh: Session = { id: nextId, path, label, personId:person?.id };
   const visibleId = focused ? active.id : supported ? fresh.id : null;
   const mounted = supported && !focused ? [...sessions, fresh] : sessions;
 
