@@ -2,7 +2,7 @@ import ConnectionPeople from "./ConnectionPeople";
 import {PreparationText} from "./ClaimEvidence";
 import Link from "next/link";
 import type { AnswerEvidence, PersonEntryAnswer } from "@/lib/relationship-entry";
-import { homeInteractionDate } from "@/lib/home-view";
+import { homeInteractionDate } from "@/lib/home-date";
 import { savedEvidenceHref } from "@/lib/attention-evidence";
 
 function Sources({ items, personId }: { items: AnswerEvidence[]; personId?: string }) {

@@ -1,7 +1,8 @@
 import { sourceObservations } from "./source-observations";
 import { promiseOwnerLabel } from "./commitment-evidence";
 import type { RelationshipRecord } from "./relationship-record";
-import { homeInteractionDate, type HomeOpportunity } from "./home-view";
+import {homeInteractionDate} from "./home-date";
+import type {HomeOpportunity} from "./home-view";
 
 export function savedEvidenceHref(personId: string, sourceId: string, claimId?:string) {
   return "/relationships/" + encodeURIComponent(personId) + "?evidence=" + encodeURIComponent(sourceId) + (claimId ? "&claim="+encodeURIComponent(claimId) : "") + "#saved-evidence";

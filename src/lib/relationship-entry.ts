@@ -6,7 +6,7 @@ import { CaptureModelError, readCaptureModelResponse } from "./capture-failure";
 import { memoryAttribution, relationshipContactFields, undatedSourceWording } from "./relationship-overview";
 import { locationMeaning, locationDisplayLabel } from "./location-meaning";
 import { validPastDate } from "./connection-journey";
-import { homeInteractionDate } from "./home-view";
+import { homeInteractionDate } from "./home-date";
 import { validateContactEditReview, type ContactEditReview } from "./contact-edit-review";
 import { captureInterpretationJsonSchema, CONVERSATIONAL_CAPTURE_PROMPT, introducedEmailInterpretation, meetingExportInterpretation, looksLikePastedConversation, protectTranscriptInterpretation, validateCaptureInterpretation, type CaptureInterpretation } from "./conversational-capture";
 

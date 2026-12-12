@@ -10,7 +10,7 @@ import { calendarWhen, freshCalendarCoverage } from "@/lib/selected-calendar";
 import { withdrawSelectedCalendar } from "../home/calendar-actions";
 import { reconsiderPlan, cancelPlan } from "../home/plan-actions";
 import { connectedPreview } from "@/lib/connected-plan";
-import { homeInteractionDate } from "@/lib/home-view";
+import { homeInteractionDate } from "@/lib/home-date";
 import { captureLocalDay } from "@/lib/capture-calendar";
 import {roleIntention} from "@/lib/meeting-observations";
 import Link from "next/link";

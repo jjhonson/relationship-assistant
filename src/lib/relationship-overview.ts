@@ -7,7 +7,7 @@ import type { CaptureEvent } from "./capture";
 import { captureLocalDay } from "./capture-calendar";
 import { connectionEventLabel, validPastDate, type ConnectionJourney } from "./connection-journey";
 import type { DurableRelationshipFact, RelationshipRecord, RelationshipSource } from "./relationship-record";
-import { homeInteractionDate } from "./home-view";
+import { homeInteractionDate } from "./home-date";
 import { locationMeaning, locationDisplayLabel, explicitLocationMeaning, homeQualifier, residencePrefix } from "./location-meaning";
 import { normalizedContactValue, professionalRole, WORK_TITLE_ALIASES, WORK_COMPANY_ALIASES } from "./contact-normalization";
 import { latestContactAssertions, contactAssertionsOfSource } from "./contact-assertions";

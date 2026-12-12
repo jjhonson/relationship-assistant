@@ -36,3 +36,19 @@ it("offers a grounded cadence question only while the dated thread remains suppo
   source.pastedObservations!.topics=[];
   expect(cadenceStarter(person,"2026-10-03")).toBeNull();
 });
+
+it("requires a Granola claim span for the exact birthday wording and person",async()=>{
+  const {factKey}=await import("./granola/meeting");
+  const person=experiencedPerson("Robin Pine","December 15",new Date("2026-11-10T12:00:00Z"));
+  const fact=person.durableFacts[0],source=person.sources.at(-1)!;
+  fact.category="Personal";fact.label="Birthday";
+  delete source.pastedObservations;
+  source.granola={scope:"fiction",noteId:"fiction",relationshipId:person.id,version:"v1",importedAt:source.observedAt,
+    digest:"fiction",speakerReview:"named-pair",range:null,url:null,spans:[{from:"",to:"",claim:factKey(fact),turn:"fiction",factId:fact.id}]};
+  expect(upcomingBirthday(person,"2026-12-11")?.day).toBe("2026-12-15");
+  fact.value="December 14";
+  expect(upcomingBirthday(person,"2026-12-11")).toBeNull();
+  fact.value="December 15";
+  source.granola.relationshipId="different";
+  expect(upcomingBirthday(person,"2026-12-11")).toBeNull();
+});

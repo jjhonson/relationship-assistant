@@ -1,5 +1,5 @@
 import type { ContactField, ContactObservation, ContactValue } from "@/lib/relationship-overview";
-import { homeInteractionDate } from "@/lib/home-view";
+import { homeInteractionDate } from "@/lib/home-date";
 import { normalizePlace } from "@/lib/location-normalization";
 import { GEO_ATTRIBUTION, type GeoMatch } from "@/lib/geonames-lookup";
 import { AskHere } from "@/app/ConversationEntry";

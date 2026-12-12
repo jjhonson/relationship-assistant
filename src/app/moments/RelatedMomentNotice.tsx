@@ -4,7 +4,7 @@ import { useState } from "react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import type { EarlierMoment } from "@/lib/related-moment";
-import { homeInteractionDate } from "@/lib/home-view";
+import { homeInteractionDate } from "@/lib/home-date";
 
 export default function RelatedMomentNotice({earlier}:{earlier:EarlierMoment}) {
   const [dismissed,setDismissed] = useState(false);
