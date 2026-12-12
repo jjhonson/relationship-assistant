@@ -21,6 +21,11 @@ export default function RelationshipDirectory({ people,cityPoints,revision }: { 
   const [filters,setFilters]=useState<DirectoryFilters>(restored?.filters ?? defaultDirectoryFilters);
   const [expanded,setExpanded]=useState(restored?.expanded ?? false);
   const [submittedCriteria,setCriteria]=useState<DirectoryCriterion[]>(restored?.criteria ?? []);
+  const [lastRevision,setLastRevision] = useState(revision);
+  if (lastRevision !== revision) {
+    setLastRevision(revision);
+    setCriteria(submittedCriteria.filter(item => item.kind !== "recorded"));
+  }
   useEffect(() => {
     session?.remember({directory: {revision, filters, criteria:submittedCriteria, expanded, view}});
   }, [session, revision, filters, submittedCriteria, expanded, view]);
@@ -40,7 +45,7 @@ export default function RelationshipDirectory({ people,cityPoints,revision }: { 
   }
   const questionDraft=isDirectoryQuestionDraft(filters.query);
   const rows=filterNetworkDirectory(people,{...filters,query:questionDraft?"":filters.query},criteria);
-  const filterKey = JSON.stringify([revision, questionDraft ? "" : filters.query, filters.title, filters.location,
+  const filterKey = JSON.stringify([questionDraft ? "" : filters.query, filters.title, filters.location,
     filters.context, filters.recency, criteria.map(item => item.key)]);
   const facets=directoryFacets(people);
   const radii=criteria.filter((item):item is DirectoryRadiusCriterion=>item.kind==="radius");

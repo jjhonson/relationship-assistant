@@ -51,7 +51,7 @@ export default async function RelationshipsPage() {
       <div className="flex flex-wrap items-center justify-between gap-3">
         <h1 className="ra-display">People</h1>
       </div>
-      <RelationshipDirectory key={revision} revision={revision} people={people} cityPoints={cityPoints} />
+      <RelationshipDirectory revision={revision} people={people} cityPoints={cityPoints} />
       <details className="rounded-xl border border-stone-200 bg-white p-4">
         <summary className="cursor-pointer text-sm font-medium text-stone-600">Other tools</summary>
         <div className="mt-4 space-y-5">
