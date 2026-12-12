@@ -42,7 +42,7 @@ export default async function RootLayout({ children }: { children: React.ReactNo
                   Nothing is sent to anyone automatically.
                 </p>
               </details>
-              <details className="ra-development-tools">
+              {fictionalDevelopment && <details className="ra-development-tools">
                 <summary>Development tools</summary>
                 <nav aria-label="Development experiments" className="mt-3 flex flex-wrap gap-x-6 gap-y-2">
                   <Link href="/discover" className="ra-inline-link">Gmail discovery</Link>
@@ -50,7 +50,7 @@ export default async function RootLayout({ children }: { children: React.ReactNo
                   <Link href="/real-pilot" className="ra-inline-link">Real-data pilot (not ready)</Link>
                   <Link href="/gmail" className="ra-inline-link">Gmail proof of concept</Link>
                 </nav>
-              </details>
+              </details>}
             </footer>
           }>{children}</ConversationEntry>
       </body>

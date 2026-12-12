@@ -41,7 +41,7 @@ def check(browser, width, captures):
 
     def nav(label):
         page.get_by_role("navigation", name="Primary navigation").get_by_role("link", name=label).click()
-        expect(page).to_have_url(ORIGIN + {"Home":"/", "People":"/relationships", "Moments":"/moments"}[label])
+        expect(page).to_have_url(ORIGIN + {"Home":"/", "People":"/relationships", "You":"/moments"}[label])
 
     def enter(value, paste=False):
         expect(box).to_be_enabled()
@@ -118,15 +118,14 @@ def check(browser, width, captures):
     for name in ("Attach a photo or text file", "Submit request"):
         bounds = button(name).bounding_box()
         assert min(bounds["width"], bounds["height"]) >= 44
-    for activity in page.locator(".ra-starters button").all():
-        check_contrast(activity)
+    expect(page.locator(".ra-starters button")).to_have_count(0)
     screenshot("home")
     if width == 1280:
         page.set_viewport_size({"width":820, "height":680})
         unobscured(button("Attach a photo or text file"))
         screenshot("home-intermediate")
         page.set_viewport_size({"width":820, "height":440})
-        first = page.locator(".ra-starters button").first
+        first = page.get_by_role("link", name="Settings", exact=True)
         first.focus()
         expect(first).to_be_focused()
         unobscured(first)
@@ -168,7 +167,7 @@ def check(browser, width, captures):
                              ("Find someone in my network", "What experience are you looking for?"),
                              ("Remember something", "What would you like me to remember?"),
                              ("Prepare for a conversation", "Who are you meeting?")]:
-        page.get_by_role("button", name=re.compile("^"+activity)).click()
+        enter(activity)
         expect(box).to_have_attribute("placeholder", prompt)
         expect(box).to_be_focused()
         expect(page.locator(".ra-starters:visible")).to_have_count(0)
@@ -176,7 +175,7 @@ def check(browser, width, captures):
         expect(answer).to_contain_text("Okay.")
         done()
 
-    page.get_by_role("button", name=re.compile("^Find someone in my network")).click()
+    enter("Find someone in my network")
     enter("Do I know any CFOs?", True)
     expect(turns.last).to_have_text("You Do I know any CFOs?")
     expect(answer.get_by_role("link", name="Rowan Vale")).to_be_visible()
@@ -204,7 +203,7 @@ def check(browser, width, captures):
         assert "One person" in answer.inner_text() and "Avery Lake" not in answer.inner_text()
         done()
 
-    page.get_by_role("button", name=re.compile("^Prepare for a conversation")).click()
+    enter("Prepare for a conversation")
     enter("I meant Avery Lake.", True)
     expect(turns.last).to_have_text("You I meant Avery Lake.")
     expect(answer).to_contain_text("Did the trip to the coast go ahead?")
@@ -296,7 +295,7 @@ def check(browser, width, captures):
     expect(box).to_be_disabled()
     button("Return to Rowan Vale").click()
     expect(page.get_by_role("button", name=re.compile("Resume Rowan Vale"))).to_be_visible()
-    page.get_by_role("navigation", name="Primary navigation").get_by_role("link", name="Moments").click()
+    page.get_by_role("navigation", name="Primary navigation").get_by_role("link", name="You").click()
     assert len(pending_contact) == 1
     response = pending_contact[0].fetch()
     assert response.ok
@@ -333,10 +332,10 @@ def check(browser, width, captures):
     expect(page.locator("#history-heading > summary")).to_have_text(history_label)
     ask_rowan.click()
     box.fill("An unsent Rowan draft")
-    nav("Moments")
+    nav("You")
     button("Add a moment").click()
     expect(box).to_have_value("")
-    done("Moments")
+    done("You")
     open_person("Rowan Vale")
     page.get_by_role("button", name=re.compile("Resume Rowan Vale")).click()
     expect(box).to_have_value("An unsent Rowan draft")
@@ -432,7 +431,7 @@ def check(browser, width, captures):
 
     # Hold a real server action, leave its origin, then lose the reply after commit.
     # The paused component must preserve its retry ID and private input.
-    nav("Moments")
+    nav("You")
     button("Add a moment").click()
     pending = []
     def hold(route):
@@ -445,8 +444,8 @@ def check(browser, width, captures):
     box.fill(note)
     box.press("Enter")
     expect(box).to_be_disabled()
-    button("Return to Moments").click()
-    expect(page.get_by_role("button", name=re.compile("Resume Moments"))).to_be_visible()
+    button("Return to You").click()
+    expect(page.get_by_role("button", name=re.compile("Resume You"))).to_be_visible()
     # Next can queue a route transition behind a pending server action.
     page.get_by_role("navigation").get_by_role("link", name="Home").click()
     assert len(pending) == 1
@@ -458,22 +457,22 @@ def check(browser, width, captures):
     enter("Who has acquisition integration experience?")
     expect(answer).to_contain_text("2 people match")
     done()
-    nav("Moments")
-    page.get_by_role("button", name=re.compile("Resume Moments")).click()
+    nav("You")
+    page.get_by_role("button", name=re.compile("Resume You")).click()
     expect(box).to_have_value(note)
     expect(page.locator(".ra-dialogue:visible").get_by_role("alert")).to_contain_text("could not be confirmed")
     box.press("Enter")
     expect(answer).to_contain_text("Saved your moment")
     expect(turns.last).to_contain_text("Private moment submitted")
-    done("Moments")
+    done("You")
     expect(page.locator(".ra-route-content li").filter(has_text=note)).to_have_count(1)
 
-    nav("Moments")
+    nav("You")
     button("Add a moment").click()
     enter("I just accepted the job offer.", True)
     expect(answer).to_contain_text("Saved your moment")
     expect(turns.last).to_contain_text("Private moment submitted")
-    done("Moments")
+    done("You")
     expect(page.get_by_role("heading", name="Role updates")).to_have_count(0)
     nav("Home")
     for paste in (False, True):
@@ -491,7 +490,7 @@ def check(browser, width, captures):
     expect(card).to_have_count(0)
     button("Undo").click()
     expect(card).to_be_visible()
-    nav("Moments")
+    nav("You")
     button("Retract this role update").click()
     expect(page.get_by_role("heading", name="Role updates")).to_have_count(0)
     button("Add a moment").click()
@@ -499,7 +498,7 @@ def check(browser, width, captures):
     page.get_by_role("checkbox", name="Record this role update for Home suggestions").check()
     box.press("Enter")
     expect(answer).to_contain_text("update Ari Reed")
-    done("Moments")
+    done("You")
     screenshot("moments")
     button("Retract this role update").click()
     expect(page.get_by_role("heading", name="Role updates")).to_have_count(0)

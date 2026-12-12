@@ -1,6 +1,6 @@
 "use client";
 
-import PersonAvatar from "@/app/PersonAvatar";
+import InterfaceIcon from "../InterfaceIcon";
 import { respondToPlan } from "./plan-actions";
 import Link from "next/link";
 import { useEffect, useId, useRef, useState, useTransition } from "react";
@@ -66,7 +66,7 @@ function Explanation({item}:{item:AttentionItem}) {
   );
 }
 
-export default function HomeAttentionSection({items}:{items:AttentionItem[]}) {
+export default function HomeAttentionSection({items,showQuiet}:{items:AttentionItem[];showQuiet:boolean}) {
   const router=useRouter();
   const [pending,start]=useTransition();
   const [receipt,setReceipt]=useState<Receipt|null>(null);
@@ -119,7 +119,7 @@ export default function HomeAttentionSection({items}:{items:AttentionItem[]}) {
     <div className="ra-attention-section" aria-busy={pending}>
       {visible.length>0?<ul className="ra-attention-list">
         {visible.map(item=><li key={item.token} className={"ra-tile ra-attention-card "+(item.kind==="commitment"?"ra-attention-commitment":"ra-attention-cadence")}>
-          <PersonAvatar id={item.personId} name={item.personLabel} />
+          <span className={"ra-activity-icon ra-kind-"+item.kind}><InterfaceIcon name={({"cadence":"chat","commitment":"history","role-update":"work","plan-connection":"link"} as const)[item.kind]} className="size-5"/></span>
           <div className="ra-attention-copy">
             <Link className="ra-attention-person" href={"/relationships/"+encodeURIComponent(item.personId)}>{item.personLabel}</Link>
             <h3 className="ra-attention-title">{item.kind === "role-update" ? "You said you’d update " + item.personLabel + " if you accepted a new role." : item.topic}</h3>
@@ -141,7 +141,7 @@ export default function HomeAttentionSection({items}:{items:AttentionItem[]}) {
               title="Dismiss" disabled={pending} onClick={()=>respond(item,"dismiss")}><span aria-hidden="true">×</span></button>}
           </div>
         </li>)}
-      </ul>:<p className="ra-quiet-state">Nothing worth suggesting yet.</p>}
+      </ul>:showQuiet && <p className="ra-quiet-state">Nothing worth suggesting yet.</p>}
       {receipt&&<div ref={receiptRegion} tabIndex={-1} role="region" aria-label="Dismissal receipt" className="ra-attention-receipt">
         <div className="ra-attention-receipt-row">
           <span role="status">Dismissed · {receipt.personLabel}</span>

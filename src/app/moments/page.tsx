@@ -35,7 +35,7 @@ export default async function MomentsPage({
   return (
     <div className="space-y-7">
       <header>
-        <h1 className="ra-section-title">Moments</h1>
+        <h1 className="ra-display">You</h1>
         <p className="mt-2 mb-3 text-sm">Keep a private note, an experience or something you want to remember.</p>
         <AskHere>Add a moment</AskHere>
       </header>

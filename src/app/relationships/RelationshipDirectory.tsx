@@ -2,6 +2,7 @@
 
 import PersonAvatar from "@/app/PersonAvatar";
 import Link from "next/link";
+import {useDirectorySession} from "./DirectorySession";
 import NetworkMap from "./NetworkMap";
 import type { DirectoryMapCity } from "@/lib/network-map";
 import { useEffect,useMemo,useRef,useState } from "react";
@@ -13,11 +14,16 @@ import { homeReasonLabels,defaultDirectoryFilters,directoryFacets,filterNetworkD
 
 const selectClass="mt-1 w-full rounded-lg border border-stone-300 bg-white px-3 py-2 text-sm text-stone-800 focus-visible:outline-2 focus-visible:outline-stone-500";
 
-export default function RelationshipDirectory({ people,cityPoints }: { people: DirectoryPerson[];cityPoints:DirectoryMapCity[] }) {
-  const [view,setView]=useState<"list"|"map">("list");
-  const [filters,setFilters]=useState<DirectoryFilters>(defaultDirectoryFilters);
-  const [expanded,setExpanded]=useState(false);
-  const [submittedCriteria,setCriteria]=useState<DirectoryCriterion[]>([]);
+export default function RelationshipDirectory({ people,cityPoints,revision }: { revision:string; people: DirectoryPerson[];cityPoints:DirectoryMapCity[] }) {
+  const session = useDirectorySession();
+  const [restored] = useState(() => session?.read().directory?.revision === revision ? session.read().directory : undefined);
+  const [view,setView]=useState<"list"|"map">(restored?.view ?? "list");
+  const [filters,setFilters]=useState<DirectoryFilters>(restored?.filters ?? defaultDirectoryFilters);
+  const [expanded,setExpanded]=useState(restored?.expanded ?? false);
+  const [submittedCriteria,setCriteria]=useState<DirectoryCriterion[]>(restored?.criteria ?? []);
+  useEffect(() => {
+    session?.remember({directory: {revision, filters, criteria:submittedCriteria, expanded, view}});
+  }, [session, revision, filters, submittedCriteria, expanded, view]);
   const criteria = useMemo(() => submittedCriteria.map(criterion => criterion.kind === "radius"
     ? {...criterion, ...radiusCoverage(criterion,people,cityPoints)} : criterion), [submittedCriteria,people,cityPoints]);
   const [searching,setSearching]=useState(false);
@@ -34,7 +40,7 @@ export default function RelationshipDirectory({ people,cityPoints }: { people: D
   }
   const questionDraft=isDirectoryQuestionDraft(filters.query);
   const rows=filterNetworkDirectory(people,{...filters,query:questionDraft?"":filters.query},criteria);
-  const filterKey = JSON.stringify([questionDraft ? "" : filters.query, filters.title, filters.location,
+  const filterKey = JSON.stringify([revision, questionDraft ? "" : filters.query, filters.title, filters.location,
     filters.context, filters.recency, criteria.map(item => item.key)]);
   const facets=directoryFacets(people);
   const radii=criteria.filter((item):item is DirectoryRadiusCriterion=>item.kind==="radius");

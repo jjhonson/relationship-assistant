@@ -9,6 +9,7 @@ import { currentCalendarGrant, startCalendarGrant, replaceCalendarCoverage, endC
 
 const studio={account:calendarAccount,calendar:"studio"};
 function changedCalendar() {
+  revalidatePath("/settings");
   revalidatePath("/");
   revalidatePath("/moments");
   revalidatePath("/relationships/[id]","page");
