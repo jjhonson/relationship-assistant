@@ -11,6 +11,9 @@ export type PersonalMoment = {
   requestId?: string;
   submissionDigest?: string;
   submittedConsideration?: "private" | "consider-people";
+  declaration?: import("./personal-statement").Declaration;
+  submittedDescriptionHash?: string;
+  correctedAt?: string;
   homePlan?: import("./connected-plan").HomePlan;
   selectedEvent?: import("./selected-calendar").SelectedEvent & { needsRefresh?: true };
   description: string;
@@ -21,6 +24,7 @@ export type PersonalMoment = {
 };
 
 export type PersonalMomentInput = {
+  declaration?: PersonalMoment["declaration"];
   description: string;
   requestId?: string;
   submissionDigest?: string;
@@ -58,6 +62,7 @@ export function createPersonalMoment(
     }
   }
 
+  if (input.declaration !== undefined && input.declaration !== "objective" && input.declaration !== "preference") throw Error("Unknown declaration.");
   const consideration = input.consideration ?? "private";
   if (consideration !== "private" && consideration !== "consider-people") {
     throw new Error("Invalid moment consideration choice.");
@@ -67,6 +72,7 @@ export function createPersonalMoment(
     createdAt: now.toISOString(),
     ...(input.requestId ? { requestId: input.requestId, submittedConsideration: consideration } : {}),
     ...(input.submissionDigest ? { submissionDigest: input.submissionDigest } : {}),
+    ...(input.declaration ? {declaration: input.declaration} : {}),
     description,
     reflection,
     url,

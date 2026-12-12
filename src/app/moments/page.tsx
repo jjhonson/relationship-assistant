@@ -16,7 +16,8 @@ import {roleIntention} from "@/lib/meeting-observations";
 import Link from "next/link";
 import { changeMomentConsideration, reviseOwnerContext, retractUserRoleUpdate } from "./actions";
 import MomentPeopleReview from "./MomentPeopleReview";
-import { currentCalendarGrant, listPersonalMoments, listRelationships, listRoleUpdates } from "@/lib/relationship-store";
+import {reportedActivity} from "@/lib/reported-activity";
+import { momentWordingVersion, renderPersonalWorkspace } from "@/lib/relationship-store";
 
 export const dynamic = "force-dynamic";
 
@@ -25,7 +26,8 @@ export default async function MomentsPage({
 }: {
   searchParams: Promise<{ saved?: string; updated?: string }>;
 }) {
-  const [moments, people, params, events, calendarGrant] = await Promise.all([listPersonalMoments(), listRelationships(), searchParams, listRoleUpdates(), currentCalendarGrant()]);
+  const [{moments, people, events, calendarGrant, journeys}, params] = await Promise.all([renderPersonalWorkspace(), searchParams]);
+  const activity = reportedActivity(journeys, relationshipToday());
   const pilot = evaluationEnabled();
   const standing = (tag?:string) => calendarGrant && tag==="calendar-grant:"+calendarGrant.id ? calendarGrant : null;
   const observations = people.flatMap(person=>person.sources.flatMap(source=>(source.ownerObservations ?? []).map(item=>({person,source,item}))))
@@ -37,8 +39,24 @@ export default async function MomentsPage({
       <header>
         <h1 className="ra-display">You</h1>
         <p className="mt-2 mb-3 text-sm">Keep a private note, an experience or something you want to remember.</p>
-        <AskHere>Add a moment</AskHere>
+        <div className="flex flex-wrap gap-2">
+          <AskHere>Add a moment</AskHere>
+          <AskHere statement={{mode:"declare",kind:"objective"}}>Set an objective</AskHere>
+          <AskHere statement={{mode:"declare",kind:"preference"}}>Declare a preference</AskHere>
+        </div>
       </header>
+
+      <section className="ra-reported-activity" aria-label="Your reported activity">
+        <h2>Your last four weeks</h2>
+        {!activity.length ? <p>No preparation, outreach or conversations recorded for this period.</p> : <>
+          <dl>{([["prepared","Preparations"],["sent","Messages sent"],["interaction_occurred","Interactions"]] as const).map(([kind,label]) =>
+            <div key={kind}><dt>{label}</dt><dd>{activity.filter(row=>row.kind===kind).length}</dd></div>)}</dl>
+          <details><summary>View reported activity</summary><ul>{activity.map(row=>
+            <li key={row.id}><Link href={"/relationships/"+encodeURIComponent(row.personId)+"#journey-"+encodeURIComponent(row.journeyId)}>
+              {homeInteractionDate(row.day)} · {row.subject} · {{prepared:"prepared",sent:"sent",interaction_occurred:"interaction"}[row.kind as "prepared"|"sent"|"interaction_occurred"]}</Link></li>)}</ul></details>
+        </>}
+        <p>Based on actions you recorded and the dates you gave them.</p>
+      </section>
 
       {connectedPreview() && <><PlanForm/><IntroductionReview options={introductionOptions(people,relationshipToday())}/></>}
       {events.length > 0 && <section aria-label="Role updates">
@@ -54,6 +72,7 @@ export default async function MomentsPage({
 
       {groups.size > 0 && <section aria-label="Your world">
         <h2 className="ra-section-title">Your world</h2>
+        <p className="text-sm">Observations from selected conversations. Open a statement to review its source or correct it.</p>
         <div className="grid gap-3 mt-3 sm:grid-cols-2">{Array.from(groups,([kind,rows])=><section key={kind} className="ra-world-group ra-tile p-4">
           <h3 className="font-semibold">{{Interest:"Interests",Plan:"Plans",Project:"Projects",Analogy:"Comparisons",Experience:"Experiences",Idea:"Ideas",Ambition:"Ambitions"}[kind]}</h3>
           {Array.from(Map.groupBy(rows,row=>row.item.value),([value,bases])=><details key={value} className="mt-2">
@@ -103,9 +122,15 @@ export default async function MomentsPage({
                 <p className="text-xs font-medium text-stone-500">
                   Saved {homeInteractionDate(captureLocalDay(moment.createdAt))}
                   {" · "}
+                  {moment.declaration && (moment.declaration === "objective" ? "Declared objective · " : "Declared preference · ")}
                   {moment.homePlan ? "Your upcoming plan" : moment.consideration === "private" ? "Private moment" : "Eligible for optional private matching"}
                 </p>
                 <p className="mt-2 whitespace-pre-wrap text-sm font-medium text-stone-900">{moment.description}</p>
+                {moment.correctedAt && <p className="text-xs">Wording revised {homeInteractionDate(captureLocalDay(moment.correctedAt))}</p>}
+                {(!moment.submissionDigest?.startsWith("home-plan:") || moment.homePlan) && (!moment.homePlan || connectedPreview()) &&
+                  <AskHere statement={{mode:"revise",id:moment.id,description:moment.description,version:momentWordingVersion(moment),planDay:moment.homePlan?.day}}>
+                    {moment.homePlan ? "Revise this plan" : "Edit wording"}
+                  </AskHere>}
                 {pilot && moment.description.length <= 140 && <LocalEvaluation momentId={moment.id} today={relationshipToday()}/>}
                 {connectedPreview() && moment.homePlan && <form action={cancelPlan.bind(null,moment.id,moment.homePlan.day)}>
                   <p>Planned for {homeInteractionDate(moment.homePlan.day)} · authorized for Home</p>

@@ -123,7 +123,7 @@ function JourneyEntry({ personId, journey }: { personId: string; journey: Connec
   const mostRecent = journey.events.at(-1);
 
   return (
-    <li className="rounded-xl border border-stone-200 bg-stone-50/60 p-4">
+    <li id={"journey-"+journey.id} className="rounded-xl border border-stone-200 bg-stone-50/60 p-4">
       <div className="flex flex-wrap items-start justify-between gap-3">
         <div>
           <h3 className="font-semibold text-stone-900">{journey.subject}</h3>

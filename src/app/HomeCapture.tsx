@@ -1,6 +1,8 @@
 "use client";
 
 import {authoredNoteEligible} from "@/lib/authored-note";
+import {saveStatement} from "./moments/actions";
+import {statementPrompt, type StatementDraft} from "@/lib/personal-statement";
 import {rememberWords} from "./home/authored-actions";
 import SavedPlanReview, {type SavedPlanOffer} from "./home/SavedPlanReview";
 import PersonAvatar from "@/app/PersonAvatar";
@@ -47,7 +49,7 @@ function AttachmentThumbnail({file}: {file:File}) {
 }
 
 type Turn = {planOffer?:SavedPlanOffer;earlier?:EarlierMoment; user:string; message:string; href?:string; answer?:PersonEntryAnswer; personId?:string};
-export type ComposerHandle = { draftHomeCity: () => void; start: (starter: Starter) => void; unfinished: () => boolean; task: string };
+export type ComposerHandle = { draftStatement: (draft: StatementDraft) => void; draftHomeCity: () => void; start: (starter: Starter) => void; unfinished: () => boolean; task: string };
 const prompts: Record<Starter, string> = {
   "Add someone": "Enter their name",
   "Prepare for a conversation": "Who are you meeting?",
@@ -82,6 +84,7 @@ export default function HomeCapture({
   const inputId = useId();
   const [dialogue,setDialogue] = useState<DialogueContext>({});
   const [history,setHistory] = useState<Turn[]>([]);
+  const [statement,setStatement] = useState<StatementDraft>();
   const [momentUrl,setMomentUrl] = useState("");
   const [useRoleForHome,setUseRoleForHome] = useState(false);
   const pasted = useRef(false);
@@ -121,7 +124,7 @@ export default function HomeCapture({
     !contactReview && /^import (?:a |my )?granola (?:conversation|meeting)[.!]?$/i.test(text.trim());
   const localTurn = networkQuestionAvailable && !photo && (!importedTextFile || canResolveMeeting || !!clarification) && (moments || !!dialogue.awaiting || !!dialogue.household || (!!contextRelationshipId && (!!householdStatement(text) || !!localContactProposal(text,contextPersonLabel) || !!contactReview)) || !!dialogue.network ||
     connectionRequest.test(text.trim()) || reportsRoleAcceptance(text) || canResolveMeeting || !!clarification || !!starterFor(text) || personalNote.test(text) || addPattern.test(text) || prepPattern.test(text) || integrationTerm.test(text) || /^my moment:/i.test(text));
-  const canSubmit = granolaRequest || localTurn || composerSubmissionAvailable({text,captureAvailable,questionAvailable,networkQuestionAvailable,
+  const canSubmit = statement ? authoredNoteEligible(text) && !pasted.current && text.trim().length <= (statement.mode === "revise" && statement.planDay ? 140 : 3000) : granolaRequest || localTurn || composerSubmissionAvailable({text,captureAvailable,questionAvailable,networkQuestionAvailable,
     hasContext:!!contextRelationshipId,hasPhoto:!!photo,importedTextFile});
   const canRemember = !moments && !photo && !clarification && !contactReview && !importedTextFile &&
     !pasted.current && !dialogue.awaiting && !dialogue.network && authoredNoteEligible(text);
@@ -142,8 +145,8 @@ export default function HomeCapture({
 
   const lastWord = text.trim().split(/\s+/).at(-1);
   const inlineReference = moments && !photo && !importedTextFile && validSourceReference(lastWord) ? lastWord : "";
-  const task = dialogue.awaiting ?? (dialogue.network ? "Network search" : currentPersonLabel || originLabel);
-  const prompt = clarification?.question ?? (contactReview ? "Review the contact changes" :
+  const task = statement ? statementPrompt(statement) : dialogue.awaiting ?? (dialogue.network ? "Network search" : currentPersonLabel || originLabel);
+  const prompt = statement ? statementPrompt(statement) : clarification?.question ?? (contactReview ? "Review the contact changes" :
     dialogue.awaiting ? prompts[dialogue.awaiting] :
     dialogue.introductionSource ? "How did you meet?" : dialogue.offeredGmail ? "Would you like to review Gmail?" :
     currentPersonLabel ? "Ask or update · " + currentPersonLabel :
@@ -245,7 +248,7 @@ export default function HomeCapture({
   }
 
   async function acceptAttachment(file: File) {
-    if (saving || importing) return;
+    if (saving || importing || statement) return;
     if (photo || importedTextFile) {
       setError("Remove the existing attachment before adding another.");
       return;
@@ -305,7 +308,23 @@ export default function HomeCapture({
 
   function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    if (rememberByDefault) saveMyNote();
+    if (statement) {
+      if (!canSubmit || sending.current) return;
+      sending.current = true;
+      setError(null);
+      startSave(async () => {
+        try {
+          submissionRef.current ??= crypto.randomUUID();
+          const href = await saveStatement(statement, text, submissionRef.current);
+          remember("My wording", "Saved your wording.", href);
+          setStatement(undefined);
+          changeText("");
+          router.refresh();
+        } catch {
+          setError("The change could not be confirmed. Your draft is here. Check the saved record before trying again.");
+        } finally { sending.current = false; }
+      });
+    } else if (rememberByDefault) saveMyNote();
     else send(text);
   }
   function send(text:string, starter = false) {
@@ -443,9 +462,10 @@ export default function HomeCapture({
   }
 
   useImperativeHandle(ref, () => ({
+    draftStatement: draft => { if (moments) { setStatement(draft); changeText(draft.mode === "revise" ? draft.description : ""); } },
     draftHomeCity: () => { if (originPersonId && !text) changeText("Home location: "); },
     start: starter => send(starter, true), task,
-    unfinished: () => !!(saving || importing || text || photo || clarification || contactReview || momentUrl ||
+    unfinished: () => !!(saving || importing || statement || text || photo || clarification || contactReview || momentUrl ||
       considerMoment || dialogue.household || dialogue.awaiting || dialogue.introductionSource || dialogue.offeredGmail),
   }));
 
@@ -454,7 +474,7 @@ export default function HomeCapture({
       onClickCapture={event => {
         const link = event.target instanceof Element && event.target.closest("a");
         if (link && !event.defaultPrevented && !event.metaKey && !event.ctrlKey && !event.shiftKey) onInspect(link.href);
-      }} onDragEnter={enterDropArea} onDragOver={overDropArea} onDragLeave={leaveDropArea} onDrop={dropAttachment}
+      }} onDragEnter={enterDropArea} onDragOver={overDropArea} onDragLeave={leaveDropArea} onDrop={statement ? e => e.preventDefault() : dropAttachment}
       className={"ra-dialogue relative mb-5 " +
         (draggingFile ? "border-stone-500 ring-2 ring-stone-300" : "border-stone-300")}>
       {draggingFile && (
@@ -556,7 +576,7 @@ export default function HomeCapture({
         <textarea
           id={inputId} ref={inputRef} value={text}
           onChange={(event) => { onEngage(); changeText(event.target.value); }}
-          onPaste={pasteAttachment}
+          onPaste={statement ? e => { e.preventDefault(); setError("Type your own wording here. Use conversation review for copied material."); } : pasteAttachment}
           onKeyDown={(event) => {
             // Do not implicitly approve AI-proposed changes by typing Enter.
             if(contactReview)return;
@@ -616,18 +636,19 @@ export default function HomeCapture({
             onClick={()=>{setContactReview(null);setError(null);submissionRef.current=null;}}>Cancel review</button>
         </div>}
         {inlineReference && !momentUrl && <p className="px-2 text-xs">The link at the end will be saved as this moment’s reference.</p>}
-        {moments && !photo && reportsRoleAcceptance(text) && <label className="block px-3 py-2 text-sm">
+        {moments && !statement && !photo && reportsRoleAcceptance(text) && <label className="block px-3 py-2 text-sm">
           <input type="checkbox" checked={useRoleForHome} onChange={e=>setUseRoleForHome(e.target.checked)}/>
           {" "}Record this role update for Home suggestions
         </label>}
-        {moments && !useRoleForHome && <details className="text-sm p-2">
+        {moments && !statement && !useRoleForHome && <details className="text-sm p-2">
           <summary>{considerMoment ? "Private connection review allowed for this moment" : "Options for this moment"}</summary>
           <label className="block mt-2">Reference link <input type="url" maxLength={2048} value={momentUrl} onChange={e=>setMomentUrl(e.target.value)} className="border rounded p-1" /></label>
           <label className="block mt-2"><input type="checkbox" checked={considerMoment} onChange={e=>setConsiderMoment(e.target.checked)} /> Allow private connection review for this moment</label>
         </details>}
+        {statement && <p className="px-2 text-sm">{statement.mode === "declare" ? "Private · declared by you" : statement.planDay ? "Saving authorizes this revised plan for Home on " + statement.planDay + "." : "The saved date and review preference are preserved."}</p>}
             <input ref={attachmentRef} type="file" accept={captureAttachmentAccept}
               onChange={chooseAttachment} disabled={saving || importing} className="hidden" />
-            <button type="button" disabled={saving || importing}
+            <button type="button" hidden={!!statement} disabled={saving || importing || !!statement}
               aria-label="Attach a photo or text file"
               title="Attach or drop a photo or text file, or paste an image (JPEG, PNG, WebP, TXT, MD, CSV)"
               onClick={() => attachmentRef.current?.click()}
@@ -636,20 +657,21 @@ export default function HomeCapture({
             </button>
 
           <button type="submit" disabled={saving || importing || (!canSubmit && !rememberByDefault)}
-            aria-label={rememberByDefault?"Remember my note":contactReview?"Apply contact changes":clarification?.field==="overlap"?"Save separately":clarification?"Continue":"Submit request"}
+            aria-label={statement ? "Save wording" : rememberByDefault?"Remember my note":contactReview?"Apply contact changes":clarification?.field==="overlap"?"Save separately":clarification?"Continue":"Submit request"}
             aria-busy={saving || importing}
             title={!canSubmit && !rememberByDefault ? unavailableMessage : undefined}
             aria-describedby={!canSubmit && !rememberByDefault && (text.trim() || photo) ? inputId+"-availability" : undefined}
             className="ra-primary-button px-4 py-2.5 text-sm font-medium disabled:cursor-not-allowed disabled:opacity-50">
             {importing ? "Reading…" : saving ? "Working…" : contactReview?"Apply changes":clarification?.field==="overlap"?"Save separately":clarification ? "Continue" : null}
             {!saving && !importing && !clarification&&!contactReview
-              ? <span aria-hidden="true" className="leading-none">{rememberByDefault ? "Remember" : "↑"}</span>
+              ? <span aria-hidden="true" className="leading-none">{statement ? "Save" : rememberByDefault ? "Remember" : "↑"}</span>
               : <span aria-hidden="true" className="ml-2">→</span>}
           </button>
         {focused && canRemember && !rememberByDefault && <div><button type="button" className="ra-inline-link underline px-2" disabled={saving || importing} onClick={saveMyNote}>Remember my note</button></div>}
       </form>
 
-      {!canSubmit && !rememberByDefault && (text.trim() || photo) && <p id={inputId+"-availability"} role="status" className="mt-2 px-3 text-sm">{unavailableMessage}</p>}
+      {statement && text.trim() && !canSubmit && <p id={inputId+"-availability"} role="status" className="mt-2 px-3 text-sm">Enter a statement in your own words, up to {statement.mode === "revise" && statement.planDay ? "140" : "3,000"} characters.</p>}
+      {!canSubmit && !rememberByDefault && !statement && (text.trim() || photo) && <p id={inputId+"-availability"} role="status" className="mt-2 px-3 text-sm">{unavailableMessage}</p>}
       {reply && <p role="status" className="mt-3 text-sm">{reply.message}</p>}
       {error && (
         <p role="alert"

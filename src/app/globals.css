@@ -368,3 +368,9 @@ body {
 }
 
 .ra-kind-birthday { background:#9f4265; color:white; }
+.ra-reported-activity { background:var(--ra-feature); color:#fff; border-radius:var(--ra-radius); padding:clamp(1.1rem,3vw,2rem); }
+.ra-reported-activity h2 { color:inherit; font-size:1.45rem; font-weight:650; }
+.ra-reported-activity p { margin-top:.45rem; color:#e2eee8; font-size:.9rem; }
+.ra-reported-activity dl { display:flex; flex-wrap:wrap; gap:1.5rem; margin:.8rem 0; }
+.ra-reported-activity dd { font-size:1.5rem; color:var(--ra-highlight); font-weight:650; }
+.ra-reported-activity summary,.ra-reported-activity a { color:white; text-decoration:underline; }

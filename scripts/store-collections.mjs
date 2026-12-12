@@ -262,6 +262,11 @@ export function validateRecordCollections(document) {
   for (const moment of document.moments ?? []) {
     textFields(moment, ["id", "createdAt", "description", "reflection", "url", "consideration"]);
     optionalFields(moment, ["requestId", "submissionDigest", "submittedConsideration"]);
+    if ((moment.declaration !== undefined && !["objective","preference"].includes(moment.declaration)) ||
+        (moment.correctedAt !== undefined && !canonicalInstant(moment.correctedAt)) ||
+        (moment.submittedDescriptionHash !== undefined && (!moment.requestId || !granolaHash(moment.submittedDescriptionHash))) ||
+        (moment.selectedEvent && (moment.declaration || moment.correctedAt || moment.submittedDescriptionHash)))
+      throw Error("Invalid personal statement.");
     if (moment.homePlan !== undefined) {
       const plan=moment.homePlan;
       const dated=day=>typeof day==="string" && canonicalInstant(day+"T00:00:00.000Z");
