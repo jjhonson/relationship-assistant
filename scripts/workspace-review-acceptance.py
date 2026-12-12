@@ -82,6 +82,8 @@ with sync_playwright() as pw:
         expect(page.get_by_role("heading",name="Here’s what I found")).to_be_visible()
         page.get_by_text("Correct wording",exact=True).first.click()
         page.get_by_label("Your correction").first.fill("We compare the recordings after lunch.")
+        page.get_by_text("Add your own context",exact=True).click()
+        page.get_by_label("Your note about Rowan Vale").fill("I brought my field recorder.")
         shot("enrichment-review",True)
         button("Discard review").click()
         expect(page.get_by_label(re.compile("I confirm rowan@"))).to_be_visible()

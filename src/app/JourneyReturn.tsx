@@ -10,13 +10,13 @@ export default function JourneyReturn({children}:{children:ReactNode}){
     const link=e.target instanceof Element && e.target.closest("a");
     if(!link || e.metaKey || e.ctrlKey || e.shiftKey || link.target==="_blank")return;
     const url=new URL(link.href);
-    if(url.origin!==location.origin || url.pathname===path)return;
+    if(url.origin!==location.origin || url.pathname===path || link.classList.contains("ra-journey-return"))return;
     const label=path.startsWith("/home/opportunity/")?"suggestion":path==="/home/introduction"?"introduction":
       path==="/relationships/discovery"?"discovery":url.pathname==="/settings"?"workspace":undefined;
     if(label)setVisit({from:location.pathname+location.search+location.hash,to:url.pathname,label});
     else setVisit(null);
   }
-  return <div className="ra-workspace" onClickCapture={track}>
+  return <div className="ra-workspace" onClick={track}>
     {visit?.to===path && <Link className="ra-journey-return" href={visit.from}>‹ Return to {visit.label}</Link>}
     {children}
   </div>;

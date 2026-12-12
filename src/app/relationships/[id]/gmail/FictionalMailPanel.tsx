@@ -1,8 +1,9 @@
 "use client";
 
+import Link from "next/link";
 import { useState,useTransition } from "react";
 import { cancelFictionalMail,prepareFictionalMail,keepFictionalMail,revokeFictionalMailbox,reviewFictionalMail } from "./fixture-actions";
-export default function FictionalMailPanel({id,label}:{id:string;label:string}) {
+export default function FictionalMailPanel({id,label,remembered}:{id:string;label:string;remembered:{id:string;label:string;value:string;source:string;day:string;href:string}[]}) {
   const [review,setReview]=useState<Awaited<ReturnType<typeof reviewFictionalMail>>>();
   const [proposal,setProposal]=useState<Awaited<ReturnType<typeof prepareFictionalMail>>>();
   const [notice,setNotice]=useState(""),[busy,start]=useTransition();
@@ -18,7 +19,7 @@ export default function FictionalMailPanel({id,label}:{id:string;label:string}) 
         return !form.has("claim-"+r+"-"+index) ? [{key:row.key,index,wording:null as string|null}] :
           wording && wording!==fact ? [{key:row.key,index,wording}] : [];
       }):[]);
-      const saved=await keepFictionalMail(id,review.handle,keys,changes);
+      const saved=await keepFictionalMail(id,review.handle,keys,changes,String(form.get("context")??""));
       setProposal(undefined);setReview(undefined);setNotice(saved+" messages saved. Open a receipt below to inspect its evidence.");
     })}><h3 className="font-semibold">Proposed additions</h3>
       <p>Choose what to keep about {label}. Corrected wording is saved as your own note alongside the dated source.</p>
@@ -30,6 +31,9 @@ export default function FictionalMailPanel({id,label}:{id:string;label:string}) 
           <details><summary>Correct wording</summary><label>Your correction <input className="border rounded p-2 w-full" maxLength={500} name={"word-"+r+"-"+index}/></label></details>
         </div>)}
         {!row.facts.length && <p>Source receipt only.</p>}</fieldset>)}
+      {remembered.length>0 && <details><summary>Already remembered from conversations</summary>
+        {remembered.map(item=><p key={item.id}><b>{item.label}</b> · {item.value} <Link className="ra-inline-link" href={item.href} target="_blank" rel="noopener noreferrer" title="Open saved source in a new tab">{item.source} · {item.day}</Link></p>)}</details>}
+      <details><summary>Add your own context</summary><label>Your note about {label}<textarea className="border rounded p-2 block w-full" name="context" rows={2} maxLength={500}/></label></details>
       {proposal.held > 0 && <p>{proposal.held} messages held for review.</p>}
       {!!proposal.rows.length && <button disabled={busy} className="ra-primary-button">Keep selected additions</button>}
       <button type="button" disabled={busy} onClick={()=>act(async()=>{await cancelFictionalMail();setReview(undefined);setProposal(undefined);})}>Discard review</button>

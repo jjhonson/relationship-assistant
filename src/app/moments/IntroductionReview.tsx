@@ -3,11 +3,13 @@
 import {PrivateDraft} from "../ConnectionPeople";
 import PersonAvatar from "../PersonAvatar";
 import Link from "next/link";
+import {useRouter} from "next/navigation";
 import {useEffect,useState,useTransition} from "react";
 import {resumeIntroduction,reviewIntroduction,dismissIntroduction,closeIntroduction} from "./introduction-actions";
 
 type Option={personId:string;sourceId:string;label:string};
 export default function IntroductionReview({options,previous}:{options:Option[];previous?:string}) {
+  const router=useRouter();
   const [result,setResult]=useState<Awaited<ReturnType<typeof resumeIntroduction>>>(),[notice,setNotice]=useState(""),[busy,start]=useTransition();
   useEffect(()=>{
     let current=true;
@@ -28,7 +30,7 @@ export default function IntroductionReview({options,previous}:{options:Option[];
       <p>Decide privately whether to ask each person. Sharing either note requires their permission.</p>
       {result.sides.map(side=><PrivateDraft key={side.personId} draftKey={result.handle+"-"+side.personId} label={side.name} initial={"Hi "+side.name.split(" ")[0]+", would you be open to discussing a possible introduction? I can ask the other person first."}/>)}
       <button disabled={busy} className="underline" onClick={()=>act(async()=>{await dismissIntroduction(result.handle);setResult(undefined);setNotice("Dismissed this introduction.");})} aria-label="Dismiss this introduction">Not relevant</button>{" · "}
-      <button disabled={busy} className="underline" onClick={()=>act(async()=>{await closeIntroduction();setResult(undefined);})} aria-label="Done">Not now</button>
+      <button disabled={busy} className="underline" onClick={()=>act(async()=>{await closeIntroduction();setResult(undefined);router.push("/");})} aria-label="Done">Not now</button>
     </div> : <form className="grid gap-3 mt-3 text-sm" action={form=>act(async()=>{
       const a=options.find(o=>o.sourceId===form.get("a")),b=options.find(o=>o.sourceId===form.get("b"));
       if(!a || !b || a.personId===b.personId){setNotice("Choose two different people.");return;}

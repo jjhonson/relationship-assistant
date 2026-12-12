@@ -239,11 +239,12 @@ it("retains a corrected proposal as separate owner wording and omits unchecked c
   const wording="We use headphones before comparing pictures.";
   const changes=[{key:correct.key,index:0,wording},{key:omit.key,index:0,wording:null}];
   await expect(keepFictionalMail(rowan,review.handle,keys,[{...changes[0],index:999}])).rejects.toThrow();
-  await expect(keepFictionalMail(rowan,review.handle,keys,changes)).resolves.toBe(3);
+  await expect(keepFictionalMail(rowan,review.handle,keys,changes,"I brought a field recorder.")).resolves.toBe(3);
   const person=(await listRelationships()).find(p=>p.id===rowan)!;
   const receipt=person.sources.find(s=>s.gmailImport?.providerKey===correct.key)!.gmailImport!;
   expect(receipt.reviewedCorrections).toEqual([{original:correct.facts[0],noteId:expect.any(String)}]);
   const original=JSON.parse(await readFile(".data/relationships.json","utf8")).captures.find((c:{id:string})=>c.id===receipt.reviewedCorrections![0].noteId);
+  expect(JSON.parse(await readFile(".data/relationships.json","utf8")).captures).toContainEqual(expect.objectContaining({note:"I brought a field recorder.",contextRelationshipId:rowan}));
   expect(original).toMatchObject({source:"user-text",note:wording,contextRelationshipId:rowan});
   expect(person.durableFacts.map(f=>f.value)).not.toContain(omit.facts[0]);
   expect(person.durableFacts.map(f=>f.value)).not.toContain(wording);

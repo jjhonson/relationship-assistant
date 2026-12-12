@@ -899,7 +899,7 @@ export async function savePersonGmailMemory(input: PersonImportMemoryInput, chec
 
 /** An explicitly reviewed fictional selection commits together. Recheck the
  * exact person revision and all mailbox grants at the final write boundary. */
-export async function saveReviewedMailBatch(id:string, revision:string, inputs:(PersonImportMemoryInput & {corrections?:{original:string;wording:string}[]})[], check:()=>void) {
+export async function saveReviewedMailBatch(id:string, revision:string, inputs:(PersonImportMemoryInput & {corrections?:{original:string;wording:string}[]})[], check:()=>void,ownerNote="") {
   if (!inputs.length || inputs.length > 5) throw Error("Review up to five selected messages.");
   return mutateStore(store => {
     check();
@@ -920,6 +920,10 @@ export async function saveReviewedMailBatch(id:string, revision:string, inputs:(
         });
       }
       store.relationships[index] = result.record;
+    }
+    if (ownerNote) {
+      if (!authoredNoteEligible(ownerNote) || ownerNote.length>500) throw Error("Enter your own brief note.");
+      store.captures.push(newCaptureEvent(ownerNote,id));
     }
     return inputs.length;
   },check);
