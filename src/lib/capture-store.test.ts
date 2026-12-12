@@ -3,6 +3,7 @@ import { mkdir, mkdtemp, readFile, rm, stat, writeFile } from "node:fs/promises"
 import { tmpdir } from "node:os";
 import path from "node:path";
 import {
+  rememberAuthoredNote, assignAuthoredNote,
   getCapture,
   listCapturesForRelationship,
   listConnectedPeopleForRelationship,
@@ -49,6 +50,36 @@ describe("local quick capture persistence", () => {
     expect((await stat(path.join(testDir, ".data/relationships.json"))).mode & 0o777).toBe(0o600);
     expect(await getCapture(saved.id)).toMatchObject({ status: "pending" });
     expect(await listRecentCaptures()).toHaveLength(1);
+  });
+
+  it("keeps an authored receipt across retries and atomic identity clarification", async () => {
+    const note = "I met Tavi at the print workshop.";
+    const request = crypto.randomUUID();
+    const first = await rememberAuthoredNote(note, request, null);
+    expect(first.contextRelationshipId).toBeNull();
+    const results = await Promise.allSettled([
+      assignAuthoredNote(first.id, "__new__", "Tavi"),
+      assignAuthoredNote(first.id, "__new__", "Tavi"),
+    ]);
+    expect(results.filter(r => r.status === "fulfilled")).toHaveLength(1);
+    const [person] = await listRelationships();
+    expect(person.personLabel).toBe("Tavi");
+    expect(await listCapturesForRelationship(person.id)).toHaveLength(1);
+    expect(await rememberAuthoredNote(note, request, null)).toMatchObject({id:first.id, contextRelationshipId:person.id, note});
+    await expect(rememberAuthoredNote("Changed text.", request, null)).rejects.toThrow();
+    await expect(saveCaptureInterpretation(first.id, extraction, null)).rejects.toThrow("changed");
+    const scope = {id:person.id,label:person.personLabel};
+    await expect(rememberAuthoredNote("I met Nilo yesterday.", crypto.randomUUID(), scope)).rejects.toThrow();
+    const second = await rememberAuthoredNote("We talked about the type specimen.", crypto.randomUUID(), scope);
+    expect(second.contextRelationshipId).toBe(person.id);
+    expect((await listRelationships())[0].lastInteractionAt).toBeNull();
+  });
+
+  it("refuses copied material and questions on the verbatim save path", async () => {
+    for (const text of ["From: Ari\nSubject: plans", "Me: Hi\nTavi: Hello", "Transcript: yes", "Who is the lead?", "Is the plan final"]) {
+      await expect(rememberAuthoredNote(text, crypto.randomUUID(), null)).rejects.toThrow();
+    }
+    expect(await listRecentCaptures()).toEqual([]);
   });
 
   it("saves only transcribed image evidence and user context, never raw image bytes", async () => {

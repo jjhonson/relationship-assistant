@@ -1,3 +1,5 @@
+import {encounterLabel} from "@/lib/authored-note";
+import {assignNote} from "@/app/home/authored-actions";
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { linkCapturedPerson, retryQuickCapture } from "@/app/relationships/capture-actions";
@@ -6,8 +8,9 @@ import { captureLocalDay } from "@/lib/capture-calendar";
 
 export const dynamic = "force-dynamic";
 
-export default async function SavedCapturePage({ params }: { params: Promise<{ id: string }> }) {
+export default async function SavedCapturePage({ params, searchParams }: { params: Promise<{ id: string }>; searchParams:Promise<{review?:string}> }) {
   const { id } = await params;
+  const changed = (await searchParams).review === "changed";
   const capture = await getCapture(id);
   if (!capture) notFound();
   const relationships = await listRelationships();
@@ -60,6 +63,17 @@ export default async function SavedCapturePage({ params }: { params: Promise<{ i
         </p>
       </header>
 
+      {changed && <p role="alert">Check the current person selection. To create someone with a similar name, use a distinguishing label. Your original note is saved.</p>}
+      {capture.status === "pending" && capture.source === "user-text" && !capture.contextRelationshipId &&
+        <section className="ra-identity"><h2 className="ra-section-title">Who is this about?</h2>
+          <form action={assignNote.bind(null,id)} className="grid gap-3 mt-3">
+            <label>Person <select required name="target" defaultValue="" className="border rounded p-2">
+              <option value="">Choose a person</option><option value="__new__">Someone new</option>
+              {relationships.map(p=><option value={p.id} key={p.id}>{p.personLabel}</option>)}
+            </select></label>
+            <label>Name for a new person <input name="name" maxLength={120} defaultValue={encounterLabel(capture.note)} className="border rounded p-2"/></label>
+            <button className="ra-primary-button justify-self-start px-3">Link this note</button>
+          </form></section>}
       {capture.status === "pending" ? (
         <section className="rounded-2xl border border-amber-200 bg-amber-50 p-6">
           <h2 className="font-semibold text-amber-950">Saved, but not yet interpreted</h2>
@@ -68,11 +82,11 @@ export default async function SavedCapturePage({ params }: { params: Promise<{ i
               ? "The extracted text and observations are saved, but the relationship interpretation is pending. You can retry using those saved details; the image itself was not retained."
               : "The note is safe. Interpretation may be unavailable because the model is not configured or its response failed validation. You can retry after checking the local model setup."}
           </p>
-          <form action={retryAction} className="mt-4">
+          {process.env.OPENAI_API_KEY && <form action={retryAction} className="mt-4">
             <button type="submit" className="rounded-lg border border-amber-400 bg-white px-4 py-2 text-sm font-medium text-amber-950">
               Retry interpretation
             </button>
-          </form>
+          </form>}
           {capture.contextRelationshipId && (
             <Link href={"/relationships/" + capture.contextRelationshipId} className="mt-3 block text-sm font-medium text-indigo-700 hover:underline">
               Back to {namesById.get(capture.contextRelationshipId) || "relationship"}

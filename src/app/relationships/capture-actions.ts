@@ -32,7 +32,7 @@ async function interpretIfAvailable(id: string) {
       contextPersonLabel: context?.personLabel,
       source: capture.source,
     }, { apiKey, model: process.env.OPENAI_RELATIONSHIP_MODEL });
-    await saveCaptureInterpretation(capture.id, extraction);
+    await saveCaptureInterpretation(capture.id, extraction, capture.contextRelationshipId);
   } catch {
     // The user-authored note was already saved. Keep it pending and do not log private content.
   }

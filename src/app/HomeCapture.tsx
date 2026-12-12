@@ -1,5 +1,7 @@
 "use client";
 
+import {authoredNoteEligible} from "@/lib/authored-note";
+import {rememberWords} from "./home/authored-actions";
 import SavedPlanReview, {type SavedPlanOffer} from "./home/SavedPlanReview";
 import PersonAvatar from "@/app/PersonAvatar";
 import { useEffect, useId, useImperativeHandle, type Ref, useRef, useState, useTransition, type ChangeEvent, type ClipboardEvent, type DragEvent, type FormEvent } from "react";
@@ -121,6 +123,9 @@ export default function HomeCapture({
     reportsRoleAcceptance(text) || canResolveMeeting || !!clarification || !!starterFor(text) || personalNote.test(text) || addPattern.test(text) || prepPattern.test(text) || integrationTerm.test(text) || /^my moment:/i.test(text));
   const canSubmit = granolaRequest || localTurn || composerSubmissionAvailable({text,captureAvailable,questionAvailable,networkQuestionAvailable,
     hasContext:!!contextRelationshipId,hasPhoto:!!photo,importedTextFile});
+  const canRemember = !moments && !photo && !clarification && !contactReview && !importedTextFile &&
+    !pasted.current && !dialogue.awaiting && !dialogue.network && authoredNoteEligible(text);
+  const rememberByDefault = !canSubmit && canRemember;
   const networkOnly = !captureAvailable && networkQuestionAvailable;
   const unavailableMessage = networkOnly
     ? "Local tools are available. General AI extraction and image interpretation are unavailable."
@@ -279,9 +284,29 @@ export default function HomeCapture({
     }
   }
 
+  function saveMyNote() {
+    if (!canRemember || sending.current || saving || importing) return;
+    onEngage();
+    setError(null);
+    sending.current = true;
+    startSave(async () => {
+      try {
+        submissionRef.current ??= crypto.randomUUID();
+        const scope = draftPerson ?? (contextRelationshipId ? {id:contextRelationshipId,label:contextPersonLabel} : null);
+        const destination = await rememberWords(text, submissionRef.current, scope);
+        changeText("");
+        remember("Remember my note", "Saved your original words.", destination);
+        router.refresh();
+      } catch {
+        setError("Save could not be confirmed. Check the person and retry with your draft.");
+      } finally { sending.current = false; }
+    });
+  }
+
   function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    send(text);
+    if (rememberByDefault) saveMyNote();
+    else send(text);
   }
   function send(text:string, starter = false) {
     if (!starter && granolaRequest && !saving && !importing) { changeText(""); router.push("/home/granola"); return; }
@@ -537,7 +562,7 @@ export default function HomeCapture({
             if(contactReview)return;
             if (!shouldSubmitComposerKey({key:event.key,shiftKey:event.shiftKey,isComposing:event.nativeEvent.isComposing,keyCode:event.nativeEvent.keyCode})) return;
             event.preventDefault();
-            if (!saving && !importing && canSubmit && (text.trim() || photo)) event.currentTarget.form?.requestSubmit();
+            if (!saving && !importing && (canSubmit || rememberByDefault) && (text.trim() || photo)) event.currentTarget.form?.requestSubmit();
           }}
           rows={compact || text.length < 80 && !text.includes("\n") ? 1 : 4} disabled={saving || importing}
           placeholder={prompt}
@@ -610,20 +635,21 @@ export default function HomeCapture({
               <span aria-hidden="true">+</span>
             </button>
 
-          <button type="submit" disabled={saving || importing || !canSubmit}
-            aria-label={contactReview?"Apply contact changes":clarification?.field==="overlap"?"Save separately":clarification?"Continue":"Submit request"}
+          <button type="submit" disabled={saving || importing || (!canSubmit && !rememberByDefault)}
+            aria-label={rememberByDefault?"Remember my note":contactReview?"Apply contact changes":clarification?.field==="overlap"?"Save separately":clarification?"Continue":"Submit request"}
             aria-busy={saving || importing}
-            title={!canSubmit ? unavailableMessage : undefined}
-            aria-describedby={!canSubmit && (text.trim() || photo) ? inputId+"-availability" : undefined}
+            title={!canSubmit && !rememberByDefault ? unavailableMessage : undefined}
+            aria-describedby={!canSubmit && !rememberByDefault && (text.trim() || photo) ? inputId+"-availability" : undefined}
             className="ra-primary-button px-4 py-2.5 text-sm font-medium disabled:cursor-not-allowed disabled:opacity-50">
             {importing ? "Reading…" : saving ? "Working…" : contactReview?"Apply changes":clarification?.field==="overlap"?"Save separately":clarification ? "Continue" : null}
             {!saving && !importing && !clarification&&!contactReview
-              ? <span aria-hidden="true" className="text-lg leading-none">↑</span>
+              ? <span aria-hidden="true" className="leading-none">{rememberByDefault ? "Remember" : "↑"}</span>
               : <span aria-hidden="true" className="ml-2">→</span>}
           </button>
+        {focused && canRemember && !rememberByDefault && <div><button type="button" className="ra-inline-link underline px-2" disabled={saving || importing} onClick={saveMyNote}>Remember my note</button></div>}
       </form>
 
-      {!canSubmit && (text.trim() || photo) && <p id={inputId+"-availability"} role="status" className="mt-2 px-3 text-sm">{unavailableMessage}</p>}
+      {!canSubmit && !rememberByDefault && (text.trim() || photo) && <p id={inputId+"-availability"} role="status" className="mt-2 px-3 text-sm">{unavailableMessage}</p>}
       {reply && <p role="status" className="mt-3 text-sm">{reply.message}</p>}
       {error && (
         <p role="alert"
